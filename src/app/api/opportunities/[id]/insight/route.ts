@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Opportunity, Profile } from "@/lib/types";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 const FREE_DAILY_LIMIT = 5;
 
 /** AI "how well does this fit me" — cached per user+opportunity. Free plan: 5 new insights/day. */

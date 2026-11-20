@@ -2,9 +2,20 @@ import "server-only";
 import { GoogleGenAI } from "@google/genai";
 import { CATEGORIES, type Opportunity, type Profile, type ResumeAnalysis } from "./types";
 
-const MODELS = [process.env.GEMINI_MODEL, "gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"].filter(
+// Fast, generally-available models first; newer "flash" models are often overloaded (503) or slow.
+// Each attempt gets its own time limit so one hung model can't eat the whole request.
+const MODELS = [
+  process.env.GEMINI_MODEL,
+  "gemini-3.1-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-3.5-flash",
+  "gemini-flash-latest",
+].filter(
   (m, i, a): m is string => !!m && a.indexOf(m) === i,
 );
+
+const PER_MODEL_MS = 35_000;
+const TOTAL_BUDGET_MS = 100_000;
 
 function client() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -16,8 +27,11 @@ type Part = { text: string } | { inlineData: { mimeType: string; data: string } 
 
 async function generateJSON<T>(parts: Part[], schema: object, system: string): Promise<T> {
   const ai = client();
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastErr: unknown;
   for (const model of MODELS) {
+    const remaining = deadline - Date.now();
+    if (remaining < 3_000) break;
     try {
       const res = await ai.models.generateContent({
         model,
@@ -27,17 +41,19 @@ async function generateJSON<T>(parts: Part[], schema: object, system: string): P
           responseMimeType: "application/json",
           responseJsonSchema: schema,
           temperature: 0.2,
+          abortSignal: AbortSignal.timeout(Math.min(PER_MODEL_MS, remaining)),
         },
       });
       if (!res.text) throw new Error("Empty response from Gemini");
       return JSON.parse(res.text) as T;
     } catch (err) {
       lastErr = err;
-      // Only fall through to the next model when this one is unavailable.
-      if (!/not found|404|not supported|unavailable|503/i.test(String(err))) throw err;
+      console.warn(`gemini ${model} failed:`, String(err).slice(0, 200));
+      // Fall through to the next model when this one is missing, busy, rate-limited or too slow.
+      if (!/not found|404|no longer available|not supported|unavailable|high demand|overloaded|503|429|quota|exhausted|abort|timeout|timed out|empty response|json/i.test(String(err))) throw err;
     }
   }
-  throw lastErr;
+  throw lastErr ?? new Error("Gemini did not respond in time");
 }
 
 const str = { type: "string" };

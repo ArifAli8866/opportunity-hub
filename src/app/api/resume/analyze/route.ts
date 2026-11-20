@@ -4,7 +4,7 @@ import { z } from "zod";
 import { analyzeResume } from "@/lib/gemini";
 import { createClient } from "@/lib/supabase/server";
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const Body = z.object({
   path: z.string().min(1),
