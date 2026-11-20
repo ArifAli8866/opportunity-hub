@@ -8,11 +8,42 @@ import { ResumeParseDemo } from "@/components/landing/resume-parse-demo";
 import { Reveal } from "@/components/landing/reveal";
 import { LogoMark } from "@/components/logo";
 import { buttonClass } from "@/components/ui/button";
+import HalftoneWordmarkFooter, { type FooterColumn } from "@/components/ui/halftone-wordmark-footer";
 import { CATEGORY_META } from "@/lib/categories";
 import { SITE } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 import { CATEGORIES, type Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+const FOOTER_COLUMNS: FooterColumn[] = [
+  {
+    title: "Explore",
+    links: [
+      { label: "Internships", href: "/dashboard/internships" },
+      { label: "Hackathons", href: "/dashboard/hackathons" },
+      { label: "Scholarships", href: "/dashboard/scholarships" },
+      { label: "Research", href: "/dashboard/research" },
+    ],
+  },
+  {
+    title: "Product",
+    links: [
+      { label: "How it works", href: "#how" },
+      { label: "Pricing", href: "#pricing" },
+      { label: "FAQ", href: "#faq" },
+      { label: "Sign up", href: "/signup" },
+    ],
+  },
+  {
+    title: "Sources",
+    links: [
+      { label: "Devpost", href: "https://devpost.com/hackathons", external: true },
+      { label: "Codeforces", href: "https://codeforces.com/contests", external: true },
+      { label: "Coursera", href: "https://www.coursera.org", external: true },
+      { label: "Remotive", href: "https://remotive.com", external: true },
+    ],
+  },
+];
 
 async function getLandingData() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return { signedIn: false, counts: null };
@@ -276,14 +307,23 @@ export default async function Home() {
         </Reveal>
       </section>
 
-      <footer className="border-t border-border">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-8 text-sm text-fg-subtle sm:flex-row sm:items-center sm:justify-between">
-          <span className="flex items-center gap-2">
-            <LogoMark className="size-5" /> © {new Date().getFullYear()} {SITE.name}
-          </span>
-          <span>Listings link to and belong to their original sources.</span>
-        </div>
-      </footer>
+      <HalftoneWordmarkFooter
+        wordmark={SITE.name.toLowerCase()}
+        label={<><LogoMark className="size-5" /> {SITE.name}</>}
+        meta={
+          <>
+            <span>One feed for every opportunity</span>
+            <span>© {new Date().getFullYear()} · Built for students</span>
+          </>
+        }
+        columns={FOOTER_COLUMNS}
+        note="Listings link to and belong to their original sources"
+        palette={{ background: "var(--bg-subtle)", ink: "var(--fg)", dot: "var(--fg)", warm: "var(--accent)" }}
+        fontFamily="var(--font-geist-sans)"
+        monoFamily="var(--font-geist-mono)"
+        height="auto"
+        className="border-t border-border pb-[clamp(190px,30vw,360px)]"
+      />
     </div>
   );
 }
