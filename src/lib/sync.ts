@@ -1,0 +1,111 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { buildMatcher, type MatchableOpportunity } from "./matching";
+import { fetchAllSources } from "./sources";
+import type { Profile } from "./types";
+
+const MATCH_MIN = 35;
+const NOTIFY_MIN = 70;
+const MAX_MATCHES = 300;
+
+/** Pull every source and upsert into `opportunities`. Requires the service-role client. */
+export async function syncOpportunities(admin: SupabaseClient) {
+  const { data: run } = await admin.from("sync_runs").insert({}).select("id").single();
+  const { items, results } = await fetchAllSources();
+
+  // de-duplicate within the batch
+  const unique = [...new Map(items.map((i) => [`${i.source}:${i.external_id}`, i])).values()];
+  let upserted = 0;
+  for (let i = 0; i < unique.length; i += 500) {
+    const chunk = unique.slice(i, i + 500);
+    const { error } = await admin.from("opportunities").upsert(chunk, { onConflict: "source,external_id" });
+    if (error) throw new Error(`Upsert failed: ${error.message}`);
+    upserted += chunk.length;
+  }
+
+  // Drop stale rows: expired deadlines (> 3 days) and feed jobs older than 60 days.
+  const cutoff = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  await admin.from("opportunities").delete().lt("deadline", cutoff);
+  await admin
+    .from("opportunities")
+    .delete()
+    .in("source", ["remotive", "arbeitnow"])
+    .lt("posted_at", new Date(Date.now() - 60 * 86_400_000).toISOString());
+
+  if (run) await admin.from("sync_runs").update({ finished_at: new Date().toISOString(), results }).eq("id", run.id);
+  return { upserted, results };
+}
+
+async function loadActiveOpportunities(admin: SupabaseClient): Promise<MatchableOpportunity[]> {
+  const nowIso = new Date().toISOString();
+  const all: MatchableOpportunity[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin
+      .from("opportunities")
+      .select("id, category, title, tags, location, is_remote, deadline, posted_at")
+      .or(`deadline.is.null,deadline.gt.${nowIso}`)
+      .range(from, from + 999);
+    if (error) throw error;
+    all.push(...(data as MatchableOpportunity[]));
+    if (!data || data.length < 1000) break;
+  }
+  return all;
+}
+
+/** Recompute stored matches for a user and create notifications for new strong matches. */
+export async function refreshMatchesForUser(
+  admin: SupabaseClient,
+  profile: Profile,
+  opportunities?: MatchableOpportunity[],
+) {
+  const opps = opportunities ?? (await loadActiveOpportunities(admin));
+  const score = buildMatcher(profile);
+
+  const scored = opps
+    .map((o) => ({ o, ...score(o) }))
+    .filter((m) => m.score >= MATCH_MIN)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_MATCHES);
+
+  await admin.from("user_matches").delete().eq("user_id", profile.id);
+  if (scored.length) {
+    const rows = scored.map((m) => ({
+      user_id: profile.id,
+      opportunity_id: m.o.id,
+      score: m.score,
+      reasons: m.reasons,
+    }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await admin.from("user_matches").insert(rows.slice(i, i + 500));
+      if (error) throw error;
+    }
+  }
+
+  // Notify about the strongest matches (unique per user+opportunity, so no repeats).
+  const notify = scored.filter((m) => m.score >= NOTIFY_MIN).slice(0, 12);
+  if (notify.length) {
+    await admin.from("notifications").upsert(
+      notify.map((m) => ({
+        user_id: profile.id,
+        opportunity_id: m.o.id,
+        type: "match",
+        title: `${m.score}% match: ${m.o.title}`,
+        body: m.reasons[0] ?? null,
+      })),
+      { onConflict: "user_id,opportunity_id,type", ignoreDuplicates: true },
+    );
+  }
+  return { matches: scored.length, notified: notify.length };
+}
+
+export async function refreshAllUsers(admin: SupabaseClient) {
+  const opps = await loadActiveOpportunities(admin);
+  const { data: profiles, error } = await admin.from("profiles").select("*").eq("onboarded", true);
+  if (error) throw error;
+  let users = 0;
+  for (const p of (profiles ?? []) as Profile[]) {
+    await refreshMatchesForUser(admin, p, opps);
+    users++;
+  }
+  return { users };
+}

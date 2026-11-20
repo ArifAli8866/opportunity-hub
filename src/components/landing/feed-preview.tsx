@@ -1,0 +1,115 @@
+"use client";
+
+import { Bell, MapPin } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
+import { memo, useEffect, useState } from "react";
+import { CategoryIcon } from "@/components/category-icon";
+import type { Category } from "@/lib/types";
+
+type Item = { id: string; title: string; org: string; cat: Category; where: string; score: number };
+
+const BASE: Item[] = [
+  { id: "a", title: "ML Research Intern, Speech", org: "Halden Labs", cat: "internships", where: "Remote", score: 91 },
+  { id: "b", title: "Climate Data Hackathon", org: "Devpost", cat: "hackathons", where: "Online · $12k", score: 84 },
+  { id: "c", title: "Mitacs Globalink Research", org: "Mitacs", cat: "research", where: "Canada", score: 78 },
+  { id: "d", title: "Codeforces Round (Div. 2)", org: "Codeforces", cat: "competitions", where: "Online", score: 72 },
+  { id: "e", title: "DAAD Postgraduate Scholarship", org: "DAAD", cat: "scholarships", where: "Germany", score: 69 },
+];
+
+function jitter(items: Item[]): Item[] {
+  return items
+    .map((i) => ({ ...i, score: Math.max(58, Math.min(97, i.score + Math.round((Math.random() - 0.5) * 18))) }))
+    .sort((a, b) => b.score - a.score);
+}
+
+export const FeedPreview = memo(function FeedPreview() {
+  const [items, setItems] = useState(BASE);
+  const [toast, setToast] = useState(false);
+
+  useEffect(() => {
+    const t = setInterval(() => setItems((cur) => jitter(cur)), 2800);
+    const n = setInterval(() => {
+      setToast(true);
+      setTimeout(() => setToast(false), 3000);
+    }, 7000);
+    const first = setTimeout(() => {
+      setToast(true);
+      setTimeout(() => setToast(false), 3000);
+    }, 1400);
+    return () => {
+      clearInterval(t);
+      clearInterval(n);
+      clearTimeout(first);
+    };
+  }, []);
+
+  return (
+    <div className="relative">
+      <div className="rounded-[2rem] border border-border bg-surface/80 p-2 shadow-soft backdrop-blur">
+        <div className="rounded-[1.6rem] border border-border bg-bg p-4 sm:p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <div>
+              <p className="text-[13px] font-medium">For you</p>
+              <p className="text-xs text-fg-subtle">Ranked against your resume</p>
+            </div>
+            <span className="flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent-ink">
+              <span className="relative flex size-1.5">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-accent" />
+              </span>
+              Live
+            </span>
+          </div>
+          <ul className="grid gap-2">
+            {items.map((i) => (
+              <motion.li
+                layout
+                key={i.id}
+                transition={{ type: "spring", stiffness: 100, damping: 20 }}
+                className="flex items-center gap-3 rounded-2xl border border-border bg-surface px-3 py-2.5"
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-fg-muted">
+                  <CategoryIcon category={i.cat} className="size-[18px]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium">{i.title}</p>
+                  <p className="flex items-center gap-1 truncate text-[11.5px] text-fg-subtle">
+                    {i.org} <span aria-hidden>·</span> <MapPin size={11} /> {i.where}
+                  </p>
+                </div>
+                <motion.span
+                  key={i.score}
+                  initial={{ opacity: 0.4, y: -3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="font-mono text-xs font-semibold tabular-nums text-accent-ink"
+                >
+                  {i.score}%
+                </motion.span>
+              </motion.li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 16, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ type: "spring", stiffness: 380, damping: 18 }}
+            className="absolute -bottom-6 -left-4 flex max-w-[260px] items-center gap-3 rounded-2xl border border-border bg-surface p-3 shadow-soft sm:-left-10"
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-bg">
+              <Bell size={14} weight="fill" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium">New 91% match</p>
+              <p className="truncate text-[11px] text-fg-subtle">ML Research Intern fits your PyTorch work</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+});

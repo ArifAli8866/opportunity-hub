@@ -1,0 +1,90 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { buildMatcher } from "./matching";
+import type { Category, Opportunity, Profile } from "./types";
+
+export type ScoredOpportunity = Opportunity & { score: number; reasons: string[] };
+export type SavedStatus = "saved" | "applied";
+
+export async function getSavedMap(supabase: SupabaseClient, userId: string) {
+  const { data } = await supabase.from("saved_opportunities").select("opportunity_id, status").eq("user_id", userId);
+  return Object.fromEntries((data ?? []).map((r) => [r.opportunity_id, r.status as SavedStatus])) as Record<string, SavedStatus>;
+}
+
+export type CategoryFilters = {
+  q?: string;
+  sort?: "match" | "deadline" | "newest";
+  remote?: boolean;
+  free?: boolean;
+  page?: number;
+};
+
+export const PAGE_SIZE = 24;
+
+/** All open listings in a category, scored for this user in-process and sorted. */
+export async function listCategory(
+  supabase: SupabaseClient,
+  profile: Profile,
+  category: Category,
+  f: CategoryFilters,
+) {
+  const nowIso = new Date().toISOString();
+  let query = supabase
+    .from("opportunities")
+    .select("*")
+    .eq("category", category)
+    .or(`deadline.is.null,deadline.gt.${nowIso}`)
+    .limit(1500);
+
+  if (f.q) {
+    const q = f.q.replace(/[%,()]/g, " ").trim();
+    if (q) query = query.or(`title.ilike.%${q}%,organization.ilike.%${q}%,location.ilike.%${q}%`);
+  }
+  if (f.remote) query = query.eq("is_remote", true);
+  if (f.free) query = query.eq("is_free", true);
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  const score = buildMatcher(profile);
+  const rows: ScoredOpportunity[] = (data as Opportunity[]).map((o) => ({ ...o, ...score(o) }));
+
+  const sort = f.sort ?? "match";
+  rows.sort((a, b) => {
+    if (sort === "deadline") {
+      const da = a.deadline ? +new Date(a.deadline) : Infinity;
+      const db = b.deadline ? +new Date(b.deadline) : Infinity;
+      return da - db || b.score - a.score;
+    }
+    if (sort === "newest") {
+      const pa = +new Date(a.posted_at ?? a.created_at);
+      const pb = +new Date(b.posted_at ?? b.created_at);
+      return pb - pa;
+    }
+    return b.score - a.score;
+  });
+
+  const page = Math.max(1, f.page ?? 1);
+  return {
+    total: rows.length,
+    page,
+    pages: Math.max(1, Math.ceil(rows.length / PAGE_SIZE)),
+    items: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+  };
+}
+
+/** Stored matches (computed at onboarding / sync) joined with listings. */
+export async function getTopMatches(supabase: SupabaseClient, userId: string, limit = 60) {
+  const { data, error } = await supabase
+    .from("user_matches")
+    .select("score, reasons, opportunity:opportunities(*)")
+    .eq("user_id", userId)
+    .order("score", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  const now = Date.now();
+  return (data ?? [])
+    .filter((r) => r.opportunity)
+    .map((r) => ({ ...(r.opportunity as unknown as Opportunity), score: r.score, reasons: r.reasons }) as ScoredOpportunity)
+    .filter((o) => !o.deadline || +new Date(o.deadline) > now);
+}

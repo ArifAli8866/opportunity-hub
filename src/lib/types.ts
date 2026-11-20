@@ -1,0 +1,97 @@
+export const CATEGORIES = [
+  "internships",
+  "jobs",
+  "research",
+  "hackathons",
+  "scholarships",
+  "courses",
+  "competitions",
+] as const;
+
+export type Category = (typeof CATEGORIES)[number];
+
+export type Opportunity = {
+  id: string;
+  source: string;
+  external_id: string;
+  category: Category;
+  title: string;
+  organization: string | null;
+  description: string | null;
+  url: string;
+  logo_url: string | null;
+  location: string | null;
+  is_remote: boolean;
+  is_free: boolean;
+  reward: string | null;
+  tags: string[];
+  starts_at: string | null;
+  deadline: string | null;
+  posted_at: string | null;
+  created_at: string;
+};
+
+/** Shape produced by source fetchers before it hits the DB. */
+export type OpportunityInput = Omit<Opportunity, "id" | "created_at">;
+
+export type Profile = {
+  id: string;
+  email: string | null;
+  full_name: string | null;
+  avatar_url: string | null;
+  user_type: "student" | "professional";
+  headline: string | null;
+  current_level: string | null;
+  education: string | null;
+  goals: string | null;
+  location: string | null;
+  country: string | null;
+  open_to_remote: boolean;
+  skills: string[];
+  interests: string[];
+  preferred_categories: Category[];
+  experience: ExperienceItem[];
+  resume_path: string | null;
+  resume_summary: string | null;
+  ai_profile: ResumeAnalysis | null;
+  onboarded: boolean;
+  plan: "free" | "pro";
+  email_notifications: boolean;
+  created_at: string;
+};
+
+export type ExperienceItem = {
+  title: string;
+  organization: string;
+  period?: string;
+  summary?: string;
+};
+
+export type ResumeAnalysis = {
+  full_name: string;
+  headline: string;
+  user_type: "student" | "professional";
+  current_level: string;
+  education: string;
+  location: string;
+  country: string;
+  summary: string;
+  skills: string[];
+  interests: string[];
+  experience: ExperienceItem[];
+  suggested_categories: Category[];
+  strengths: string[];
+  gaps: string[];
+};
+
+export type Match = { opportunity_id: string; score: number; reasons: string[] };
+
+export type Notification = {
+  id: string;
+  opportunity_id: string | null;
+  type: string;
+  title: string;
+  body: string | null;
+  read_at: string | null;
+  created_at: string;
+};

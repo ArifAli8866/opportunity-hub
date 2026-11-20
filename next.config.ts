@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // Auth-gated, per-user pages read cookies on every request; we opt out of
+  // Cache Components and render those routes dynamically.
+  cacheComponents: false,
   turbopack: {
     rules: {
       "*.css": {
@@ -12,6 +12,10 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  images: {
+    remotePatterns: [{ protocol: "https", hostname: "**" }],
+  },
+  serverExternalPackages: ["mammoth"],
 };
 
 export default nextConfig;

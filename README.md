@@ -1,36 +1,62 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Wayfind — opportunity aggregator
 
-## Getting Started
+One feed of internships, jobs, research programs, hackathons, scholarships, courses and coding contests,
+ranked against each user's resume.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router) · Supabase (Auth, Postgres, Storage) · Gemini (resume parsing + AI fit) ·
+Tailwind v4 · Motion · deployable on Vercel.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Architecture
+
+```
+src/
+  proxy.ts                      Session refresh + route protection (/dashboard, /onboarding)
+  app/
+    page.tsx                    Landing page
+    (auth)/login, signup        Email/password + Google + GitHub
+    auth/callback               OAuth / email-confirm code exchange
+    onboarding/                 Resume upload (Gemini autofill) OR manual setup
+    dashboard/                  For you · 7 category tabs · Saved · Notifications · Profile
+    api/resume/analyze          Storage file -> Gemini -> structured profile
+    api/profile                 Save profile + recompute matches + notifications
+    api/opportunities/[id]/insight   Gemini "how well do I fit" (cached, 5/day on free plan)
+    api/sync                    Cron: fetch all sources -> upsert -> rematch every user
+  lib/
+    sources/                    One fetcher per platform (add new ones in sources/index.ts)
+    matching.ts                 0–100 score: skills, categories, location/remote, deadline, level
+    sync.ts                     Ingestion + per-user match/notification refresh
+    gemini.ts                   Resume + insight prompts with JSON schemas
+supabase/migrations/0001_init.sql   Tables, RLS, profile trigger, private "resumes" bucket
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Data sources
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Category | Source |
+| --- | --- |
+| Jobs / Internships / Research roles | Remotive API, Arbeitnow API (titles classified into intern/research/job) |
+| Hackathons | Devpost public API |
+| Coding contests | Codeforces API, LeetCode GraphQL, CodeChef API + curated (ICPC, Kaggle, picoCTF, AtCoder) |
+| Courses | Coursera catalog API + curated free courses (CS50, freeCodeCamp, fast.ai …) |
+| Scholarships / Research programs | Curated list in `src/lib/sources/curated.ts` |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Setup
 
-## Learn More
+1. **Supabase project** → SQL editor → run `supabase/migrations/0001_init.sql`.
+2. **Auth providers** (Supabase → Authentication → Providers):
+   - Google: create an OAuth client in Google Cloud Console, redirect URI `https://<project>.supabase.co/auth/v1/callback`.
+   - GitHub: GitHub → Settings → Developer settings → OAuth Apps, same callback URL.
+   - Authentication → URL Configuration: Site URL `http://localhost:3000`, add redirect
+     `http://localhost:3000/auth/callback` (and your Vercel URL later).
+3. `cp .env.example .env.local` and fill in the keys.
+4. `npm install && npm run dev`
+5. Load opportunities once:
+   ```bash
+   curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/sync
+   ```
+   On Vercel, `vercel.json` runs this daily at 06:00 UTC (set `CRON_SECRET` in project env vars).
 
-To learn more about Next.js, take a look at the following resources:
+## Later
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Email alerts: `notifications.emailed_at` and `profiles.email_notifications` are already in the schema; add a
+  cron that sends unsent notifications (e.g. Resend) and stamps `emailed_at`.
+- Pro billing: `profiles.plan` is read-only to users via RLS; flip it from a payment webhook.
