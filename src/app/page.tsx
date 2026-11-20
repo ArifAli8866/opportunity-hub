@@ -8,6 +8,7 @@ import { ResumeParseDemo } from "@/components/landing/resume-parse-demo";
 import { Reveal } from "@/components/landing/reveal";
 import { LogoMark } from "@/components/logo";
 import { buttonClass } from "@/components/ui/button";
+import { LogoCloud, type Logo } from "@/components/ui/logo-cloud-3";
 import HalftoneWordmarkFooter, { type FooterColumn } from "@/components/ui/halftone-wordmark-footer";
 import { CATEGORY_META } from "@/lib/categories";
 import { SITE } from "@/lib/site";
@@ -64,7 +65,24 @@ async function getLandingData() {
   }
 }
 
-const SOURCES = ["Devpost", "Codeforces", "LeetCode", "CodeChef", "Coursera", "Remotive", "Arbeitnow", "freeCodeCamp", "Harvard CS50", "Mitacs", "DAAD", "Kaggle"];
+// Sites the sync actually pulls from (src/lib/sources). Logos are Simple Icons SVGs in /public/logos.
+const SOURCE_LOGOS: Logo[] = [
+  { name: "Devpost", src: "/logos/devpost.svg" },
+  { name: "Codeforces", src: "/logos/codeforces.svg" },
+  { name: "LeetCode", src: "/logos/leetcode.svg" },
+  { name: "CodeChef", src: "/logos/codechef.svg" },
+  { name: "Coursera", src: "/logos/coursera.svg" },
+  { name: "Remotive" },
+  { name: "freeCodeCamp", src: "/logos/freecodecamp.svg" },
+  { name: "Kaggle", src: "/logos/kaggle.svg" },
+  { name: "Arbeitnow" },
+  { name: "Google", src: "/logos/google.svg" },
+  { name: "Khan Academy", src: "/logos/khanacademy.svg" },
+  { name: "DAAD" },
+  { name: "Harvard CS50" },
+  { name: "Mitacs" },
+  { name: "ICPC" },
+];
 
 const BENTO: { cat: Category; span: string }[] = [
   { cat: "internships", span: "md:col-span-2 md:row-span-2" },
@@ -122,19 +140,21 @@ export default async function Home() {
         </Reveal>
       </section>
 
-      {/* Sources marquee */}
-      <section aria-label="Sources" className="border-y border-border bg-surface/50 py-5">
-        <div className="mx-auto flex max-w-6xl items-center gap-8 px-4">
-          <p className="hidden shrink-0 text-xs font-medium uppercase tracking-wider text-fg-subtle sm:block">Pulling from</p>
-          <div className="relative flex-1 overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_10%,black_90%,transparent)]">
-            <div className="flex w-max animate-marquee gap-10">
-              {[...SOURCES, ...SOURCES].map((s, i) => (
-                <span key={i} className="text-[15px] font-medium text-fg-muted">
-                  {s}
-                </span>
-              ))}
-            </div>
-          </div>
+      {/* Sources */}
+      <section aria-labelledby="sources-title" className="relative isolate overflow-hidden border-y border-border bg-surface/50 px-4 py-14 md:py-20">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-1/2 left-1/2 -z-10 h-[120vmin] w-[120vmin] -translate-x-1/2 rounded-b-full bg-[radial-gradient(ellipse_at_center,var(--accent-soft),transparent_50%)] opacity-70 blur-[30px]"
+        />
+        <div className="relative mx-auto max-w-3xl">
+          <h2 id="sources-title" className="mb-5 text-center text-xl font-medium tracking-tight md:text-3xl">
+            <span className="text-fg-muted">Pulling from {SOURCE_LOGOS.length}+ sources.</span>
+            <br />
+            <span className="font-semibold text-fg">Refreshed every day, in one feed.</span>
+          </h2>
+          <div className="mx-auto my-5 h-px max-w-sm bg-border [mask-image:linear-gradient(to_right,transparent,black,transparent)]" />
+          <LogoCloud logos={SOURCE_LOGOS} />
+          <div className="mt-5 h-px bg-border [mask-image:linear-gradient(to_right,transparent,black,transparent)]" />
         </div>
       </section>
 
