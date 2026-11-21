@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, BellRinging, Check, FileText, Sparkle, Target } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight, ArrowUpRight, Check, Sparkle } from "@phosphor-icons/react/dist/ssr";
 import { CategoryIcon } from "@/components/category-icon";
 import { Faq } from "@/components/landing/faq";
 import { FeedPreview } from "@/components/landing/feed-preview";
+import { HowItWorksCanvas } from "@/components/landing/how-it-works-canvas";
 import { Nav } from "@/components/landing/nav";
-import { ResumeParseDemo } from "@/components/landing/resume-parse-demo";
 import { Reveal } from "@/components/landing/reveal";
 import { LogoMark } from "@/components/logo";
 import { buttonClass } from "@/components/ui/button";
@@ -159,51 +159,7 @@ export default async function Home() {
       </section>
 
       {/* How it works */}
-      <section id="how" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-24 md:py-32">
-        <Reveal className="max-w-2xl">
-          <p className="text-sm font-medium text-accent-ink">How it works</p>
-          <h2 className="mt-3 text-3xl font-semibold tracking-tight md:text-5xl">Three minutes to set up. Then the feed comes to you.</h2>
-        </Reveal>
-
-        <div className="mt-16 grid gap-20">
-          <div className="grid items-center gap-10 md:grid-cols-2">
-            <Reveal>
-              <Step n="01" icon={<FileText size={18} />} title="Sign up and add your resume">
-                Upload a PDF or Word (.doc, .docx) file of your CV and Gemini fills in your profile: skills, education, level and
-                interests. No resume? Answer a few questions instead. You can edit everything before saving.
-              </Step>
-            </Reveal>
-            <Reveal delay={0.1}>
-              <ResumeParseDemo />
-            </Reveal>
-          </div>
-
-          <div className="grid items-center gap-10 md:grid-cols-2">
-            <Reveal className="md:order-2">
-              <Step n="02" icon={<Target size={18} />} title="Everything ranked by fit">
-                Every listing gets a 0–100 match score from your skills, the categories you follow, location, remote
-                preference and deadline. Students do not get senior roles. Open any listing for an AI read on where you
-                stand and what to do next.
-              </Step>
-            </Reveal>
-            <Reveal delay={0.1} className="md:order-1">
-              <MatchExplainer />
-            </Reveal>
-          </div>
-
-          <div className="grid items-center gap-10 md:grid-cols-2">
-            <Reveal>
-              <Step n="03" icon={<BellRinging size={18} />} title="Get told when something fits">
-                We sync every source daily. When a new listing scores above 70 for you, it shows up in your notifications.
-                Email alerts are coming next.
-              </Step>
-            </Reveal>
-            <Reveal delay={0.1}>
-              <NotificationStack />
-            </Reveal>
-          </div>
-        </div>
-      </section>
+      <HowItWorksCanvas signedIn={signedIn} />
 
       {/* Categories bento */}
       <section id="categories" className="scroll-mt-24 border-t border-border bg-bg-subtle/60">
@@ -344,76 +300,6 @@ export default async function Home() {
         height="auto"
         className="border-t border-border pb-[clamp(190px,30vw,360px)]"
       />
-    </div>
-  );
-}
-
-function Step({ n, icon, title, children }: { n: string; icon: React.ReactNode; title: string; children: React.ReactNode }) {
-  return (
-    <div className="max-w-md">
-      <div className="flex items-center gap-3">
-        <span className="font-mono text-sm text-fg-subtle">{n}</span>
-        <span className="grid size-9 place-items-center rounded-xl bg-accent-soft text-accent-ink">{icon}</span>
-      </div>
-      <h3 className="mt-5 text-2xl font-semibold tracking-tight">{title}</h3>
-      <p className="mt-3 leading-relaxed text-fg-muted">{children}</p>
-    </div>
-  );
-}
-
-function MatchExplainer() {
-  const rows = [
-    { label: "Skills overlap", note: "python, pytorch, computer vision", v: 55 },
-    { label: "Follows research", note: "category you picked", v: 20 },
-    { label: "Remote", note: "you are open to remote", v: 10 },
-    { label: "Closes in 12 days", note: "timely", v: 8 },
-  ];
-  return (
-    <div className="rounded-[1.75rem] border border-border bg-surface p-6 shadow-soft">
-      <div className="flex items-baseline justify-between">
-        <p className="text-[13px] font-medium">Why this scored 93</p>
-        <span className="font-mono text-2xl font-semibold tabular-nums text-accent-ink">93</span>
-      </div>
-      <div className="mt-5 grid gap-4">
-        {rows.map((r) => (
-          <div key={r.label}>
-            <div className="flex justify-between text-xs">
-              <span className="font-medium">{r.label}</span>
-              <span className="font-mono text-fg-subtle">+{r.v}</span>
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2">
-              <div className="h-full rounded-full bg-accent" style={{ width: `${(r.v / 55) * 100}%` }} />
-            </div>
-            <p className="mt-1 text-[11px] text-fg-subtle">{r.note}</p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function NotificationStack() {
-  const items = [
-    { t: "88% match: Data Science Intern", s: "Matches your skills: python, sql", time: "2m" },
-    { t: "Hackathon near you: Build for Karachi", s: "Located in Karachi, Pakistan", time: "1h" },
-    { t: "LeetCode Weekly Contest starts tomorrow", s: "Beginner friendly", time: "5h" },
-  ];
-  return (
-    <div className="relative grid gap-2.5">
-      {items.map((n, i) => (
-        <div
-          key={n.t}
-          className="flex items-start gap-3 rounded-2xl border border-border bg-surface p-4 shadow-soft"
-          style={{ marginLeft: `${i * 18}px`, opacity: 1 - i * 0.18 }}
-        >
-          <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", i === 0 ? "bg-accent" : "bg-border-strong")} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium">{n.t}</p>
-            <p className="truncate text-xs text-fg-subtle">{n.s}</p>
-          </div>
-          <span className="font-mono text-[11px] text-fg-subtle">{n.time}</span>
-        </div>
-      ))}
     </div>
   );
 }

@@ -1,0 +1,567 @@
+"use client";
+
+// "How it works" as a scroll-driven canvas: a pinned board whose camera pans and zooms
+// across four connected step cards. Scroll progress drives everything: the camera, the
+// little demo inside each card (typing, a "You" cursor, counters), the wires lighting up,
+// the caption, minimap, zoom readout, progress bar and step tabs. At the end the camera
+// pulls back over the finished flow with a call to action.
+
+import { BellRinging, Check, FileText, MapPin, Sparkle } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+
+// ---------------------------------------------------------------------------
+// World layout (canvas units)
+// ---------------------------------------------------------------------------
+const W = 1240;
+const H = 780;
+const NW = 280;
+const NH = 216;
+
+type Node = { x: number; y: number; n: string; title: string; tab: string; caption: string };
+
+const NODES: Node[] = [
+  {
+    x: 70, y: 220, n: "01", title: "Sign up", tab: "Sign up",
+    caption: "Email, Google or GitHub. It takes under a minute and you can start on the free plan.",
+  },
+  {
+    x: 370, y: 480, n: "02", title: "Add your resume", tab: "Resume",
+    caption: "Upload a PDF or Word file and Gemini fills in your skills, education and level. No resume? Answer a few questions instead.",
+  },
+  {
+    x: 660, y: 150, n: "03", title: "Get matched", tab: "Match",
+    caption: "Every listing gets a 0–100 score from your skills, categories, location and deadline. Students never see senior roles.",
+  },
+  {
+    x: 940, y: 440, n: "04", title: "Get alerts", tab: "Alerts",
+    caption: "We sync every source daily. When something new scores above 70 for you, it lands in your notifications.",
+  },
+];
+
+const NOTES = [
+  { x: 262, y: 128, r: -4, text: "No resume? Answer 5 quick questions" },
+  { x: 440, y: 724, r: 3, text: "PDF, DOC or DOCX" },
+  { x: 718, y: 396, r: -2.5, text: "Students never see senior roles" },
+  { x: 1010, y: 684, r: 4, text: "Hackathons near you, too" },
+];
+
+// ---------------------------------------------------------------------------
+// Timeline (fractions of the pinned scroll)
+// ---------------------------------------------------------------------------
+const INTRO = 0.06;
+const STEP = 0.2;
+const TRAVEL = 0.06;
+const OUTRO = INTRO + NODES.length * STEP; // 0.86
+const BACK = 0.07;
+
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const stepStart = (i: number) => INTRO + i * STEP;
+/** 0 → 1 while the camera holds on step i (1 once it has been passed). */
+const localT = (p: number, i: number) => clamp((p - stepStart(i) - TRAVEL) / (STEP - TRAVEL));
+
+type Cam = { cx: number; cy: number; z: number };
+
+function overview(vw: number, vh: number): Cam {
+  return { cx: W / 2, cy: H / 2, z: Math.min(vw / W, vh / H) * 0.94 };
+}
+
+function focus(i: number, vw: number, vh: number): Cam {
+  const wide = vw >= 700;
+  const node = NODES[i];
+  const z = Math.min(1.7, (vh * (wide ? 0.62 : 0.5)) / NH, (vw * (wide ? 0.42 : 0.84)) / NW);
+  const sx = wide ? vw * 0.66 : vw / 2;
+  const sy = wide ? vh * 0.47 : vh * 0.33;
+  return { cx: node.x + NW / 2 - (sx - vw / 2) / z, cy: node.y + NH / 2 - (sy - vh / 2) / z, z };
+}
+
+function mix(a: Cam, b: Cam, t: number): Cam {
+  const e = ease(clamp(t));
+  // Zoom interpolates in log space so it feels even in and out.
+  return { cx: lerp(a.cx, b.cx, e), cy: lerp(a.cy, b.cy, e), z: Math.exp(lerp(Math.log(a.z), Math.log(b.z), e)) };
+}
+
+function camAt(p: number, vw: number, vh: number): Cam {
+  const ov = overview(vw, vh);
+  if (p < INTRO) return ov;
+  if (p >= OUTRO) return mix(focus(NODES.length - 1, vw, vh), ov, (p - OUTRO) / BACK);
+  const i = Math.min(NODES.length - 1, Math.floor((p - INTRO) / STEP));
+  const from = i === 0 ? ov : focus(i - 1, vw, vh);
+  return mix(from, focus(i, vw, vh), (p - stepStart(i)) / TRAVEL);
+}
+
+function wirePath(a: Node, b: Node) {
+  const x1 = a.x + NW;
+  const y1 = a.y + 26;
+  const x2 = b.x;
+  const y2 = b.y + 26;
+  const k = Math.max(60, Math.abs(x2 - x1) * 0.9);
+  return `M ${x1} ${y1} C ${x1 + k} ${y1}, ${x2 - k} ${y2}, ${x2} ${y2}`;
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [p, setP] = useState(0);
+  const [size, setSize] = useState({ vw: 1100, vh: 620 });
+
+  const { scrollYProgress } = useScroll({ target: trackRef, offset: ["start start", "end end"] });
+  useMotionValueEvent(scrollYProgress, "change", (v) => setP(v));
+
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setSize({ vw: e.contentRect.width, vh: e.contentRect.height }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const { vw, vh } = size;
+  const cam = camAt(p, vw, vh);
+  const tx = vw / 2 - cam.cx * cam.z;
+  const ty = vh / 2 - cam.cy * cam.z;
+  const active = p < INTRO ? 0 : Math.min(NODES.length - 1, Math.floor((p - INTRO) / STEP));
+  const inStep = p >= INTRO && p < OUTRO;
+  const captionOpacity = p < INTRO
+    ? 0
+    : clamp((p - stepStart(active) - TRAVEL * 0.4) / (TRAVEL * 0.6)) * (1 - clamp((p - OUTRO) / 0.03));
+  const end = clamp((p - (OUTRO + BACK * 0.6)) / 0.05);
+
+  const goTo = (i: number) => {
+    const track = trackRef.current;
+    if (!track) return;
+    const top = window.scrollY + track.getBoundingClientRect().top;
+    const span = track.offsetHeight - window.innerHeight;
+    window.scrollTo({ top: top + (stepStart(i) + TRAVEL + 0.01) * span, behavior: "smooth" });
+  };
+
+  // Minimap
+  const MM_W = 150;
+  const mm = MM_W / W;
+  const MM_H = H * mm;
+  const view = {
+    x: clamp((-tx / cam.z) * mm, 0, MM_W),
+    y: clamp((-ty / cam.z) * mm, 0, MM_H),
+    w: (vw / cam.z) * mm,
+    h: (vh / cam.z) * mm,
+  };
+
+  return (
+    <section id="how" aria-labelledby="how-title" className="scroll-mt-20">
+      <div className="mx-auto max-w-6xl px-4 pt-24 md:pt-32">
+        <p className="text-sm font-medium text-accent-ink">How it works</p>
+        <h2 id="how-title" className="mt-3 max-w-3xl text-3xl font-semibold tracking-tight md:text-5xl">
+          {"Four steps from sign-up to".split(" ").map((w, i) => (
+            <Word key={i} i={i}>{w}</Word>
+          ))}{" "}
+          <Word i={5} className="text-accent">your first match.</Word>
+        </h2>
+        <p className="mt-4 max-w-xl text-fg-muted">
+          Sign up, add your resume, get a ranked feed, and hear about new matches. Scroll to walk through it.
+        </p>
+      </div>
+
+      <div ref={trackRef} className="relative mt-10 h-[520vh]">
+        <div className="sticky top-[76px] flex h-[calc(100dvh-84px)] flex-col px-4 pb-3">
+          <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden rounded-[22px] border border-border bg-surface shadow-[var(--shadow)]">
+            {/* Window bar */}
+            <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4 text-xs">
+              <span className="flex gap-1.5" aria-hidden="true">
+                <i className="size-2.5 rounded-full bg-border-strong" />
+                <i className="size-2.5 rounded-full bg-border-strong" />
+                <i className="size-2.5 rounded-full bg-border-strong" />
+              </span>
+              <span className="font-medium text-fg-muted">wayfind-flow.canvas</span>
+              <span className="ml-auto font-medium text-fg-muted" aria-live="polite">
+                Step {active + 1} of {NODES.length}
+              </span>
+              <span className="rounded-full bg-surface-2 px-2.5 py-1 font-mono tabular-nums text-fg-subtle">
+                {Math.round(cam.z * 100)}%
+              </span>
+            </div>
+
+            {/* Canvas */}
+            <div
+              ref={viewRef}
+              className="relative min-h-0 flex-1 overflow-hidden bg-bg-subtle"
+              style={{
+                backgroundImage: "radial-gradient(var(--border-strong) 1px, transparent 1.2px)",
+                backgroundSize: `${22 * cam.z}px ${22 * cam.z}px`,
+                backgroundPosition: `${tx}px ${ty}px`,
+              }}
+            >
+              <div
+                className="absolute left-0 top-0 origin-top-left will-change-transform"
+                style={{ width: W, height: H, transform: `translate3d(${tx}px, ${ty}px, 0) scale(${cam.z})` }}
+              >
+                <svg className="absolute inset-0 overflow-visible" width={W} height={H} aria-hidden="true">
+                  {NODES.slice(0, -1).map((a, k) => {
+                    const b = NODES[k + 1];
+                    const d = wirePath(a, b);
+                    const lit = clamp((p - stepStart(k + 1)) / TRAVEL);
+                    return (
+                      <g key={k}>
+                        <path d={d} fill="none" stroke="var(--border-strong)" strokeWidth={1.5} strokeDasharray={end > 0 ? "5 6" : undefined} />
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="var(--accent)"
+                          strokeWidth={2.25}
+                          strokeLinecap="round"
+                          pathLength={1}
+                          strokeDasharray="1 1"
+                          strokeDashoffset={1 - lit}
+                          style={{ filter: lit > 0 ? "drop-shadow(0 0 4px var(--accent))" : undefined }}
+                        />
+                        <Port x={a.x + NW} y={a.y + 26} on={lit > 0} />
+                        <Port x={b.x} y={b.y + 26} on={lit >= 1} />
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                <span className="absolute text-lg font-semibold text-fg-subtle/60" style={{ left: 74, top: 170 }}>
+                  #wayfind-flow
+                </span>
+
+                {NOTES.map((n, i) => (
+                  <Sticky key={i} {...n} dim={end} />
+                ))}
+
+                {NODES.map((node, i) => (
+                  <NodeCard
+                    key={node.n}
+                    node={node}
+                    focused={inStep && active === i}
+                    done={p >= stepStart(i) + STEP}
+                    dim={end}
+                  >
+                    {i === 0 && <SignUpBody t={localT(p, 0)} />}
+                    {i === 1 && <ResumeBody t={localT(p, 1)} />}
+                    {i === 2 && <MatchBody t={localT(p, 2)} />}
+                    {i === 3 && <AlertsBody t={localT(p, 3)} />}
+                  </NodeCard>
+                ))}
+              </div>
+
+              {/* Caption */}
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg-subtle via-bg-subtle/90 to-transparent px-5 pb-5 pt-16 sm:bg-none md:inset-x-auto md:left-8 md:bottom-8 md:max-w-md md:p-0"
+                style={{ opacity: captionOpacity }}
+              >
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={active}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    <p className="font-mono text-xs font-semibold text-accent-ink">
+                      {NODES[active].n} / 0{NODES.length}
+                    </p>
+                    <h3 className="mt-1 text-3xl font-semibold tracking-tight md:text-5xl">{NODES[active].title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-fg-muted md:text-base">{NODES[active].caption}</p>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+
+              {/* End state */}
+              <div
+                className="absolute inset-0 grid place-items-center bg-bg-subtle/40 text-center"
+                style={{ opacity: end, pointerEvents: end > 0.6 ? "auto" : "none" }}
+              >
+                <div style={{ transform: `translateY(${(1 - end) * 12}px)` }}>
+                  <p className="text-5xl font-bold tracking-tighter md:text-7xl">
+                    Your <span className="text-accent">turn.</span>
+                  </p>
+                  <Link
+                    href={signedIn ? "/dashboard" : "/signup"}
+                    className="mt-5 inline-flex h-11 items-center rounded-xl bg-accent px-6 text-sm font-semibold text-accent-fg shadow-[0_10px_30px_-10px_var(--accent)] transition-transform active:scale-[0.98]"
+                  >
+                    {signedIn ? "Open your feed" : "Create your feed"}
+                  </Link>
+                </div>
+              </div>
+
+              {/* Minimap */}
+              <div
+                className="absolute bottom-4 right-4 hidden overflow-hidden rounded-xl border border-border bg-surface/90 backdrop-blur sm:block"
+                style={{ width: MM_W + 2, height: MM_H + 2 }}
+                aria-hidden="true"
+              >
+                {NODES.map((node, i) => (
+                  <i
+                    key={i}
+                    className={cn(
+                      "absolute rounded-[3px] transition-colors duration-300",
+                      inStep && active === i ? "bg-accent" : p >= stepStart(i) + STEP ? "bg-accent/45" : "bg-border-strong",
+                    )}
+                    style={{ left: node.x * mm, top: node.y * mm, width: NW * mm, height: NH * mm }}
+                  />
+                ))}
+                <i
+                  className="absolute rounded-[4px] border border-accent"
+                  style={{ left: view.x, top: view.y, width: Math.min(view.w, MM_W - view.x), height: Math.min(view.h, MM_H - view.y) }}
+                />
+              </div>
+
+              {/* Progress */}
+              <i className="absolute bottom-0 left-0 h-[2px] w-full origin-left bg-accent" style={{ transform: `scaleX(${p})` }} />
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <div className="mt-3 flex shrink-0 justify-center gap-1.5 sm:gap-2" role="tablist" aria-label="Steps">
+            {NODES.map((node, i) => {
+              const f = clamp((p - stepStart(i)) / STEP);
+              const on = (inStep && active === i) || (p >= OUTRO && i === NODES.length - 1);
+              return (
+                <button
+                  key={node.n}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => goTo(i)}
+                  className={cn(
+                    "relative flex items-center gap-1.5 overflow-hidden rounded-full border px-3 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm",
+                    on ? "border-border-strong bg-surface text-fg" : "border-border bg-surface/60 text-fg-muted hover:text-fg",
+                  )}
+                >
+                  <b className={cn("font-mono text-[11px]", on ? "text-accent-ink" : "text-fg-subtle")}>{node.n}</b>
+                  {node.tab}
+                  <i className="absolute inset-x-3 bottom-0 h-[2px] origin-left bg-accent" style={{ transform: `scaleX(${f})` }} />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pieces
+// ---------------------------------------------------------------------------
+function Word({ i, children, className }: { i: number; children: React.ReactNode; className?: string }) {
+  return (
+    <motion.span
+      className={cn("inline-block", className)}
+      initial={{ opacity: 0, y: "0.4em", filter: "blur(6px)" }}
+      whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      viewport={{ once: true, margin: "-10% 0px" }}
+      transition={{ type: "spring", stiffness: 100, damping: 20, delay: i * 0.06 }}
+    >
+      {children}
+      {" "}
+    </motion.span>
+  );
+}
+
+function Port({ x, y, on }: { x: number; y: number; on: boolean }) {
+  return <circle cx={x} cy={y} r={5} fill="var(--surface)" stroke={on ? "var(--accent)" : "var(--border-strong)"} strokeWidth={1.5} />;
+}
+
+function Sticky({ x, y, r, text, dim }: { x: number; y: number; r: number; text: string; dim: number }) {
+  return (
+    <div
+      className="absolute w-[150px] rounded-md px-3.5 pb-3.5 pt-4 text-[13px] font-semibold leading-snug text-fg shadow-[0_10px_24px_-14px_oklch(0.2_0.02_160/0.5)]"
+      style={{
+        left: x,
+        top: y,
+        transform: `rotate(${r}deg)`,
+        background: "color-mix(in oklab, var(--accent) 32%, var(--surface))",
+        opacity: lerp(1, 0.45, dim),
+      }}
+    >
+      <i className="absolute -top-2 left-1/2 h-3.5 w-11 -translate-x-1/2 rotate-[-3deg] rounded-[2px] bg-fg/10" aria-hidden="true" />
+      {text}
+    </div>
+  );
+}
+
+function NodeCard({
+  node, focused, done, dim, children,
+}: { node: Node; focused: boolean; done: boolean; dim: number; children: React.ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "absolute flex flex-col rounded-2xl border bg-surface transition-[border-color,box-shadow] duration-500",
+        focused
+          ? "border-accent shadow-[0_0_0_5px_var(--accent-soft),0_24px_60px_-24px_var(--accent)]"
+          : "border-border shadow-[var(--shadow)]",
+      )}
+      style={{ left: node.x, top: node.y, width: NW, height: NH, opacity: lerp(1, 0.5, dim) }}
+    >
+      <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-4">
+        <i className={cn("size-2 rounded-full transition-colors", focused || done ? "bg-accent" : "bg-border-strong")} />
+        <span className="font-mono text-xs font-semibold text-accent-ink">{node.n}</span>
+        <span className="text-sm font-semibold">{node.title}</span>
+        {done && (
+          <motion.span
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            transition={{ type: "spring", stiffness: 300, damping: 18 }}
+            className="ml-auto grid size-5 place-items-center rounded-full bg-accent text-accent-fg"
+          >
+            <Check size={11} weight="bold" />
+          </motion.span>
+        )}
+      </div>
+      <div className="min-h-0 flex-1 p-3">
+        <div className="relative h-full rounded-xl border border-border bg-bg-subtle p-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function YouCursor({ x, y, show, pressed = false }: { x: number; y: number; show: boolean; pressed?: boolean }) {
+  return (
+    <div
+      className="pointer-events-none absolute z-10 flex items-start transition-opacity duration-200"
+      style={{ left: x, top: y, opacity: show ? 1 : 0, transform: `scale(${pressed ? 0.9 : 1})` }}
+      aria-hidden="true"
+    >
+      <svg width="14" height="16" viewBox="0 0 14 16" className="drop-shadow">
+        <path d="M1 1l11 6.5-5 1.2L4.6 14z" fill="var(--fg)" stroke="var(--surface)" strokeWidth="1.2" strokeLinejoin="round" />
+      </svg>
+      <span className="mt-3 rounded-full bg-accent px-1.5 py-px text-[9px] font-bold text-accent-fg">You</span>
+    </div>
+  );
+}
+
+const pop = (v: number) => ({ opacity: v, transform: `translateY(${(1 - v) * 6}px) scale(${0.92 + v * 0.08})` });
+
+function SignUpBody({ t }: { t: number }) {
+  const email = "you@campus.edu";
+  const typed = email.slice(0, Math.round(clamp(t / 0.4) * email.length));
+  const move = ease(clamp((t - 0.38) / 0.22));
+  const pressed = t > 0.6 && t < 0.68;
+  const sent = clamp((t - 0.66) / 0.1);
+  return (
+    <>
+      <div className="flex h-9 items-center rounded-lg border border-border bg-surface px-3 text-[12px]">
+        {typed ? <span>{typed}</span> : <span className="text-fg-subtle">you@example.com</span>}
+        {t > 0 && t < 0.45 && <span className="ml-px h-4 w-px animate-pulse bg-fg" />}
+      </div>
+      <div
+        className="mt-2 flex h-9 items-center justify-center rounded-lg bg-accent text-[12px] font-semibold text-accent-fg transition-transform"
+        style={{ transform: pressed ? "scale(0.97)" : undefined }}
+      >
+        Create account
+      </div>
+      <div className="mx-auto mt-2 flex w-fit items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-[11px] font-semibold text-accent-ink" style={pop(sent)}>
+        <Check size={11} weight="bold" /> Account ready
+      </div>
+      <YouCursor x={lerp(210, 170, move)} y={lerp(122, 62, move)} show={t > 0.36 && t < 0.97} pressed={pressed} />
+    </>
+  );
+}
+
+function ResumeBody({ t }: { t: number }) {
+  const up = clamp(t / 0.4);
+  const skills = ["React", "Python", "SQL", "Figma", "Docker"];
+  return (
+    <>
+      <div className="flex h-10 items-center gap-2 rounded-lg border border-border bg-surface px-2.5">
+        <span className="grid size-6 place-items-center rounded-md bg-accent-soft text-accent-ink">
+          <FileText size={13} weight="bold" />
+        </span>
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block text-[12px] font-medium">resume.pdf</span>
+          <span className="block text-[10px] text-fg-subtle">{up < 1 ? "Uploading…" : "Read by Gemini"}</span>
+        </span>
+        <span className="font-mono text-[10px] tabular-nums text-fg-subtle">{Math.round(up * 100)}%</span>
+      </div>
+      <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-border">
+        <div className="h-full origin-left rounded-full bg-accent" style={{ transform: `scaleX(${up})` }} />
+      </div>
+      <p className="mt-3 flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-fg-subtle" style={{ opacity: clamp((t - 0.4) / 0.08) }}>
+        <Sparkle size={11} weight="fill" className="text-accent" /> Skills found
+      </p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {skills.map((s, k) => (
+          <span key={s} className="rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-medium" style={pop(clamp((t - 0.45 - k * 0.08) / 0.08))}>
+            {s}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function MatchBody({ t }: { t: number }) {
+  const rows = [
+    { l: "F", title: "Frontend intern", sub: "Remote · closes in 9d", score: 92 },
+    { l: "A", title: "AI hackathon", sub: "Lahore · this weekend", score: 87 },
+    { l: "D", title: "DAAD scholarship", sub: "Germany · funded", score: 74 },
+  ];
+  const move = ease(clamp((t - 0.55) / 0.18));
+  const saved = t > 0.76;
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        {rows.map((r, k) => {
+          const v = clamp((t - k * 0.1) / 0.4);
+          return (
+            <div
+              key={r.title}
+              className={cn(
+                "flex h-[38px] items-center gap-2 rounded-lg px-2 transition-colors duration-300",
+                k === 0 && saved ? "bg-accent-soft ring-1 ring-accent" : "bg-surface",
+              )}
+              style={{ opacity: lerp(0.35, 1, clamp(v * 3)) }}
+            >
+              <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border bg-surface-2 text-[10px] font-bold text-fg-muted">{r.l}</span>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate text-[11.5px] font-medium">{r.title}</span>
+                <span className="block truncate text-[9.5px] text-fg-subtle">{r.sub}</span>
+              </span>
+              {k === 0 && saved && <span className="text-[9.5px] font-semibold text-accent-ink">Saved</span>}
+              <span className="rounded-md bg-accent-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-accent-ink">
+                {Math.round(r.score * ease(v))}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <YouCursor x={lerp(200, 150, move)} y={lerp(120, 18, move)} show={t > 0.52 && t < 0.97} pressed={t > 0.72 && t < 0.78} />
+    </>
+  );
+}
+
+function AlertsBody({ t }: { t: number }) {
+  const n = Math.round(24 * ease(clamp(t / 0.5)));
+  const draw = clamp(t / 0.55);
+  const chip = clamp((t - 0.6) / 0.1);
+  const line = "M0 40 C 20 38, 30 30, 50 31 S 80 22, 100 24 S 140 10, 160 12 S 200 4, 230 3";
+  return (
+    <>
+      <div className="flex items-start justify-between">
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-3xl font-semibold tabular-nums tracking-tight">{n}</span>
+          <span className="text-[10px] text-fg-subtle">new matches</span>
+        </div>
+        <span className="relative grid size-7 place-items-center rounded-lg border border-border bg-surface text-fg-muted">
+          <BellRinging size={14} weight={n > 0 ? "fill" : "regular"} className={n > 0 ? "text-accent" : undefined} />
+          {n > 0 && <i className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-surface bg-accent" />}
+        </span>
+      </div>
+      <svg viewBox="0 0 230 44" className="mt-1 h-11 w-full overflow-visible" preserveAspectRatio="none" aria-hidden="true">
+        <path d={`${line} L 230 44 L 0 44 Z`} fill="var(--accent-soft)" opacity={draw * 0.8} />
+        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - draw} />
+      </svg>
+      <div className="mt-2 flex w-fit items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[10.5px] font-semibold text-accent-ink" style={pop(chip)}>
+        <MapPin size={11} weight="fill" /> Hackathon near you
+      </div>
+    </>
+  );
+}
