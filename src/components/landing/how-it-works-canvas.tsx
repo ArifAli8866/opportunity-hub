@@ -169,7 +169,7 @@ export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
       </div>
 
       <div ref={trackRef} className="relative mt-10 h-[520vh]">
-        <div className="sticky top-[76px] flex h-[calc(100dvh-84px)] flex-col px-4 pb-3">
+        <div className="sticky top-[64px] flex h-[calc(100dvh-72px)] flex-col px-4 pb-3">
           <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden rounded-[22px] border border-border bg-surface shadow-[var(--shadow)]">
             {/* Window bar */}
             <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4 text-xs">

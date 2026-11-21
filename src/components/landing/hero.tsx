@@ -32,7 +32,7 @@ export function Hero({ signedIn, total }: { signedIn: boolean; total: number | n
   const copyOpacity = useTransform(scrollYProgress, [0, 0.45], [1, 0]);
 
   return (
-    <section ref={ref} className="relative isolate -mt-[68px] overflow-hidden">
+    <section ref={ref} className="relative isolate overflow-hidden">
       {/* Sky */}
       <div aria-hidden="true" className="absolute inset-0 -z-20" style={{ background: SKY }} />
       {/* Soft side vignette, like light falling off at the edges */}
