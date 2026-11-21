@@ -1,0 +1,58 @@
+# Refreshes opportunity data on a schedule by calling the protected /api/sync endpoint.
+# Vercel's Hobby plan only allows once-a-day crons, so the frequent schedules live here.
+#
+#   fast tier, every 6 h:  hackathons (Devpost, Unstop), contests (Codeforces, CLIST, Kaggle), jobs
+#   slow tier, every 12 h: GDG Pakistan chapters, MLH, Microsoft Learn, curated programmes
+#
+# Needs (repo → Settings → Secrets and variables → Actions):
+#   secret   CRON_SECRET  same value as CRON_SECRET in Vercel
+#   variable SITE_URL     production URL, e.g. https://your-app.vercel.app (no trailing slash)
+# Times are UTC (PKT = UTC+5). GitHub may start scheduled runs a few minutes late.
+name: Sync opportunities
+
+on:
+  schedule:
+    - cron: "15 */6 * * *" # fast: 00:15, 06:15, 12:15, 18:15 UTC
+    - cron: "45 3,15 * * *" # slow: 03:45, 15:45 UTC (offset so the two never overlap)
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Which sources to refresh
+        type: choice
+        options: [fast, slow, all]
+        default: fast
+
+concurrency:
+  group: sync-${{ github.event.schedule || inputs.tier }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      TIER: ${{ github.event.schedule == '45 3,15 * * *' && 'slow' || inputs.tier || 'fast' }}
+    steps:
+      - name: Skip if not configured yet
+        id: check
+        run: |
+          if [ -z "$CRON_SECRET" ] || [ -z "$SITE_URL" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::CRON_SECRET secret or SITE_URL variable missing; skipping sync."
+          fi
+
+      - name: Sync ${{ env.TIER }} tier
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          for attempt in 1 2; do
+            code=$(curl -sS -o response.json -w "%{http_code}" --max-time 320 \
+              -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/sync?tier=$TIER" || echo 000)
+            echo "Attempt $attempt: HTTP $code"
+            cat response.json 2>/dev/null | head -c 2000; echo
+            if [ "$code" = "200" ]; then exit 0; fi
+            [ "$attempt" = "1" ] && sleep 60
+          done
+          echo "::error::Sync failed for tier $TIER"
+          exit 1
