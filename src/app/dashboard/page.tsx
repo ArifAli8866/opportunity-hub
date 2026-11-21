@@ -82,13 +82,13 @@ export default async function DashboardHome() {
           <div className="grid min-w-0 content-start gap-12">
             <section>
               <SectionHead title="Top matches" sub="The highest-scoring listings across every category" />
-              <CardGrid items={matches.slice(0, 6)} saved={saved} showCategory cols="md:grid-cols-2" />
+              <CardGrid items={matches.slice(0, 6)} saved={saved} showCategory cols="md:grid-cols-2 3xl:grid-cols-3" />
             </section>
 
             {closing.length > 0 && (
               <section>
                 <SectionHead title="Closing this week" sub="Apply or register before these close" />
-                <CardGrid items={closing.slice(0, 4)} saved={saved} showCategory cols="md:grid-cols-2" />
+                <CardGrid items={closing.slice(0, 4)} saved={saved} showCategory cols="md:grid-cols-2 3xl:grid-cols-3" />
               </section>
             )}
 
@@ -105,7 +105,7 @@ export default async function DashboardHome() {
                       </Link>
                     }
                   />
-                  <CardGrid items={items} saved={saved} cols="md:grid-cols-2" />
+                  <CardGrid items={items} saved={saved} cols="md:grid-cols-2 3xl:grid-cols-3" />
                 </section>
               );
             })}

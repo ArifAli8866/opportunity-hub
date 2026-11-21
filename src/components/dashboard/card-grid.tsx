@@ -5,7 +5,7 @@ export function CardGrid({
   items,
   saved,
   showCategory,
-  cols = "md:grid-cols-2 xl:grid-cols-3",
+  cols = "md:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4",
 }: {
   items: CardOpportunity[];
   saved: Record<string, "saved" | "applied">;

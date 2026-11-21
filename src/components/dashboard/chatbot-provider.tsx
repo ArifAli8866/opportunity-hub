@@ -388,7 +388,7 @@ export function ChatbotHeaderButton() {
       type="button"
       onClick={openGeneralChat}
       aria-label="Open Wayfind Assistant"
-      className="relative inline-flex h-9 items-center gap-1.5 rounded-xl bg-surface-2/80 px-3 text-xs font-medium text-fg transition-colors hover:bg-surface-2 active:scale-[0.98]"
+      className="relative inline-flex h-10 items-center gap-1.5 rounded-xl bg-bg-subtle px-3 text-[13px] font-medium text-fg ring-1 ring-border transition-colors hover:bg-surface-2 active:scale-[0.98]"
     >
       <ChatTeardropDots size={15} weight="duotone" className="text-emerald-600 dark:text-emerald-400" />
       <span className="hidden sm:inline">Assistant</span>

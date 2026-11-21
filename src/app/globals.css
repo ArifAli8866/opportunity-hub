@@ -38,6 +38,11 @@
   --shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 16px 40px -20px oklch(0 0 0 / 0.6);
 }
 
+@theme {
+  /* Extra-wide screens: the dashboard gains a card column. */
+  --breakpoint-3xl: 106.25rem; /* 1700px */
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-bg-subtle: var(--bg-subtle);

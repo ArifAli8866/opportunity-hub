@@ -23,24 +23,33 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
       <div className="flex min-h-dvh">
         <Sidebar unread={unread} userId={profile.id} name={name} avatarUrl={profile.avatar_url} avatarPreset={profile.avatar_preset} plan={profile.plan} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-bg/80 px-4 backdrop-blur-xl sm:px-6">
-            <MobileNav unread={unread} userId={profile.id} name={name} avatarUrl={profile.avatar_url} avatarPreset={profile.avatar_preset} plan={profile.plan} />
-            <SearchBox />
-            <div className="ml-auto flex items-center gap-2">
-              <ChatbotHeaderButton />
-              <ThemeToggle />
-              <NotificationBell initialUnread={unread} />
-              <Link
-                href="/dashboard/profile"
-                aria-label="Profile"
-                title={name}
-                className="rounded-full transition-shadow hover:ring-2 hover:ring-border-strong"
-              >
-                <UserAvatar seed={profile.id} name={name} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} size={36} />
-              </Link>
+          {/* Floating top bar: same surface, ring, radius and 12px inset as the sidebar panel. */}
+          <header className="sticky top-0 z-30 px-3 pb-3 pt-3 lg:pl-0" style={{ background: "linear-gradient(to bottom, var(--bg) 72%, transparent)" }}>
+            <div className="flex h-16 items-center gap-2 rounded-[22px] bg-surface px-2.5 shadow-[var(--shadow)] ring-1 ring-border sm:gap-3 sm:px-3">
+              <MobileNav unread={unread} userId={profile.id} name={name} avatarUrl={profile.avatar_url} avatarPreset={profile.avatar_preset} plan={profile.plan} />
+              <SearchBox className="h-11 max-w-xl rounded-2xl border-border bg-bg-subtle pl-4 pr-1.5 [&_select]:h-8 [&_select]:rounded-xl" />
+              <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+                <ChatbotHeaderButton />
+                <ThemeToggle className="size-10 rounded-xl border-0 bg-bg-subtle ring-1 ring-border" />
+                <NotificationBell initialUnread={unread} />
+                <span aria-hidden="true" className="mx-1 hidden h-7 w-px bg-border sm:block" />
+                <Link
+                  href="/dashboard/profile"
+                  aria-label="Profile"
+                  title={name}
+                  className="flex items-center gap-2.5 rounded-xl p-0.5 transition-colors hover:bg-bg-subtle sm:pr-2.5"
+                >
+                  <UserAvatar seed={profile.id} name={name} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} size={40} className="rounded-xl" />
+                  <span className="hidden min-w-0 leading-tight xl:block">
+                    <span className="block max-w-[140px] truncate text-sm font-medium">{name}</span>
+                    <span className="block text-[11px] uppercase tracking-[0.1em] text-fg-subtle">{profile.plan} plan</span>
+                  </span>
+                </Link>
+              </div>
             </div>
           </header>
-          <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8 sm:px-6 md:py-10">{children}</main>
+          {/* Full width between the sidebar and the screen edge, with the same 12px rhythm. */}
+          <main className="w-full flex-1 px-3 pb-10 pt-1 lg:pl-0 lg:pr-3">{children}</main>
         </div>
       </div>
     </ChatbotProvider>

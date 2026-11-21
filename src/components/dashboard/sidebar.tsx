@@ -445,7 +445,7 @@ export function MobileNav({ unread, ...user }: { unread: number } & UserProps) {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Open menu"
-        className="grid size-9 place-items-center rounded-xl border border-border bg-surface text-fg-muted lg:hidden"
+        className="grid size-10 shrink-0 place-items-center rounded-xl bg-bg-subtle text-fg-muted ring-1 ring-border lg:hidden"
       >
         <List size={18} />
       </button>

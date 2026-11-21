@@ -40,7 +40,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
-        className="relative grid size-9 place-items-center rounded-full border border-border bg-surface text-fg-muted transition-colors hover:text-fg active:scale-95"
+        className="relative grid size-10 place-items-center rounded-xl bg-bg-subtle text-fg-muted ring-1 ring-border transition-colors hover:text-fg active:scale-95"
       >
         <Bell size={16} weight={unread ? "fill" : "regular"} />
         {unread > 0 && (
