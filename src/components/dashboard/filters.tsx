@@ -40,14 +40,14 @@ export function Filters({ total }: { total: number }) {
   const toggle = (k: string) => update({ [k]: params.get(k) ? null : "1" });
 
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:items-center">
-      <label className="flex h-10 flex-1 items-center gap-2 rounded-xl border border-border bg-surface px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15">
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+      <label className="flex h-11 w-full shrink-0 items-center gap-2 rounded-xl lg:h-10 lg:w-auto lg:flex-1 lg:shrink border border-border bg-surface px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15">
         <MagnifyingGlass size={15} className="text-fg-subtle" />
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Filter by title, organization or location"
-          className="h-full flex-1 bg-transparent text-sm outline-none placeholder:text-fg-subtle"
+          className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-subtle"
         />
         {pending && <span className="size-3.5 animate-spin rounded-full border-[1.5px] border-fg-subtle border-r-transparent" />}
       </label>

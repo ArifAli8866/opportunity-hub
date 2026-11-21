@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { ChatTeardropDots, Robot } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
@@ -46,6 +47,7 @@ export function ChatbotProvider({
   children: React.ReactNode;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const onProfile = usePathname()?.startsWith("/dashboard/profile") ?? false;
   const [activeOpportunity, setActiveOpportunity] = useState<CardOpportunity | null>(null);
   const [threads, setThreads] = useState<Record<string, ChatEntry[]>>({});
   const [loadingByKey, setLoadingByKey] = useState<Record<string, boolean>>({});
@@ -334,9 +336,10 @@ export function ChatbotProvider({
     >
       {children}
 
-      {/* Sleek floating right-side trigger button */}
+      {/* Sleek floating right-side trigger button (large screens; the header button covers smaller ones).
+          Hidden on the profile page, where it would sit on top of the sticky "Save and rematch" bar. */}
       <AnimatePresence>
-        {!isOpen && (
+        {!isOpen && !onProfile && (
           <motion.button
             type="button"
             initial={{ opacity: 0, scale: 0.9, y: 12 }}
@@ -345,7 +348,7 @@ export function ChatbotProvider({
             transition={{ type: "spring", stiffness: 360, damping: 28 }}
             onClick={openGeneralChat}
             aria-label="Open Wayfind Assistant"
-            className="group fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-fg py-2.5 pl-3.5 pr-4 text-[13px] font-medium text-bg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35)] transition-transform hover:scale-[1.03] active:scale-[0.97]"
+            className="group fixed bottom-5 right-5 z-40 hidden items-center gap-2 rounded-full lg:inline-flex bg-fg py-2.5 pl-3.5 pr-4 text-[13px] font-medium text-bg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35)] transition-transform hover:scale-[1.03] active:scale-[0.97]"
           >
             <span className="relative grid size-6 place-items-center rounded-full bg-emerald-600 text-white">
               <Robot size={13} weight="fill" />

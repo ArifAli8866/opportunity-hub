@@ -77,9 +77,9 @@ export function SiteFooter({ signedIn = false }: { signedIn?: boolean }) {
         <Fillet side="right" />
       </div>
 
-      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-12 px-6 pb-6 pt-16 md:grid-cols-[1.35fr_1fr_1fr_1fr] md:gap-8 md:px-4 md:pt-20">
+      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-12 px-6 pb-6 pt-16 md:grid-cols-3 md:px-8 md:pt-20 lg:grid-cols-[1.35fr_1fr_1fr_1fr] lg:gap-8 lg:px-4">
         {/* Brand block */}
-        <div className="col-span-2 max-w-sm md:col-span-1">
+        <div className="col-span-2 max-w-sm md:col-span-3 md:max-w-md lg:col-span-1 lg:max-w-sm">
           <Link href="/" className="flex items-center gap-2.5">
             <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-white/15" />
             <span className="font-semibold">{SITE.name}</span>

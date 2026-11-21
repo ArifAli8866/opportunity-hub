@@ -4,8 +4,10 @@ import { Bell, BookmarkSimple, House, List, SignOut, X } from "@phosphor-icons/r
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { CategoryIcon } from "@/components/category-icon";
+import { SearchBox } from "@/components/dashboard/search-box";
 import { Logo } from "@/components/logo";
 import { UserAvatar } from "@/components/user-avatar";
 import { CATEGORY_META } from "@/lib/categories";
@@ -141,6 +143,9 @@ export function MobileNav({
   plan: string;
 }) {
   const [open, setOpen] = useState(false);
+  // The drawer is portalled to <body>: the header uses backdrop-filter, which would
+  // otherwise make it the containing block for this fixed overlay and clip it to 64px.
+  const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
 
   return (
     <>
@@ -152,6 +157,7 @@ export function MobileNav({
       >
         <List size={18} />
       </button>
+      {mounted && createPortal(
       <AnimatePresence>
         {open && (
           <div className="fixed inset-0 z-50 lg:hidden">
@@ -161,7 +167,7 @@ export function MobileNav({
               animate={{ x: 0 }}
               exit={{ x: "-100%" }}
               transition={{ type: "spring", stiffness: 280, damping: 32 }}
-              className="absolute inset-y-0 left-0 flex w-72 flex-col gap-8 border-r border-border bg-bg px-3 py-5"
+              className="absolute inset-y-0 left-0 flex w-[min(18rem,85vw)] flex-col gap-8 border-r border-border bg-bg px-3 py-5 shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.4)]"
             >
               <div className="flex items-center justify-between px-3">
                 <Logo href="/dashboard" />
@@ -169,14 +175,19 @@ export function MobileNav({
                   <X size={16} />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto">
+              <SearchBox className="mx-1 flex h-11 max-w-none flex-none md:hidden" onSearch={() => setOpen(false)} />
+              <div className="-mt-4 flex-1 overflow-y-auto">
                 <NavLinks unread={unread} onNavigate={() => setOpen(false)} />
               </div>
               <Footer userId={userId} name={name} avatarUrl={avatarUrl} avatarPreset={avatarPreset} plan={plan} onNavigate={() => setOpen(false)} />
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </>
   );
 }
+
+const noopSubscribe = () => () => {};
