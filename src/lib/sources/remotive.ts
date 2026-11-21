@@ -1,6 +1,7 @@
 import type { OpportunityInput } from "../types";
 import { extractTags } from "../skills";
-import { stripHtml } from "../utils";
+import { htmlToText, jobDetails } from "../details";
+import { isTechRole } from "../tech";
 import { getJSON } from "./http";
 
 type RemotiveJob = {
@@ -21,14 +22,16 @@ type RemotiveJob = {
 /** Remotive public API — remote jobs. Jobs link back to remotive.com as required by their terms. */
 export async function fetchRemotive(): Promise<OpportunityInput[]> {
   const data = await getJSON<{ jobs: RemotiveJob[] }>("https://remotive.com/api/remote-jobs?limit=300");
-  return data.jobs.map((j) => {
+  // Tech roles only, judged by the title like every job board (see src/lib/tech.ts).
+  const techJobs = data.jobs.filter((j) => isTechRole(j.title));
+  return techJobs.map((j) => {
     const isIntern = /intern(ship)?\b|trainee|apprentice/i.test(j.title) || j.job_type === "internship";
-    const isResearch = /research(er)?\b|scientist/i.test(j.title);
-    const description = stripHtml(j.description, 900);
+    // Company jobs are jobs even when the title says "Research"; see arbeitnow.ts.
+    const description = htmlToText(j.description, 3000);
     return {
       source: "remotive",
       external_id: String(j.id),
-      category: isIntern ? "internships" : isResearch ? "research" : "jobs",
+      category: isIntern ? "internships" : "jobs",
       title: j.title,
       organization: j.company_name,
       description,
@@ -42,6 +45,7 @@ export async function fetchRemotive(): Promise<OpportunityInput[]> {
       starts_at: null,
       deadline: null,
       posted_at: new Date(j.publication_date + "Z").toISOString(),
+      details: jobDetails({ title: j.title, html: j.description, types: [j.job_type], salary: j.salary }),
     } satisfies OpportunityInput;
   });
 }

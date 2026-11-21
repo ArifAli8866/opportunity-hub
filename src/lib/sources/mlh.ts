@@ -1,4 +1,5 @@
 import type { OpportunityInput } from "../types";
+import { factDetails } from "../details";
 import { extractTags } from "../skills";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
 import { inertiaPage, politeText } from "./polite";
@@ -79,6 +80,15 @@ export async function fetchMlh(): Promise<OpportunityInput[]> {
           ...(pk ? pakistanTags(pk) : []),
         ]),
       ],
+      details: factDetails(
+        [
+          `${e.formatType === "hybrid" ? "Hybrid" : online ? "Online" : "In-person"} student hackathon · free`,
+          `${Math.max(1, Math.round((end.getTime() - start.getTime()) / 3_600_000))} hours · MLH ${season} season`,
+          focus.length ? `Focus: ${focus.slice(0, 3).join(", ")}` : null,
+          online ? null : `Venue: ${location}`,
+        ],
+        { format: e.formatType === "hybrid" ? "Hybrid" : online ? "Online" : "In-person", eligibility: "Students (check the event site)" },
+      ),
       starts_at: start.toISOString(),
       ends_at: end.toISOString(),
       // MLH lists event dates, not registration deadlines; the event start is the last useful date.

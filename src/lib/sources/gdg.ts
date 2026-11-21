@@ -1,4 +1,5 @@
 import type { Category, OpportunityInput } from "../types";
+import { factDetails } from "../details";
 import { extractTags } from "../skills";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
 import { jsonLd, nextData, politeText, sitemapLocs } from "./polite";
@@ -206,6 +207,18 @@ export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
           ...(virtual ? ["pakistan"] : pakistanTags(place)),
         ]),
       ],
+      details: factDetails(
+        [
+          // event_type_title is the registration type ("Free registration", "External registration", ...).
+          `${mode} ${category === "hackathons" ? "hackathon" : category === "competitions" ? "competition" : "event"} · ${
+            /paid|ticket/i.test(ev.event_type_title ?? "") ? "ticketed" : /external/i.test(ev.event_type_title ?? "") ? "register on the organiser's site" : "free registration"
+          }`,
+          `By ${organizer}`,
+          venue ? `Venue: ${venue}` : virtual ? "Join online (link on the event page)" : null,
+          tags.length ? `Topics: ${tags.slice(0, 3).join(", ")}` : null,
+        ],
+        { format: mode },
+      ),
       starts_at: start.toISOString(),
       ends_at: end && !isNaN(+end) && end > start ? end.toISOString() : null,
       deadline: start.toISOString(),

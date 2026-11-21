@@ -8,11 +8,9 @@ import {
   ChatCircleDots,
   CheckCircle,
   Clock,
-  Coins,
   Infinity as InfinityIcon,
   MapPin,
   Repeat,
-  Tag,
   type Icon,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
@@ -26,7 +24,7 @@ import { ScoreRing } from "@/components/ui/score-ring";
 import { CATEGORY_META } from "@/lib/categories";
 import {
   displayCategory,
-  opportunityChips,
+  cardPoints,
   opportunityTiming,
   type DateTile,
   type StatusTone,
@@ -51,14 +49,14 @@ const WARN_INK = "text-[color-mix(in_oklch,var(--warn),var(--fg)_35%)]";
  * Status colours, kept minimal to match the site: neutral by default, the emerald accent for
  * open/live, amber only when time is running out. Only "Live now" gets a solid pill.
  */
-const STATUS: Record<StatusTone, { pill: string; countdown: string; bar: string }> = {
-  live: { pill: "bg-accent text-accent-fg", countdown: "text-accent-ink", bar: "bg-accent" },
-  open: { pill: "bg-accent-soft text-accent-ink", countdown: "text-accent-ink", bar: "bg-accent" },
-  soon: { pill: `bg-warn/12 ${WARN_INK}`, countdown: WARN_INK, bar: "bg-warn" },
-  closing: { pill: `bg-warn/12 ${WARN_INK}`, countdown: WARN_INK, bar: "bg-warn" },
-  upcoming: { pill: "bg-surface-2 text-fg-muted", countdown: "text-fg-muted", bar: "bg-accent" },
-  neutral: { pill: "bg-surface-2 text-fg-muted", countdown: "text-fg-muted", bar: "bg-accent" },
-  ended: { pill: "bg-danger/10 text-danger", countdown: "text-danger", bar: "bg-fg-subtle" },
+const STATUS: Record<StatusTone, { pill: string; countdown: string }> = {
+  live: { pill: "bg-accent text-accent-fg", countdown: "text-accent-ink" },
+  open: { pill: "bg-accent-soft text-accent-ink", countdown: "text-accent-ink" },
+  soon: { pill: `bg-warn/12 ${WARN_INK}`, countdown: WARN_INK },
+  closing: { pill: `bg-warn/12 ${WARN_INK}`, countdown: WARN_INK },
+  upcoming: { pill: "bg-surface-2 text-fg-muted", countdown: "text-fg-muted" },
+  neutral: { pill: "bg-surface-2 text-fg-muted", countdown: "text-fg-muted" },
+  ended: { pill: "bg-danger/10 text-danger", countdown: "text-danger" },
 };
 
 const TILE_ICON: Record<TileIcon, Icon> = {
@@ -122,7 +120,7 @@ export function OpportunityCard({
     !/\b(online|remote|virtual)\b/i.test(opp.location);
   const kind = displayCategory(opp);
   const timing = opportunityTiming(opp);
-  const chips = opportunityChips(opp);
+  const points = cardPoints(opp);
   const look = STATUS[timing.tone];
 
   const setSaved = async (next: Status) => {
@@ -270,34 +268,31 @@ export function OpportunityCard({
             )}
           </div>
         </div>
-        {timing.progress != null && (
-          <div className="mt-2.5 h-[3px] overflow-hidden rounded-full bg-border" aria-hidden>
-            <div
-              suppressHydrationWarning
-              className={cn("h-full rounded-full", look.bar)}
-              style={{ width: `${Math.max(4, Math.round(timing.progress * 100))}%` }}
-            />
-          </div>
-        )}
       </div>
 
-      {chips.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {chips.map((c) => (
-            <Badge key={c.kind} tone={c.tone === "accent" ? "accent" : c.tone === "muted" ? "outline" : "neutral"} className="max-w-full">
-              {c.kind === "reward" ? <Coins size={11} className="shrink-0" /> : <Tag size={11} className="shrink-0" />}
-              <span className="truncate" title={`${c.label}: ${c.text}`}>
-                {c.text}
-              </span>
-            </Badge>
-          ))}
-        </div>
-      )}
-
-      {opp.reasons && opp.reasons.length > 0 && (
-        <p className="mt-3 line-clamp-1 text-xs text-fg-muted">
-          <span className="text-accent-ink">●</span> {opp.reasons[0]}
-        </p>
+      {/* What it is: short facts read from the source on every sync (src/lib/details.ts). */}
+      {points.length > 0 && (
+        <ul className="mt-3 grid gap-1.5" aria-label="About this opportunity">
+          {points.map((p) => {
+            // "Skills: Python, SQL" -> the label in a stronger colour, so each line scans quickly.
+            const at = p.indexOf(": ");
+            const label = at > 0 && at <= 14 ? p.slice(0, at) : null;
+            return (
+              <li key={p} className="flex items-start gap-2 text-[12.5px] leading-[18px] text-fg-muted">
+                <span aria-hidden className="mt-[7px] size-1 shrink-0 rounded-full bg-accent" />
+                <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]" title={p}>
+                  {label ? (
+                    <>
+                      <span className="font-medium text-fg">{label}:</span> {p.slice(at + 2)}
+                    </>
+                  ) : (
+                    p
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {/* Spacer: keeps the action bar at the bottom so cards in a row line up */}

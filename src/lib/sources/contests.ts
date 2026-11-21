@@ -1,4 +1,5 @@
 import type { OpportunityInput } from "../types";
+import { factDetails } from "../details";
 import { politeJSON } from "./polite";
 
 /*
@@ -35,7 +36,7 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
         category: "competitions",
         title: c.name,
         organization: "Codeforces",
-        description: `${c.type} format · ${hours(c.durationSeconds)}${div ? ` · Division ${div}` : ""}. Rated competitive programming contest.`,
+        description: `${c.type} format · ${hours(c.durationSeconds)}${div ? ` · Division ${div}` : ""}. Rated competitive programming contest on Codeforces: solve algorithmic problems in C++, Python, Java or other languages. Free; register on Codeforces before it starts.${div === "3" || div === "4" ? " Aimed at newer contestants." : div === "1" ? " For high-rated contestants." : ""}`,
         url: `https://codeforces.com/contests/${c.id}`,
         logo_url: null,
         location: "Online",
@@ -43,6 +44,15 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
         is_free: true,
         reward: "Rating",
         tags: ["algorithms", "c++", "python", "java", ...(div === "3" || div === "4" ? ["beginner friendly"] : [])],
+        details: factDetails(
+          [
+            `Online · free · rated · ${hours(c.durationSeconds)}`,
+            `${c.type} format${div ? ` · Division ${div}` : ""}`,
+            div === "3" || div === "4" ? "Beginner friendly" : div === "1" ? "For high-rated contestants" : div === "2" ? "For intermediate contestants" : null,
+            "Languages: C++, Python, Java and more",
+          ],
+          { format: "Online", duration: hours(c.durationSeconds) },
+        ),
         starts_at: start.toISOString(),
         ends_at: new Date(start.getTime() + c.durationSeconds * 1000).toISOString(),
         deadline: start.toISOString(),
@@ -119,7 +129,7 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
         category: "competitions",
         title: c.event.trim(),
         organization: meta.org,
-        description: `${hours(c.duration)} contest on ${meta.org}. Schedule via CLIST; register on ${meta.org}.`,
+        description: `${hours(c.duration)} rated programming contest on ${meta.org}. Free to join online; register on ${meta.org}. Schedule via the CLIST API.`,
         url: clistLink(c.href, c.host, meta.contests),
         logo_url: null,
         location: "Online",
@@ -127,6 +137,10 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
         is_free: true,
         reward: "Rating",
         tags: meta.tags,
+        details: factDetails(
+          [`Online · free · rated · ${hours(c.duration)}`, `On ${meta.org}`, /beginner|abc\b/i.test(c.event) ? "Beginner friendly" : null],
+          { format: "Online", duration: hours(c.duration) },
+        ),
         starts_at: start.toISOString(),
         ends_at: isNaN(+end) ? null : end.toISOString(),
         deadline: start.toISOString(),
@@ -149,6 +163,10 @@ type KaggleCompetition = {
   reward?: string; // "50,000 Usd" | "Knowledge" | "Swag" | ...
   organizationName?: string;
   tags?: Array<{ name?: string; ref?: string }>;
+  description?: string; // one-line summary, when the API includes it
+  evaluationMetric?: string;
+  maxTeamSize?: number;
+  teamCount?: number;
 };
 
 /** New single API token (KGAT_..., Bearer) or the legacy kaggle.json username + key (Basic). */
@@ -202,9 +220,17 @@ export async function fetchKaggle(): Promise<OpportunityInput[]> {
         category: "competitions",
         title: c.title.trim(),
         organization: c.organizationName?.trim() || "Kaggle",
-        description: practice
-          ? "Always-open practice competition on Kaggle. A good first machine learning project, with public notebooks to learn from."
-          : `${c.category ? `${c.category} ` : ""}machine learning competition on Kaggle. Team up, submit predictions and climb the leaderboard before the deadline.`,
+        description: [
+          c.description?.trim() ?? "",
+          practice
+            ? "Always-open practice competition on Kaggle. A good first machine learning project, with public notebooks to learn from."
+            : `${c.category ? `${c.category} ` : ""}machine learning competition on Kaggle. Team up, submit predictions and climb the leaderboard before the deadline.`,
+          c.evaluationMetric ? `Scored by ${c.evaluationMetric}.` : "",
+          c.maxTeamSize ? `Teams of up to ${c.maxTeamSize}.` : "",
+          c.teamCount ? `${c.teamCount.toLocaleString()} teams competing.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
         url: c.url ?? `https://www.kaggle.com/competitions/${slug}`,
         logo_url: null,
         location: "Online",
@@ -212,6 +238,15 @@ export async function fetchKaggle(): Promise<OpportunityInput[]> {
         is_free: true,
         reward: practice ? "Practice · no deadline" : kaggleReward(c.reward),
         tags: [...new Set(["machine learning", "data science", "python", ...(practice ? ["beginner friendly"] : []), ...tags])],
+        details: factDetails(
+          [
+            `Online · free · ${practice ? "practice, no deadline" : `${c.category ?? "Kaggle"} competition`}`,
+            practice ? "Beginner friendly · public notebooks" : (kaggleReward(c.reward) ?? "Prize not stated"),
+            c.description?.trim() || null,
+            [c.maxTeamSize ? `Teams up to ${c.maxTeamSize}` : null, c.teamCount ? `${c.teamCount.toLocaleString()} teams` : null].filter(Boolean).join(" · ") || null,
+          ],
+          { format: "Online" },
+        ),
         starts_at: null,
         // Practice competitions carry a placeholder deadline (e.g. 2030); showing it would be false.
         deadline: practice ? null : deadline.toISOString(),

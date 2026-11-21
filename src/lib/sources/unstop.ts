@@ -1,4 +1,6 @@
 import type { Category, OpportunityInput } from "../types";
+import { factDetails, sectionBullets } from "../details";
+import { isTechTopic } from "../tech";
 import { extractTags } from "../skills";
 import { stripHtml } from "../utils";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
@@ -106,6 +108,9 @@ async function pull(
       const skills = skillsOf(i);
       if (NOT_A_CODING_CONTEST.test(i.title) || /\/quiz\//.test(i.seo_url)) continue;
       if (kind === "competitions" && i.subtype !== "online_coding_challenge" && !CODING.test(`${i.title} ${skills.join(" ")}`)) continue;
+      // Wayfind lists tech opportunities only: Unstop also calls business-case and design
+      // contests "hackathons"; keep those whose title or skills are about tech.
+      if (kind === "hackathons" && !isTechTopic(i.title, skills.join(" "))) continue;
 
       const place = eligiblePlace(i);
       if (place === false) continue;
@@ -120,6 +125,8 @@ async function pull(
             : `teams of ${team.min_team_size}–${team.max_team_size}`
           : null;
       const org = i.organisation?.name?.trim() || "Unstop";
+      // The listing's own eligibility lines ("Who can participate"), when it has that section.
+      const eligibility = sectionBullets(i.details, /eligib|who can (participate|apply|join)|participation criteria/i, 2);
 
       seen.add(String(i.id));
       out.push({
@@ -128,7 +135,15 @@ async function pull(
         category,
         title: i.title.trim(),
         organization: org,
-        description: `${place ? "In-person in Pakistan" : "Online, open to participants worldwide"} · hosted on Unstop by ${org}${teamText ? ` · ${teamText}` : ""}${i.isPaid ? " · registration fee" : ""}. Confirm eligibility on the official page.`,
+        description: [
+          `${place ? "In-person in Pakistan" : "Online, open to participants worldwide"} · hosted on Unstop by ${org}${teamText ? ` · ${teamText}` : ""}${i.isPaid ? " · registration fee" : " · free to register"}.`,
+          prizeText(i) ? `Prizes: ${prizeText(i)}.` : "",
+          skills.length ? `Skills: ${skills.slice(0, 6).join(", ")}.` : "",
+          eligibility.length ? `Eligibility: ${eligibility.join("; ")}.` : "",
+          "Confirm eligibility on the official page.",
+        ]
+          .filter(Boolean)
+          .join(" "),
         url: i.seo_url,
         logo_url: null,
         location: place ? `${place === "Pakistan" ? "" : `${place}, `}Pakistan` : "Online",
@@ -136,6 +151,16 @@ async function pull(
         is_free: !i.isPaid,
         reward: prizeText(i),
         tags: [...new Set([...extractTags(i.title, skills.join(" ")), ...skills, ...(place ? pakistanTags(place) : ["open worldwide"])])],
+        details: factDetails(
+          [
+            `${place ? `In-person · ${place === "Pakistan" ? "Pakistan" : `${place}, Pakistan`}` : "Online · open worldwide"}${teamText ? ` · ${teamText}` : ""}`,
+            prizeText(i) ?? "Prize not stated",
+            i.isPaid ? "Registration fee" : "Free to register",
+            skills.length ? `Skills: ${skills.slice(0, 3).join(", ")}` : null,
+            eligibility[0] ? `Eligibility: ${eligibility[0]}` : null,
+          ],
+          { format: place ? "In-person" : "Online", eligibility: eligibility[0] },
+        ),
         // The API gives registration open/close, not the event start; never guess one.
         starts_at: null,
         deadline: new Date(deadline).toISOString(),

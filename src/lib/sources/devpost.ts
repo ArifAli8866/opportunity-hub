@@ -1,4 +1,5 @@
 import type { OpportunityInput } from "../types";
+import { factDetails } from "../details";
 import { extractTags } from "../skills";
 import { stripHtml } from "../utils";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
@@ -68,7 +69,17 @@ function toInput(h: DevpostHackathon, pkPlace: string | null): OpportunityInput 
     category: "hackathons",
     title: h.title.trim(),
     organization: h.organization_name || "Devpost",
-    description: `${themes.join(" · ")}${h.registrations_count ? ` — ${h.registrations_count.toLocaleString()} registered` : ""}`,
+    // Our own factual summary from the listing's fields (Devpost's own text is on the page).
+    description: [
+      `${/online/i.test(location) ? "Online" : `In-person (${location})`} hackathon by ${h.organization_name || "an organiser"}, listed on Devpost.`,
+      themes.length ? `Themes: ${themes.join(", ")}.` : "",
+      prize && prize !== "$0" ? `Prize pool: ${prize}.` : "",
+      h.registrations_count ? `${h.registrations_count.toLocaleString()} participants registered so far.` : "",
+      h.submission_period_dates ? `Submission period: ${h.submission_period_dates}.` : "",
+      "Free to enter. Check the rules on Devpost for eligibility and team size.",
+    ]
+      .filter(Boolean)
+      .join(" "),
     url: h.url,
     logo_url: h.thumbnail_url?.startsWith("//") ? `https:${h.thumbnail_url}` : h.thumbnail_url,
     location: pkPlace && !/pakistan/i.test(location) ? `${location}, Pakistan` : location,
@@ -87,6 +98,15 @@ function toInput(h: DevpostHackathon, pkPlace: string | null): OpportunityInput 
     ends_at: end?.toISOString() ?? null,
     deadline: end?.toISOString() ?? null,
     posted_at: null,
+    details: factDetails(
+      [
+        /online/i.test(location) ? "Online · free to enter" : `In-person · ${location}`,
+        themes.length ? `Themes: ${themes.slice(0, 3).join(", ")}` : null,
+        prize && prize !== "$0" ? `${prize} in prizes` : "Prize not stated",
+        h.registrations_count ? `${h.registrations_count.toLocaleString()} registered` : null,
+      ],
+      { format: /online/i.test(location) ? "Online" : "In-person" },
+    ),
   };
 }
 
