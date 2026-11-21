@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Lightning,
   BookOpenText,
+  CalendarDots,
   Student,
 } from "@phosphor-icons/react/dist/ssr";
 import type { Icon } from "@phosphor-icons/react";
@@ -18,6 +19,7 @@ export const CATEGORY_ICONS: Record<Category, Icon> = {
   scholarships: GraduationCap,
   courses: BookOpenText,
   competitions: Code,
+  events: CalendarDots,
 };
 
 export function CategoryIcon({

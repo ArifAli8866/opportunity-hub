@@ -33,7 +33,7 @@ const PLANS: Plan[] = [
     quotaValue: "5 per day",
     quota: 0.18,
     features: [
-      "All seven categories, every source",
+      "All eight categories, every source",
       "Resume analysis with Gemini",
       "Match scores for every listing",
       "In-app notifications for new matches",

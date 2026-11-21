@@ -43,7 +43,13 @@ export const CATEGORY_META: Record<
   competitions: {
     label: "Coding Contests",
     singular: "Contest",
-    blurb: "Codeforces, LeetCode, CodeChef and more.",
+    blurb: "Codeforces, Kaggle, and LeetCode, CodeChef and AtCoder via CLIST.",
+    audience: "both",
+  },
+  events: {
+    label: "Events",
+    singular: "Event",
+    blurb: "DevFests, Build with AI days, workshops and meetups, many at Pakistani universities.",
     audience: "both",
   },
 };

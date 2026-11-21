@@ -1,6 +1,6 @@
 // Categories: centred heading over a three-column grid of soft rounded cards, each
 // with an icon in a white circle, a tight bold title and a short description.
-// Seven categories plus one wide card pointing to the mixed "For you" feed.
+// Eight categories plus one card pointing to the mixed "For you" feed (a 3 x 3 grid on desktop).
 
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
@@ -17,7 +17,7 @@ const ITEMS: { cat: Category; text: string }[] = [
   },
   {
     cat: "hackathons",
-    text: "Online and in-person hackathons from Devpost, with prize pools and dates. Events near your city score higher.",
+    text: "Online and in-person hackathons from Devpost, MLH, Unstop and GDG chapters at Pakistani universities. Events near your city score higher.",
   },
   {
     cat: "scholarships",
@@ -29,15 +29,19 @@ const ITEMS: { cat: Category; text: string }[] = [
   },
   {
     cat: "courses",
-    text: "Free and paid courses from Coursera, freeCodeCamp, Harvard CS50 and more, matched to the skills you're missing.",
+    text: "Free courses from Microsoft Learn, freeCodeCamp, Harvard CS50 and Pakistani programmes like PIAIC and NAVTTC, matched to the skills you're missing.",
   },
   {
     cat: "competitions",
-    text: "Upcoming rounds on Codeforces, LeetCode and CodeChef, plus ICPC, Kaggle and picoCTF, all in one list.",
+    text: "Upcoming Codeforces rounds, ICPC including the Asia Topi regional at GIKI, plus Kaggle and picoCTF, all in one list.",
   },
   {
     cat: "jobs",
     text: "Full-time, part-time and contract roles for graduates and professionals, ranked by how well your skills fit.",
+  },
+  {
+    cat: "events",
+    text: "DevFests, Build with AI days, workshops and meetups from Google Developer Groups at NUST, GIKI, NED, FAST, COMSATS and more.",
   },
 ];
 
@@ -97,20 +101,20 @@ export function CategoriesSection({
           </Reveal>
         ))}
 
-        {/* Wide card: everything, mixed and ranked */}
-        <Reveal delay={0.06} className="lg:col-span-2">
-          <div className="flex h-full flex-col justify-between gap-8 rounded-[2rem] bg-accent-soft p-8 md:flex-row md:items-end md:p-10">
+        {/* "For you" card: full width on tablets, the ninth cell of the 3 x 3 grid on desktop */}
+        <Reveal delay={0.12} className="sm:col-span-2 lg:col-span-1">
+          <div className="flex h-full flex-col justify-between gap-8 rounded-[2rem] bg-accent-soft p-8 md:flex-row md:items-end md:p-10 lg:flex-col lg:items-start">
             <div className="max-w-md">
               <p className="font-mono text-xs font-semibold uppercase tracking-wider text-accent-ink">For you</p>
               <h3 className="mt-3 text-[28px] font-semibold leading-[1.05] tracking-tighter">Not sure where to start?</h3>
               <p className="mt-4 text-[15px] leading-relaxed text-fg-muted">
-                Your For you feed mixes all seven, ranked against your resume
+                Your For you feed mixes all eight, ranked against your resume
                 {total ? `, from ${total.toLocaleString()} open listings right now` : ""}.
               </p>
             </div>
             <Link
               href={signedIn ? "/dashboard" : "/signup"}
-              className="group inline-flex h-12 shrink-0 items-center gap-2 self-start rounded-2xl bg-fg px-5 text-[15px] font-semibold text-bg transition-transform active:scale-[0.98] md:self-auto"
+              className="group inline-flex h-12 shrink-0 items-center gap-2 self-start rounded-2xl bg-fg px-5 text-[15px] font-semibold text-bg transition-transform active:scale-[0.98] md:self-auto lg:self-start"
             >
               {signedIn ? "Open your feed" : "Create free account"}
               <ArrowRight size={16} weight="bold" className="transition-transform group-hover:translate-x-0.5" />

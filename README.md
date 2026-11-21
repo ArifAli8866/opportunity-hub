@@ -31,13 +31,23 @@ supabase/migrations/0001_init.sql   Tables, RLS, profile trigger, private "resum
 
 ### Data sources
 
-| Category | Source |
-| --- | --- |
-| Jobs / Internships / Research roles | Remotive API, Arbeitnow API (titles classified into intern/research/job) |
-| Hackathons | Devpost public API |
-| Coding contests | Codeforces API, LeetCode GraphQL, CodeChef API + curated (ICPC, Kaggle, picoCTF, AtCoder) |
-| Courses | Coursera catalog API + curated free courses (CS50, freeCodeCamp, fast.ai …) |
-| Scholarships / Research programs | Curated list in `src/lib/sources/curated.ts` |
+Every scraper goes through `src/lib/sources/polite.ts`: it identifies itself as `WayfindBot`,
+reads robots.txt before crawling (and honours Crawl-delay), waits at least 2 s between requests
+to a host, and stops on bot protection instead of trying to get around it. Sites whose terms
+forbid scraping (LinkedIn, LeetCode, CodeChef, Coursera, Rozee.pk, …) are never fetched.
+
+| Category | Source | How |
+| --- | --- | --- |
+| Jobs / Internships / Research roles | Remotive, Arbeitnow | Official public APIs (titles classified into intern/research/job) |
+| Hackathons | Devpost | Public listing JSON; global + Pakistan in-person (location verified, junk titles dropped) |
+| Hackathons | MLH | Season page (Inertia JSON); university hackathons |
+| Hackathons | Unstop | `/api/public/*` (allowed by robots); only listings in Pakistan or that state worldwide eligibility |
+| Events / Hackathons | Google Developer Groups | Chapter sitemap → 7 Pakistani city chapters + GDG on Campus at Pakistani universities (Crawl-delay 2) |
+| Coding contests | Codeforces | Official API |
+| Coding contests | LeetCode, CodeChef, AtCoder | Official CLIST API (needs `CLIST_USERNAME` / `CLIST_API_KEY`) |
+| Coding contests | Kaggle | Official API (needs `KAGGLE_API_TOKEN`, or legacy `KAGGLE_USERNAME` / `KAGGLE_KEY`) |
+| Courses | Microsoft Learn | Official Catalog API (free learning paths) |
+| Scholarships, research, courses, events | Curated list in `src/lib/sources/curated.ts` | Hand-checked official pages (HEC, Chevening, Commonwealth, PIAIC, NAVTTC, ICPC Asia Topi, SOFTEC, …); every link checked |
 
 ## Setup
 

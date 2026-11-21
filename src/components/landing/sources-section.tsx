@@ -2,30 +2,43 @@
 // source's mark, a tiny "Pulling from" caption and its name. Monochrome logos are
 // painted in the current text colour so they follow the theme.
 
-import { Briefcase, BookOpenText, Code, Flask, GraduationCap } from "@phosphor-icons/react/dist/ssr";
+import { BookOpenText, Briefcase, CalendarDots, Code, Flask, GraduationCap, Lightning } from "@phosphor-icons/react/dist/ssr";
 import type { Icon } from "@phosphor-icons/react";
 import { Reveal } from "@/components/landing/reveal";
 
 type Source = { name: string; what: string; logo?: string; icon?: Icon; href: string };
 
-// Every site the daily sync actually pulls from (src/lib/sources).
-const SOURCES: Source[] = [
+// Every site the daily sync actually pulls from (src/lib/sources), plus the official pages
+// behind the hand-checked curated list. Sites whose terms forbid scraping are never listed
+// here as sources; LeetCode/CodeChef/AtCoder appear only via the official CLIST API.
+const BASE_SOURCES: Source[] = [
   { name: "Devpost", what: "Hackathons", logo: "/logos/devpost.svg", href: "https://devpost.com/hackathons" },
+  { name: "MLH", what: "University hackathons", icon: Lightning, href: "https://www.mlh.com" },
+  { name: "Google Developer Groups", what: "Pakistan events", logo: "/logos/google.svg", href: "https://gdg.community.dev" },
+  { name: "Unstop", what: "Open hackathons", icon: Lightning, href: "https://unstop.com/hackathons" },
   { name: "Codeforces", what: "Contests", logo: "/logos/codeforces.svg", href: "https://codeforces.com/contests" },
-  { name: "LeetCode", what: "Contests", logo: "/logos/leetcode.svg", href: "https://leetcode.com/contest" },
-  { name: "CodeChef", what: "Contests", logo: "/logos/codechef.svg", href: "https://www.codechef.com/contests" },
-  { name: "Coursera", what: "Courses", logo: "/logos/coursera.svg", href: "https://www.coursera.org" },
+  { name: "Microsoft Learn", what: "Free courses", icon: BookOpenText, href: "https://learn.microsoft.com/training/" },
   { name: "Remotive", what: "Remote jobs", icon: Briefcase, href: "https://remotive.com" },
   { name: "Arbeitnow", what: "Internships", icon: Briefcase, href: "https://www.arbeitnow.com" },
+  { name: "HEC Pakistan", what: "Scholarships", icon: GraduationCap, href: "https://www.hec.gov.pk/english/scholarshipsgrants/" },
   { name: "freeCodeCamp", what: "Courses", logo: "/logos/freecodecamp.svg", href: "https://www.freecodecamp.org" },
-  { name: "Kaggle", what: "Competitions", logo: "/logos/kaggle.svg", href: "https://www.kaggle.com/competitions" },
-  { name: "Google", what: "Programs", logo: "/logos/google.svg", href: "https://buildyourfuture.withgoogle.com" },
-  { name: "Khan Academy", what: "Courses", logo: "/logos/khanacademy.svg", href: "https://www.khanacademy.org" },
-  { name: "DAAD", what: "Scholarships", icon: GraduationCap, href: "https://www.daad.de/en/" },
   { name: "Harvard CS50", what: "Courses", icon: BookOpenText, href: "https://cs50.harvard.edu" },
   { name: "Mitacs", what: "Research", icon: Flask, href: "https://www.mitacs.ca/our-programs/globalink-research-internship-students/" },
   { name: "ICPC", what: "Contests", icon: Code, href: "https://icpc.global" },
+  { name: "SOFTEC", what: "University events", icon: CalendarDots, href: "https://softecnu.org/" },
 ];
+
+/** API-key sources only count once their keys are configured on the server. */
+function activeSources(): Source[] {
+  const out = [...BASE_SOURCES];
+  if (process.env.CLIST_USERNAME && process.env.CLIST_API_KEY) {
+    out.splice(5, 0, { name: "LeetCode · CodeChef · AtCoder", what: "Contests via CLIST", icon: Code, href: "https://clist.by" });
+  }
+  if (process.env.KAGGLE_API_TOKEN || (process.env.KAGGLE_USERNAME && process.env.KAGGLE_KEY)) {
+    out.splice(5, 0, { name: "Kaggle", what: "Competitions", logo: "/logos/kaggle.svg", href: "https://www.kaggle.com/competitions" });
+  }
+  return out;
+}
 
 function Mark({ s }: { s: Source }) {
   if (s.logo) {
@@ -50,6 +63,7 @@ function Mark({ s }: { s: Source }) {
 }
 
 export function SourcesSection() {
+  const SOURCES = activeSources();
   return (
     <section aria-labelledby="sources-title" className="px-4 py-20 md:py-28">
       <Reveal>

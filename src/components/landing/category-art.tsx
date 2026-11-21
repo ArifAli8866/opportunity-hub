@@ -107,6 +107,30 @@ const ART: Record<Category, React.ReactNode> = {
       <path d="M44 108 L46 114 L52 116 L46 118 L44 124 L42 118 L36 116 L42 114 Z" />
     </>
   ),
+  // Calendar page with a marked date, a location pin and an event ticket
+  events: (
+    <>
+      <rect x="44" y="56" width="128" height="120" rx="12" className="fill-current/15" />
+      <path d="M44 68 C44 61.4 49.4 56 56 56 H160 C166.6 56 172 61.4 172 68 V84 H44 Z" className="fill-current/30" />
+      <path d="M76 44 V66 M140 44 V66" />
+      <circle cx="74" cy="106" r="5" />
+      <circle cx="98" cy="106" r="5" />
+      <circle cx="122" cy="106" r="5" />
+      <circle cx="146" cy="106" r="5" />
+      <circle cx="74" cy="134" r="5" />
+      <rect x="88" y="124" width="20" height="20" rx="5" className="fill-current/40" />
+      <circle cx="122" cy="134" r="5" />
+      <circle cx="74" cy="160" r="5" />
+      <circle cx="98" cy="160" r="5" />
+      <path d="M200 92 C200 79 190 70 178 70 C166 70 156 79 156 92 C156 108 178 128 178 128 C178 128 200 108 200 92 Z" className="fill-current/25" />
+      <circle cx="178" cy="92" r="7" className="fill-current/40" />
+      <g transform="rotate(-10 176 196)">
+        <path d="M132 180 H220 V190 C214 190 214 202 220 202 V212 H132 V202 C138 202 138 190 132 190 Z" className="fill-current/20" />
+        <path d="M156 182 V210" strokeDasharray="3 4" />
+        <path d="M168 192 H206 M168 200 H194" />
+      </g>
+    </>
+  ),
   // Briefcase with a rising growth line
   jobs: (
     <>

@@ -33,6 +33,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
       { label: "Scholarships", href: "/dashboard/scholarships" },
       { label: "Research", href: "/dashboard/research" },
       { label: "Coding contests", href: "/dashboard/competitions" },
+      { label: "Events", href: "/dashboard/events" },
     ],
   },
   {
@@ -40,8 +41,9 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: "Devpost", href: "https://devpost.com/hackathons", external: true },
       { label: "Codeforces", href: "https://codeforces.com/contests", external: true },
-      { label: "LeetCode", href: "https://leetcode.com/contest", external: true },
-      { label: "Coursera", href: "https://www.coursera.org", external: true },
+      { label: "MLH", href: "https://www.mlh.com", external: true },
+      { label: "Google Developer Groups", href: "https://gdg.community.dev", external: true },
+      { label: "Microsoft Learn", href: "https://learn.microsoft.com/training/", external: true },
       { label: "Remotive", href: "https://remotive.com", external: true },
     ],
   },

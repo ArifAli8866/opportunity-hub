@@ -1,5 +1,19 @@
 import type { OpportunityInput } from "../types";
-import { getJSON } from "./http";
+import { politeJSON } from "./polite";
+
+/*
+ * Coding contests from official APIs only.
+ *  - Codeforces: official public API.
+ *  - CLIST (clist.by/api/v4): official API with a free key. This is the legal way to list
+ *    LeetCode, CodeChef and AtCoder rounds: LeetCode and CodeChef terms forbid scraping, so
+ *    we never call their sites directly. Limit: 10 requests/minute; we make one.
+ *  - Kaggle: official API with an account token.
+ * CLIST and Kaggle are skipped (empty result, no error) until their keys are set.
+ *
+ * Note: clist.by/robots.txt has "Disallow: /api/" for crawlers (it keeps search engines from
+ * indexing API pages). Our call is an authenticated API request with a key, which CLIST's
+ * API documentation invites, so like the other official APIs it skips the crawler check.
+ */
 
 const hours = (sec: number) => {
   const h = sec / 3600;
@@ -7,9 +21,9 @@ const hours = (sec: number) => {
 };
 
 export async function fetchCodeforces(): Promise<OpportunityInput[]> {
-  const data = await getJSON<{
+  const data = await politeJSON<{
     result: { id: number; name: string; type: string; phase: string; durationSeconds: number; startTimeSeconds?: number }[];
-  }>("https://codeforces.com/api/contest.list?gym=false");
+  }>("https://codeforces.com/api/contest.list?gym=false", { robots: false });
   return data.result
     .filter((c) => c.phase === "BEFORE" && c.startTimeSeconds)
     .map((c) => {
@@ -36,65 +50,156 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
     });
 }
 
-export async function fetchLeetCode(): Promise<OpportunityInput[]> {
-  const data = await getJSON<{
-    data: { upcomingContests: { title: string; titleSlug: string; startTime: number; duration: number }[] };
-  }>("https://leetcode.com/graphql", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Referer: "https://leetcode.com/contest/" },
-    body: JSON.stringify({ query: "{ upcomingContests { title titleSlug startTime duration } }" }),
+// ---------------------------------------------------------------------------
+// CLIST
+// ---------------------------------------------------------------------------
+type ClistContest = {
+  id: number;
+  event: string;
+  host: string;
+  href: string;
+  start: string; // UTC, e.g. "2026-11-22T02:30:00"
+  end: string;
+  duration: number; // seconds
+};
+
+const CLIST_RESOURCES: Record<string, { org: string; tags: string[] }> = {
+  "leetcode.com": { org: "LeetCode", tags: ["algorithms", "python", "java", "c++", "javascript", "beginner friendly"] },
+  "codechef.com": { org: "CodeChef", tags: ["algorithms", "c++", "python", "java"] },
+  "atcoder.jp": { org: "AtCoder", tags: ["algorithms", "c++", "python"] },
+};
+
+const utc = (s: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
+
+export async function fetchClist(): Promise<OpportunityInput[]> {
+  const user = process.env.CLIST_USERNAME;
+  const key = process.env.CLIST_API_KEY;
+  if (!user || !key) {
+    console.info("clist: CLIST_USERNAME / CLIST_API_KEY not set, skipping (LeetCode, CodeChef, AtCoder contests)");
+    return [];
+  }
+  const params = new URLSearchParams({
+    upcoming: "true",
+    resource__in: Object.keys(CLIST_RESOURCES).join(","),
+    order_by: "start",
+    limit: "100",
+    format: "json",
   });
-  return data.data.upcomingContests.map((c) => {
-    const start = new Date(c.startTime * 1000);
-    return {
-      source: "leetcode",
-      external_id: c.titleSlug,
-      category: "competitions",
-      title: `LeetCode ${c.title}`,
-      organization: "LeetCode",
-      description: `${hours(c.duration)} contest with 4 algorithmic problems. Great for interview preparation.`,
-      url: `https://leetcode.com/contest/${c.titleSlug}`,
-      logo_url: null,
-      location: "Online",
-      is_remote: true,
-      is_free: true,
-      reward: "Rating + LeetCoins",
-      tags: ["algorithms", "beginner friendly", "python", "java", "c++", "javascript"],
-      starts_at: start.toISOString(),
-      deadline: start.toISOString(),
-      posted_at: null,
-    } satisfies OpportunityInput;
+  const data = await politeJSON<{ objects: ClistContest[] }>(`https://clist.by/api/v4/contest/?${params}`, {
+    robots: false,
+    headers: { Authorization: `ApiKey ${user}:${key}` },
+  });
+
+  return data.objects.flatMap((c) => {
+    const meta = CLIST_RESOURCES[c.host];
+    const start = utc(c.start);
+    if (!meta || isNaN(+start) || start.getTime() < Date.now()) return [];
+    return [
+      {
+        source: "clist",
+        external_id: String(c.id),
+        category: "competitions",
+        title: c.event.trim(),
+        organization: meta.org,
+        description: `${hours(c.duration)} contest on ${meta.org}. Schedule via CLIST; register on ${meta.org}.`,
+        url: c.href,
+        logo_url: null,
+        location: "Online",
+        is_remote: true,
+        is_free: true,
+        reward: "Rating",
+        tags: meta.tags,
+        starts_at: start.toISOString(),
+        deadline: start.toISOString(),
+        posted_at: null,
+      } satisfies OpportunityInput,
+    ];
   });
 }
 
-export async function fetchCodeChef(): Promise<OpportunityInput[]> {
-  const data = await getJSON<{
-    future_contests: {
-      contest_code: string;
-      contest_name: string;
-      contest_start_date_iso: string;
-      contest_duration: string;
-    }[];
-  }>("https://www.codechef.com/api/list/contests/all?sort_by=START&sorting_order=asc&offset=0&mode=all");
-  return data.future_contests.map((c) => {
-    const start = new Date(c.contest_start_date_iso);
-    return {
-      source: "codechef",
-      external_id: c.contest_code,
-      category: "competitions",
-      title: c.contest_name,
-      organization: "CodeChef",
-      description: `${hours(Number(c.contest_duration) * 60)} contest on CodeChef.`,
-      url: `https://www.codechef.com/${c.contest_code}`,
-      logo_url: null,
-      location: "Online",
-      is_remote: true,
-      is_free: true,
-      reward: /rated/i.test(c.contest_name) || /START/.test(c.contest_code) ? "Rating" : null,
-      tags: ["algorithms", "c++", "python", "java", ...(/DSA|Starters/i.test(c.contest_name) ? ["beginner friendly"] : [])],
-      starts_at: start.toISOString(),
-      deadline: start.toISOString(),
-      posted_at: null,
-    } satisfies OpportunityInput;
-  });
+// ---------------------------------------------------------------------------
+// Kaggle
+// ---------------------------------------------------------------------------
+type KaggleCompetition = {
+  id?: number;
+  ref?: string; // full URL in current API responses
+  title?: string;
+  url?: string;
+  deadline?: string;
+  category?: string; // "Featured" | "Research" | "Playground" | "Getting Started" | ...
+  reward?: string; // "50,000 Usd" | "Knowledge" | "Swag" | ...
+  organizationName?: string;
+  tags?: Array<{ name?: string; ref?: string }>;
+};
+
+/** New single API token (KGAT_..., Bearer) or the legacy kaggle.json username + key (Basic). */
+function kaggleAuth(): string | null {
+  const token = process.env.KAGGLE_API_TOKEN;
+  if (token) return `Bearer ${token}`;
+  const user = process.env.KAGGLE_USERNAME;
+  const key = process.env.KAGGLE_KEY;
+  return user && key ? `Basic ${Buffer.from(`${user}:${key}`).toString("base64")}` : null;
+}
+
+/** "50,000 Usd" -> "$50,000 in prizes"; knowledge/kudos/swag-only rewards are not prizes. */
+function kaggleReward(r: string | undefined): string | null {
+  if (!r || /kudos|knowledge|swag|points/i.test(r)) return null;
+  const usd = r.match(/^([\d,]+)\s*usd$/i);
+  return usd ? `$${usd[1]} in prizes` : r;
+}
+
+const KAGGLE_PAGES = 5;
+/** Kaggle gives always-open practice competitions a placeholder deadline years away. */
+const PLACEHOLDER_DEADLINE_MS = 2 * 365 * 86_400_000;
+
+export async function fetchKaggle(): Promise<OpportunityInput[]> {
+  const auth = kaggleAuth();
+  if (!auth) {
+    console.info("kaggle: KAGGLE_API_TOKEN (or KAGGLE_USERNAME / KAGGLE_KEY) not set, skipping");
+    return [];
+  }
+
+  const out = new Map<string, OpportunityInput>();
+  for (let page = 1; page <= KAGGLE_PAGES; page++) {
+    const list = await politeJSON<KaggleCompetition[]>(
+      `https://www.kaggle.com/api/v1/competitions/list?sortBy=latestDeadline&page=${page}`,
+      { robots: false, headers: { Authorization: auth } },
+    );
+    if (!list.length) break;
+
+    for (const c of list) {
+      const slug = c.ref?.replace(/^https?:\/\/www\.kaggle\.com\/competitions\//, "").replace(/\/$/, "") ?? null;
+      const deadline = c.deadline ? new Date(c.deadline) : null;
+      if (!c.title || !slug || !deadline || isNaN(+deadline) || deadline.getTime() < Date.now()) continue;
+
+      const practice = /getting started/i.test(c.category ?? "") || deadline.getTime() - Date.now() > PLACEHOLDER_DEADLINE_MS;
+      const tags = (c.tags ?? []).map((t) => (t.name ?? t.ref ?? "").toLowerCase()).filter(Boolean);
+      const id = String(c.id ?? slug);
+      out.set(id, {
+        source: "kaggle",
+        external_id: id,
+        category: "competitions",
+        title: c.title.trim(),
+        organization: c.organizationName?.trim() || "Kaggle",
+        description: practice
+          ? "Always-open practice competition on Kaggle. A good first machine learning project, with public notebooks to learn from."
+          : `${c.category ? `${c.category} ` : ""}machine learning competition on Kaggle. Team up, submit predictions and climb the leaderboard before the deadline.`,
+        url: c.url ?? `https://www.kaggle.com/competitions/${slug}`,
+        logo_url: null,
+        location: "Online",
+        is_remote: true,
+        is_free: true,
+        reward: practice ? "Practice · no deadline" : kaggleReward(c.reward),
+        tags: [...new Set(["machine learning", "data science", "python", ...(practice ? ["beginner friendly"] : []), ...tags])],
+        starts_at: null,
+        // Practice competitions carry a placeholder deadline (e.g. 2030); showing it would be false.
+        deadline: practice ? null : deadline.toISOString(),
+        posted_at: null,
+      } satisfies OpportunityInput);
+    }
+
+    // Sorted by latest deadline first: once a page reaches deadlines already passed, later pages are older.
+    if (list.some((c) => c.deadline && new Date(c.deadline).getTime() < Date.now())) break;
+  }
+  return [...out.values()];
 }
