@@ -36,12 +36,19 @@ type PooledKey = { id: number; client: GoogleGenAI; until: number; inflight: num
 let pool: PooledKey[] | null = null;
 let cursor = 0;
 
-function keyPool(): PooledKey[] {
-  if (pool) return pool;
+export const GEMINI_MODELS = MODELS;
+
+export function getGeminiApiKeys(): string[] {
   const keys = [process.env.GEMINI_API_KEY, ...(process.env.GEMINI_API_KEYS ?? "").split(/[\s,]+/)]
     .map((k) => k?.trim())
     .filter((k, i, a): k is string => !!k && a.indexOf(k) === i);
   if (!keys.length) throw new Error("GEMINI_API_KEY is not set");
+  return keys;
+}
+
+function keyPool(): PooledKey[] {
+  if (pool) return pool;
+  const keys = getGeminiApiKeys();
   pool = keys.map((apiKey, id) => ({ id: id + 1, client: new GoogleGenAI({ apiKey }), until: 0, inflight: 0 }));
   return pool;
 }

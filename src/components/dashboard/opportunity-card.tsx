@@ -5,6 +5,7 @@ import {
   BookmarkSimple,
   CalendarBlank,
   ChatCircleDots,
+  CheckCircle,
   Coins,
   MapPin,
 } from "@phosphor-icons/react";
@@ -137,8 +138,25 @@ export function OpportunityCard({
           )}
         >
           <BookmarkSimple size={14} weight={status ? "fill" : "regular"} />
-          {status === "applied" ? "Applied" : status ? "Saved" : "Save"}
+          {status ? "Saved" : "Save"}
         </button>
+        {status && (
+          <button
+            type="button"
+            onClick={() => setSaved(status === "applied" ? "saved" : "applied")}
+            aria-pressed={status === "applied"}
+            title={status === "applied" ? "Unmark applied" : "Mark as applied"}
+            className={cn(
+              "inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors active:scale-95",
+              status === "applied"
+                ? "bg-emerald-600/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                : "text-fg-muted hover:bg-surface-2 hover:text-fg",
+            )}
+          >
+            <CheckCircle size={14} weight={status === "applied" ? "fill" : "regular"} />
+            {status === "applied" ? "Applied" : "Mark applied"}
+          </button>
+        )}
         <button
           type="button"
           onClick={openInChatbot}

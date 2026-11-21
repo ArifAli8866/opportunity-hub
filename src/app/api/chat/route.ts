@@ -1,8 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { streamChatWithAssistant } from "@/lib/gemini";
+import { streamWayfindAgent } from "@/lib/agent/graph";
 import { buildMatcher } from "@/lib/matching";
-import { getTopMatches } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import type { Opportunity, Profile } from "@/lib/types";
 
@@ -132,14 +131,6 @@ export async function POST(request: NextRequest) {
   const profile = profileData as Profile;
 
   let opportunity: (Opportunity & { score?: number; reasons?: string[] }) | null = null;
-  let topMatches:
-    | Array<
-        Pick<
-          Opportunity,
-          "title" | "organization" | "category" | "location" | "is_remote" | "reward" | "deadline" | "tags"
-        > & { score: number }
-      >
-    | undefined;
 
   if (opportunityId) {
     const { data: oppData, error: oppErr } = await supabase
@@ -153,16 +144,10 @@ export async function POST(request: NextRequest) {
     const opp = oppData as Opportunity;
     const computed = typeof score === "number" ? { score, reasons: reasons ?? [] } : buildMatcher(profile)(opp);
     opportunity = { ...opp, score: computed.score, reasons: reasons?.length ? reasons : computed.reasons };
-  } else {
-    try {
-      topMatches = await getTopMatches(supabase, user.id, 12);
-    } catch {
-      topMatches = [];
-    }
   }
 
-  const gen = streamChatWithAssistant(
-    { profile, opportunity, topMatches, messages },
+  const gen = streamWayfindAgent(
+    { supabase, profile, attachedOpportunity: opportunity, messages },
     request.signal,
   );
 
