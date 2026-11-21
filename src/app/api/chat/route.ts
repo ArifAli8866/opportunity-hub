@@ -8,10 +8,13 @@ import type { Opportunity, Profile } from "@/lib/types";
 
 export const maxDuration = 120;
 
+const HISTORY_LIMIT = 50;
+
 const Body = z.object({
   opportunityId: z.string().min(1).nullish(),
   score: z.number().min(0).max(100).optional(),
   reasons: z.array(z.string().max(200)).max(10).optional(),
+  hidden: z.boolean().optional(),
   messages: z
     .array(
       z.object({
@@ -23,10 +26,79 @@ const Body = z.object({
     .max(30),
 });
 
+type ChatMessageRow = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  is_hidden: boolean;
+  created_at: string;
+};
+
 /**
- * Streaming Gemini Career Coach endpoint.
- * Streams tokens progressively as Gemini generates them, comparing the signed-in user's
- * full profile against either a selected opportunity or their top matched opportunities.
+ * Loads saved chat history for the signed-in user (either general chat or a specific opportunity).
+ */
+export async function GET(request: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+
+  const opportunityId = request.nextUrl.searchParams.get("opportunityId")?.trim() || null;
+
+  let query = supabase
+    .from("chat_messages")
+    .select("id, role, content, is_hidden, created_at")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(HISTORY_LIMIT);
+
+  query = opportunityId ? query.eq("opportunity_id", opportunityId) : query.is("opportunity_id", null);
+
+  const { data, error } = await query;
+  if (error) {
+    console.error("load chat_messages failed", error);
+    return NextResponse.json({ messages: [] });
+  }
+
+  const rows = ((data ?? []) as ChatMessageRow[]).reverse();
+  return NextResponse.json({
+    messages: rows.map((r) => ({
+      id: r.id,
+      role: r.role,
+      content: r.content,
+      hidden: Boolean(r.is_hidden),
+    })),
+  });
+}
+
+/**
+ * Deletes saved chat history for the signed-in user (general chat or a specific opportunity).
+ */
+export async function DELETE(request: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+
+  const opportunityId = request.nextUrl.searchParams.get("opportunityId")?.trim() || null;
+
+  let query = supabase.from("chat_messages").delete().eq("user_id", user.id);
+  query = opportunityId ? query.eq("opportunity_id", opportunityId) : query.is("opportunity_id", null);
+
+  const { error } = await query;
+  if (error) {
+    console.error("delete chat_messages failed", error);
+    return NextResponse.json({ error: "Could not clear conversation" }, { status: 500 });
+  }
+
+  return NextResponse.json({ ok: true });
+}
+
+/**
+ * Streaming Wayfind Assistant endpoint with simple Postgres chat persistence.
+ * Streams tokens progressively as Gemini generates them and persists each exchange to chat_messages.
  */
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
@@ -43,8 +115,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { opportunityId, score, reasons, messages } = parsed.data;
-  if (messages[messages.length - 1]?.role !== "user") {
+  const { opportunityId, score, reasons, hidden, messages } = parsed.data;
+  const lastMessage = messages[messages.length - 1];
+  if (!lastMessage || lastMessage.role !== "user") {
     return NextResponse.json({ error: "Last message must be from the user" }, { status: 400 });
   }
 
@@ -93,7 +166,8 @@ export async function POST(request: NextRequest) {
     request.signal,
   );
 
-  // Pull the first chunk before starting HTTP 200 so configuration/API failures return a proper JSON error status.
+  // Pull the first chunk before starting HTTP 200 so configuration/API failures return a proper JSON error status
+  // and failed attempts do not duplicate user rows on retry.
   let firstChunk: IteratorResult<string>;
   try {
     firstChunk = await gen.next();
@@ -112,27 +186,64 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Persist user message right before flushing assistant tokens so timestamps stay strictly ordered.
+  const { error: userInsertErr } = await supabase.from("chat_messages").insert({
+    user_id: user.id,
+    opportunity_id: opportunityId ?? null,
+    role: "user",
+    content: lastMessage.content,
+    is_hidden: Boolean(hidden),
+  });
+  if (userInsertErr) {
+    console.error("save user chat_message failed", userInsertErr);
+  }
+
+  let assistantSaved = false;
+  let fullReply = "";
+
+  const persistAssistantReply = async () => {
+    if (assistantSaved) return;
+    assistantSaved = true;
+    const trimmed = fullReply.trim();
+    if (!trimmed) return;
+    const { error: assistantInsertErr } = await supabase.from("chat_messages").insert({
+      user_id: user.id,
+      opportunity_id: opportunityId ?? null,
+      role: "assistant",
+      content: trimmed,
+      is_hidden: false,
+    });
+    if (assistantInsertErr) {
+      console.error("save assistant chat_message failed", assistantInsertErr);
+    }
+  };
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
         if (!firstChunk.done && firstChunk.value) {
+          fullReply += firstChunk.value;
           controller.enqueue(encoder.encode(firstChunk.value));
         }
         for await (const chunk of gen) {
           if (request.signal.aborted) break;
+          fullReply += chunk;
           controller.enqueue(encoder.encode(chunk));
         }
+        await persistAssistantReply();
         controller.close();
       } catch (err) {
         if (!request.signal.aborted) {
           console.error("chat stream error", err);
         }
+        await persistAssistantReply();
         controller.close();
       }
     },
-    cancel() {
-      void gen.return(undefined);
+    async cancel() {
+      await gen.return(undefined).catch(() => {});
+      await persistAssistantReply();
     },
   });
 

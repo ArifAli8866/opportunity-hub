@@ -53,6 +53,8 @@ export function ChatbotProvider({
   const [errors, setErrors] = useState<Record<string, string | null>>({});
 
   const threadsRef = useRef<Record<string, ChatEntry[]>>({});
+  const loadedKeysRef = useRef<Set<string>>(new Set());
+  const inflightLoadRef = useRef<Map<string, Promise<ChatEntry[]>>>(new Map());
   const abortRef = useRef<Record<string, AbortController>>({});
 
   const updateThread = useCallback((key: string, updater: (prev: ChatEntry[]) => ChatEntry[]) => {
@@ -64,8 +66,45 @@ export function ChatbotProvider({
     });
   }, []);
 
+  /** Fetches saved messages from Supabase once per thread key and hydrates React state. */
+  const loadThreadHistory = useCallback(
+    async (key: string, oppId: string | null): Promise<ChatEntry[]> => {
+      if (loadedKeysRef.current.has(key)) {
+        return threadsRef.current[key] ?? [];
+      }
+      const existingPromise = inflightLoadRef.current.get(key);
+      if (existingPromise) return existingPromise;
+
+      const promise = (async () => {
+        try {
+          const url = oppId ? `/api/chat?opportunityId=${encodeURIComponent(oppId)}` : "/api/chat";
+          const res = await fetch(url, { method: "GET" });
+          if (!res.ok) return threadsRef.current[key] ?? [];
+          const json = (await res.json().catch(() => ({}))) as { messages?: ChatEntry[] };
+          const saved = Array.isArray(json.messages) ? json.messages : [];
+          loadedKeysRef.current.add(key);
+
+          // Only populate if the user hasn't already sent a message in this thread while loading
+          if ((threadsRef.current[key] ?? []).length === 0 && saved.length > 0) {
+            updateThread(key, () => saved);
+            return saved;
+          }
+          return threadsRef.current[key] ?? saved;
+        } catch {
+          return threadsRef.current[key] ?? [];
+        } finally {
+          inflightLoadRef.current.delete(key);
+        }
+      })();
+
+      inflightLoadRef.current.set(key, promise);
+      return promise;
+    },
+    [updateThread],
+  );
+
   const runStreamingRequest = useCallback(
-    async (key: string, opp: CardOpportunity | null, history: ChatEntry[]) => {
+    async (key: string, opp: CardOpportunity | null, history: ChatEntry[], hidden = false) => {
       abortRef.current[key]?.abort();
       const controller = new AbortController();
       abortRef.current[key] = controller;
@@ -97,10 +136,8 @@ export function ChatbotProvider({
       const drainFrame = () => {
         if (controller.signal.aborted) return;
         if (pendingBuffer.length > 0) {
-          // Adaptive step: smooth word/character pacing that automatically speeds up on large bursts
           const step = pendingBuffer.length > 160 ? 18 : pendingBuffer.length > 60 ? 8 : 3;
           let cut = Math.min(step, pendingBuffer.length);
-          // Avoid splitting mid-word when close to a space
           if (cut < pendingBuffer.length) {
             const nextSpace = pendingBuffer.indexOf(" ", cut);
             if (nextSpace !== -1 && nextSpace - cut <= 6) cut = nextSpace + 1;
@@ -127,6 +164,7 @@ export function ChatbotProvider({
             opportunityId: opp?.id ?? null,
             score: typeof opp?.score === "number" ? opp.score : undefined,
             reasons: opp?.reasons?.length ? opp.reasons : undefined,
+            hidden: hidden || undefined,
             messages: history.map((m) => ({ role: m.role, content: m.content })),
           }),
         });
@@ -135,7 +173,7 @@ export function ChatbotProvider({
 
         if (!res.ok || !res.body) {
           const json = await res.json().catch(() => ({}));
-          setErrors((prev) => ({ ...prev, [key]: json.error ?? "Could not reach AI Coach. Try again." }));
+          setErrors((prev) => ({ ...prev, [key]: json.error ?? "Could not reach Wayfind Assistant. Try again." }));
           setLoadingByKey((prev) => ({ ...prev, [key]: false }));
           return;
         }
@@ -161,7 +199,7 @@ export function ChatbotProvider({
         }
 
         if (!controller.signal.aborted && !insertedAssistant && !pendingBuffer) {
-          setErrors((prev) => ({ ...prev, [key]: "Empty response from AI Coach. Please retry." }));
+          setErrors((prev) => ({ ...prev, [key]: "Empty response from Wayfind Assistant. Please retry." }));
           setLoadingByKey((prev) => ({ ...prev, [key]: false }));
         }
       } catch (err) {
@@ -178,7 +216,11 @@ export function ChatbotProvider({
 
   const openGeneralChat = useCallback(() => {
     setIsOpen(true);
-  }, []);
+    const key = activeOpportunity?.id ?? "general";
+    if (!loadedKeysRef.current.has(key)) {
+      void loadThreadHistory(key, activeOpportunity?.id ?? null);
+    }
+  }, [activeOpportunity, loadThreadHistory]);
 
   const openWithOpportunity = useCallback(
     (opp: CardOpportunity, options?: OpenOpportunityOptions) => {
@@ -186,20 +228,37 @@ export function ChatbotProvider({
       setIsOpen(true);
 
       const key = opp.id;
-      const existing = threadsRef.current[key] ?? [];
-      if (existing.length === 0 && options?.autoAnalyze !== false) {
-        const seed: ChatEntry = {
-          id: makeId(),
-          role: "user",
-          content: AUTO_FIT_PROMPT,
-          hidden: true,
-        };
-        const nextHistory = [seed];
-        updateThread(key, () => nextHistory);
-        void runStreamingRequest(key, opp, nextHistory);
+      const alreadyLoaded = loadedKeysRef.current.has(key);
+      const localExisting = threadsRef.current[key] ?? [];
+
+      if (alreadyLoaded) {
+        if (localExisting.length === 0 && options?.autoAnalyze !== false) {
+          const seed: ChatEntry = { id: makeId(), role: "user", content: AUTO_FIT_PROMPT, hidden: true };
+          const nextHistory = [seed];
+          updateThread(key, () => nextHistory);
+          void runStreamingRequest(key, opp, nextHistory, true);
+        }
+        return;
       }
+
+      // First visit in this session: check DB history before calling Gemini
+      setLoadingByKey((prev) => ({ ...prev, [key]: true }));
+      void loadThreadHistory(key, opp.id).then((saved) => {
+        if (saved.length > 0) {
+          setLoadingByKey((prev) => ({ ...prev, [key]: false }));
+          return;
+        }
+        if (options?.autoAnalyze !== false) {
+          const seed: ChatEntry = { id: makeId(), role: "user", content: AUTO_FIT_PROMPT, hidden: true };
+          const nextHistory = [seed];
+          updateThread(key, () => nextHistory);
+          void runStreamingRequest(key, opp, nextHistory, true);
+        } else {
+          setLoadingByKey((prev) => ({ ...prev, [key]: false }));
+        }
+      });
     },
-    [runStreamingRequest, updateThread],
+    [loadThreadHistory, runStreamingRequest, updateThread],
   );
 
   const closeChat = useCallback(() => {
@@ -208,7 +267,10 @@ export function ChatbotProvider({
 
   const clearOpportunity = useCallback(() => {
     setActiveOpportunity(null);
-  }, []);
+    if (!loadedKeysRef.current.has("general")) {
+      void loadThreadHistory("general", null);
+    }
+  }, [loadThreadHistory]);
 
   const currentKey = activeOpportunity?.id ?? "general";
   const currentMessages = threads[currentKey] ?? [];
@@ -219,10 +281,11 @@ export function ChatbotProvider({
   const handleSend = useCallback(
     (text: string) => {
       const key = activeOpportunity?.id ?? "general";
+      loadedKeysRef.current.add(key);
       const userEntry: ChatEntry = { id: makeId(), role: "user", content: text };
       const nextHistory = [...(threadsRef.current[key] ?? []), userEntry];
       updateThread(key, () => nextHistory);
-      void runStreamingRequest(key, activeOpportunity, nextHistory);
+      void runStreamingRequest(key, activeOpportunity, nextHistory, false);
     },
     [activeOpportunity, runStreamingRequest, updateThread],
   );
@@ -238,20 +301,24 @@ export function ChatbotProvider({
     const key = activeOpportunity?.id ?? "general";
     const history = threadsRef.current[key] ?? [];
     if (!history.length) return;
-    // Retry from last user message
     const lastUserIdx = history.findLastIndex((m) => m.role === "user");
     const retryHistory = lastUserIdx >= 0 ? history.slice(0, lastUserIdx + 1) : history;
+    const isHidden = Boolean(retryHistory[retryHistory.length - 1]?.hidden);
     updateThread(key, () => retryHistory);
-    void runStreamingRequest(key, activeOpportunity, retryHistory);
+    void runStreamingRequest(key, activeOpportunity, retryHistory, isHidden);
   }, [activeOpportunity, runStreamingRequest, updateThread]);
 
   const handleReset = useCallback(() => {
     const key = activeOpportunity?.id ?? "general";
+    const oppId = activeOpportunity?.id ?? null;
     abortRef.current[key]?.abort();
     setStreamingByKey((prev) => ({ ...prev, [key]: null }));
     setLoadingByKey((prev) => ({ ...prev, [key]: false }));
     setErrors((prev) => ({ ...prev, [key]: null }));
+    loadedKeysRef.current.add(key);
     updateThread(key, () => []);
+    const url = oppId ? `/api/chat?opportunityId=${encodeURIComponent(oppId)}` : "/api/chat";
+    void fetch(url, { method: "DELETE" }).catch(() => {});
   }, [activeOpportunity, updateThread]);
 
   return (
