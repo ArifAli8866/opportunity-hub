@@ -60,3 +60,7 @@ supabase/migrations/0001_init.sql   Tables, RLS, profile trigger, private "resum
 - Email alerts: `notifications.emailed_at` and `profiles.email_notifications` are already in the schema; add a
   cron that sends unsent notifications (e.g. Resend) and stamps `emailed_at`.
 - Pro billing: `profiles.plan` is read-only to users via RLS; flip it from a payment webhook.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): work on a branch, open a Pull Request, and the owner merges it with **Create a merge commit** so Vercel deploys it.
