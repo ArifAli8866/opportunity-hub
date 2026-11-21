@@ -32,7 +32,7 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
           "mx-auto flex h-14 max-w-6xl items-center justify-between rounded-2xl border px-3 pl-4 transition-[background-color,border-color,box-shadow] duration-300",
           scrolled
             ? "border-border bg-surface/75 shadow-soft backdrop-blur-xl"
-            : "border-transparent bg-transparent",
+            : "border-white/25 bg-surface/70 backdrop-blur-xl",
         )}
       >
         <Logo />

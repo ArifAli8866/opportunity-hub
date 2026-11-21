@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Check, Sparkle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
 import { CategoryIcon } from "@/components/category-icon";
 import { FaqSection } from "@/components/landing/faq";
-import { FeedPreview } from "@/components/landing/feed-preview";
+import { Hero } from "@/components/landing/hero";
 import { HowItWorksCanvas } from "@/components/landing/how-it-works-canvas";
 import { Nav } from "@/components/landing/nav";
 import { PricingSection } from "@/components/landing/pricing-section";
@@ -11,7 +11,6 @@ import { Reveal } from "@/components/landing/reveal";
 import { buttonClass } from "@/components/ui/button";
 import { LogoCloud, type Logo } from "@/components/ui/logo-cloud-3";
 import { CATEGORY_META } from "@/lib/categories";
-import { SITE } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 import { CATEGORIES, type Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -73,42 +72,7 @@ export default async function Home() {
       <Nav signedIn={signedIn} />
 
       {/* Hero */}
-      <section className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pb-20 pt-14 md:min-h-[calc(100dvh-80px)] md:grid-cols-[1.05fr_1fr] md:pt-6">
-        <div className="pointer-events-none absolute inset-0 -z-10 dot-grid opacity-50 [mask-image:radial-gradient(ellipse_at_70%_40%,black,transparent_65%)]" />
-        <Reveal>
-          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs text-fg-muted">
-            <Sparkle size={12} weight="fill" className="text-accent" />
-            {total ? `${total.toLocaleString()} open opportunities right now` : "Matched to your resume with Gemini"}
-          </span>
-          <h1 className="mt-6 text-[2.6rem] font-semibold leading-[1.02] tracking-tighter text-balance md:text-6xl">
-            Stop searching ten sites.
-            <span className="text-fg-subtle"> Get the openings that fit you.</span>
-          </h1>
-          <p className="mt-6 max-w-[52ch] text-base leading-relaxed text-fg-muted md:text-lg">
-            Upload your resume once. {SITE.name} reads it, then ranks internships, research programs, hackathons,
-            scholarships, courses and coding contests by how well they match you, and tells you when a new one shows up.
-          </p>
-          <div className="mt-9 flex flex-wrap items-center gap-3">
-            <Link href={signedIn ? "/dashboard" : "/signup"} className={buttonClass("primary", "lg", "group")}>
-              {signedIn ? "Open dashboard" : "Create free account"}
-              <ArrowRight size={16} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
-            </Link>
-            <a href="#how" className={buttonClass("outline", "lg")}>
-              See how it works
-            </a>
-          </div>
-          <p className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-fg-subtle">
-            {["Free to use", "Google or GitHub sign-in", "PDF, Word or manual setup"].map((t) => (
-              <span key={t} className="flex items-center gap-1.5">
-                <Check size={13} weight="bold" className="text-accent" /> {t}
-              </span>
-            ))}
-          </p>
-        </Reveal>
-        <Reveal delay={0.15} className="md:pl-6">
-          <FeedPreview />
-        </Reveal>
-      </section>
+      <Hero signedIn={signedIn} total={total} />
 
       {/* Sources */}
       <section aria-labelledby="sources-title" className="relative isolate overflow-hidden border-y border-border bg-surface/50 px-4 py-14 md:py-20">
