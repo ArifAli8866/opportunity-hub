@@ -3,6 +3,7 @@
 // along the bottom (same pointer/click animation as before, just dimmed).
 
 import { ArrowRight, Heart } from "@phosphor-icons/react/dist/ssr";
+import Image from "next/image";
 import Link from "next/link";
 import { LogoMark } from "@/components/logo";
 import HalftoneWordmarkFooter from "@/components/ui/halftone-wordmark-footer";
@@ -47,9 +48,9 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
 ];
 
 const TEAM = [
-  { name: "Arif Ali", initials: "AA" },
-  { name: "Umair Nawaz", initials: "UN" },
-  { name: "Arslan Tariq", initials: "AT" },
+  { name: "Arif Ali", photo: "/team/arif-ali.webp" },
+  { name: "Umair Nawaz", photo: "/team/umair-nawaz.webp" },
+  { name: "Arslan Tariq", photo: "/team/arslan-tariq.webp" },
 ];
 
 /** Fills the corner where the page-coloured tab meets the dark slab, so the slab reads as rounded. */
@@ -107,17 +108,16 @@ export function SiteFooter({ signedIn = false }: { signedIn?: boolean }) {
             </span>
             <span className="flex -space-x-1" aria-hidden="true">
               {TEAM.map((m) => (
-                <span
+                <Image
                   key={m.name}
-                  className="grid size-7 place-items-center rounded-full text-[10px] font-bold tracking-tight ring-2"
-                  style={{
-                    background: "color-mix(in oklab, var(--accent) 35%, oklch(0.25 0.01 260))",
-                    // ring colour matches the slab so the stack looks cut out
-                    ["--tw-ring-color" as string]: FOOTER_BG,
-                  }}
-                >
-                  {m.initials}
-                </span>
+                  src={m.photo}
+                  alt=""
+                  width={28}
+                  height={28}
+                  className="size-7 rounded-full object-cover ring-2"
+                  // ring colour matches the slab so the stack looks cut out
+                  style={{ ["--tw-ring-color" as string]: FOOTER_BG }}
+                />
               ))}
             </span>
             <span>
