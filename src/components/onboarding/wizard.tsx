@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { Button } from "@/components/ui/button";
 import type { Profile, ResumeAnalysis } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -135,6 +136,12 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
               <AnalysisCard analysis={analysis} />
             )}
 
+            {step === "about" && profile && (
+              <div className="mb-6 grid gap-2">
+                <span className="text-[13px] font-medium">Profile picture</span>
+                <AvatarPicker userId={profile.id} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} />
+              </div>
+            )}
             {step === "about" && <AboutSection draft={draft} set={set} />}
             {step === "skills" && <SkillsSection draft={draft} set={set} />}
             {step === "categories" && <CategoriesSection draft={draft} set={set} />}

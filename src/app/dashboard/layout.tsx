@@ -2,8 +2,8 @@ import { MobileNav, Sidebar } from "@/components/dashboard/sidebar";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { SearchBox } from "@/components/dashboard/search-box";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { UserAvatar } from "@/components/user-avatar";
 import { requireProfile } from "@/lib/session";
-import { initials } from "@/lib/utils";
 import Link from "next/link";
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
@@ -18,21 +18,21 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
 
   return (
     <div className="flex min-h-dvh">
-      <Sidebar unread={unread} name={name} plan={profile.plan} />
+      <Sidebar unread={unread} userId={profile.id} name={name} avatarUrl={profile.avatar_url} avatarPreset={profile.avatar_preset} plan={profile.plan} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-bg/80 px-4 backdrop-blur-xl sm:px-6">
-          <MobileNav unread={unread} name={name} plan={profile.plan} />
+          <MobileNav unread={unread} userId={profile.id} name={name} avatarUrl={profile.avatar_url} avatarPreset={profile.avatar_preset} plan={profile.plan} />
           <SearchBox />
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
             <NotificationBell initialUnread={unread} />
-            <Link href="/dashboard/profile" aria-label="Profile" className="grid size-9 place-items-center overflow-hidden rounded-full bg-fg font-mono text-[11px] font-semibold text-bg">
-              {profile.avatar_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={profile.avatar_url} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
-              ) : (
-                initials(name)
-              )}
+            <Link
+              href="/dashboard/profile"
+              aria-label="Profile"
+              title={name}
+              className="rounded-full transition-shadow hover:ring-2 hover:ring-border-strong"
+            >
+              <UserAvatar seed={profile.id} name={name} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} size={36} />
             </Link>
           </div>
         </header>

@@ -15,6 +15,7 @@ import {
   type ProfileDraft,
 } from "@/components/onboarding/profile-sections";
 import { ResumeUploader } from "@/components/onboarding/resume-uploader";
+import { AvatarPicker } from "@/components/avatar-picker";
 import { Button } from "@/components/ui/button";
 import type { Profile } from "@/lib/types";
 
@@ -44,6 +45,9 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
 
   return (
     <div className="grid gap-6">
+      <Section title="Profile picture" sub="Choose an avatar or upload your own photo. Changes save instantly.">
+        <AvatarPicker userId={profile.id} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} />
+      </Section>
       <Section title="Resume" sub="Upload a new version to refresh your skills. Existing fields you typed are kept.">
         {profile.resume_path && (
           <p className="mb-4 flex items-center gap-2 text-sm text-fg-muted">

@@ -5,6 +5,7 @@ import { CategoryIcon } from "@/components/category-icon";
 import { CardGrid } from "@/components/dashboard/card-grid";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { buttonClass } from "@/components/ui/button";
+import { UserAvatar } from "@/components/user-avatar";
 import { CATEGORY_META } from "@/lib/categories";
 import { getSavedMap, getTopMatches } from "@/lib/queries";
 import { requireProfile } from "@/lib/session";
@@ -113,8 +114,20 @@ export default async function DashboardHome() {
           <aside className="grid content-start gap-4 xl:sticky xl:top-24 xl:self-start">
             <div className="rounded-[1.75rem] border border-border bg-surface p-5">
               <div className="flex items-center justify-between">
-                <p className="text-sm font-medium">Your profile</p>
-                <Link href="/dashboard/profile" className="grid size-7 place-items-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg" aria-label="Edit profile">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <UserAvatar
+                    seed={profile.id}
+                    name={profile.full_name ?? profile.email}
+                    avatarUrl={profile.avatar_url}
+                    preset={profile.avatar_preset}
+                    size={36}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{profile.full_name ?? "Your profile"}</p>
+                    <p className="text-[11px] capitalize text-fg-subtle">{profile.user_type}</p>
+                  </div>
+                </div>
+                <Link href="/dashboard/profile" className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg" aria-label="Edit profile">
                   <PencilSimple size={14} />
                 </Link>
               </div>
