@@ -1,21 +1,33 @@
 /**
- * Built-in avatar illustrations. Shared by server and client code.
+ * Built-in avatar characters. Shared by server and client code.
  * Artwork lives in src/components/avatar-art.tsx, keyed by these ids.
  */
 export const AVATAR_PRESETS = [
-  { id: "summit", label: "Summit" },
-  { id: "north-star", label: "North Star" },
-  { id: "compass", label: "Compass" },
-  { id: "orbit", label: "Orbit" },
-  { id: "bloom", label: "Bloom" },
-  { id: "tide", label: "Tide" },
-  { id: "prism", label: "Prism" },
-  { id: "horizon", label: "Horizon" },
+  { id: "ava", label: "Ava" },
+  { id: "marcus", label: "Marcus" },
+  { id: "leila", label: "Leila" },
+  { id: "kenji", label: "Kenji" },
+  { id: "sofia", label: "Sofia" },
+  { id: "noah", label: "Noah" },
+  { id: "amara", label: "Amara" },
+  { id: "elias", label: "Elias" },
 ] as const;
 
 export type AvatarPresetId = (typeof AVATAR_PRESETS)[number]["id"];
 
 export const AVATAR_PRESET_IDS = AVATAR_PRESETS.map((p) => p.id) as [AvatarPresetId, ...AvatarPresetId[]];
+
+/** First-generation (abstract) preset ids, mapped so saved choices keep working. */
+const LEGACY_PRESETS: Record<string, AvatarPresetId> = {
+  summit: "ava",
+  "north-star": "marcus",
+  compass: "leila",
+  orbit: "kenji",
+  bloom: "sofia",
+  tide: "noah",
+  prism: "amara",
+  horizon: "elias",
+};
 
 export function isAvatarPreset(value: unknown): value is AvatarPresetId {
   return typeof value === "string" && AVATAR_PRESETS.some((p) => p.id === value);
@@ -32,7 +44,9 @@ export function defaultPresetFor(seed: string): AvatarPresetId {
 }
 
 export function resolvePreset(preset: string | null | undefined, seed: string): AvatarPresetId {
-  return isAvatarPreset(preset) ? preset : defaultPresetFor(seed || "wayfind");
+  if (isAvatarPreset(preset)) return preset;
+  if (preset && LEGACY_PRESETS[preset]) return LEGACY_PRESETS[preset];
+  return defaultPresetFor(seed || "wayfind");
 }
 
 /** Uploaded photos live in this public bucket under `<user id>/`. */
