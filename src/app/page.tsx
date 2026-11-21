@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Check, Sparkle } from "@phosphor-icons/react/dist/ssr";
 import { CategoryIcon } from "@/components/category-icon";
-import { Faq } from "@/components/landing/faq";
+import { FaqSection } from "@/components/landing/faq";
 import { FeedPreview } from "@/components/landing/feed-preview";
 import { HowItWorksCanvas } from "@/components/landing/how-it-works-canvas";
 import { Nav } from "@/components/landing/nav";
@@ -215,15 +215,7 @@ export default async function Home() {
       {/* Pricing */}
       <PricingSection signedIn={signedIn} />
 
-      <section id="faq" className="mx-auto grid max-w-6xl scroll-mt-24 gap-10 px-4 pb-24 md:grid-cols-[1fr_2fr] md:pb-32">
-        <Reveal>
-          <h2 className="text-3xl font-semibold tracking-tight">Questions</h2>
-          <p className="mt-3 text-sm text-fg-muted">The short version of how {SITE.name} works.</p>
-        </Reveal>
-        <Reveal delay={0.08}>
-          <Faq />
-        </Reveal>
-      </section>
+      <FaqSection />
 
       {/* CTA */}
       <section className="px-4 pb-16">
