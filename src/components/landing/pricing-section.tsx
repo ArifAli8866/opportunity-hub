@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useState } from "react";
 import { LogoMark } from "@/components/logo";
+import { SectionHeading } from "@/components/landing/section-heading";
 import { cn } from "@/lib/utils";
 
 type Plan = {
@@ -86,7 +87,7 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
   const plan = PLANS.find((p) => p.id === planId) ?? PLANS[0];
 
   return (
-    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden pt-24 md:pt-32">
+    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden pt-8 md:pt-10">
       {/* Tall accent wash behind the card */}
       <div
         aria-hidden="true"
@@ -97,22 +98,24 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
         }}
       />
 
-      <div className="mx-auto max-w-2xl px-4 text-center">
-        <Rise>
-          <h2 id="pricing-title" className="text-4xl font-semibold leading-[1.02] tracking-tighter md:text-6xl">
-            One feed.
-            <br />
-            Free to start.
-          </h2>
-        </Rise>
-        <Rise delay={0.08}>
-          <p className="mx-auto mt-5 max-w-md text-lg leading-relaxed text-fg-muted">
-            Every category and every source, no card needed. Pro adds unlimited AI and email alerts.
-          </p>
-        </Rise>
-        <Rise delay={0.14}>
-          <p className="mt-4 text-xs text-fg-subtle">Pro is coming soon. Join free now and we’ll let you know the day it’s ready.</p>
-        </Rise>
+      <div className="px-4">
+        <SectionHeading
+          id="pricing-title"
+          eyebrow="Pricing"
+          title={
+            <>
+              One feed.
+              <br />
+              Free to start.
+            </>
+          }
+          subtitle={
+            <>
+              Every category and every source, no card needed. Pro adds unlimited AI and email alerts.
+              <span className="mt-3 block text-xs text-fg-subtle">Pro is coming soon. Join free now and we’ll let you know the day it’s ready.</span>
+            </>
+          }
+        />
       </div>
 
       <Rise delay={0.2} className="relative mx-auto mt-20 w-full max-w-[420px] px-4 md:mt-28">

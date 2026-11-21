@@ -7,6 +7,7 @@ import { Plus } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
+import { SectionHeading } from "@/components/landing/section-heading";
 
 type QA = { q: string; a: string };
 
@@ -71,30 +72,19 @@ export function FaqSection() {
   const cols = [0, 1].map((c) => QA_LIST.map((qa, i) => ({ qa, i })).filter(({ i }) => i % 2 === c));
 
   return (
-    <section id="faq" aria-labelledby="faq-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32">
-      <div className="mx-auto max-w-2xl text-center">
-        <motion.h2
-          id="faq-title"
-          className="text-4xl font-semibold leading-[1.02] tracking-tighter md:text-6xl"
-          initial={{ opacity: 0, y: 24, filter: "blur(10px)" }}
-          whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          viewport={{ once: true, margin: "-10% 0px" }}
-          transition={{ type: "spring", stiffness: 90, damping: 20 }}
-        >
-          Frequently asked
-          <br />
-          questions
-        </motion.h2>
-        <motion.p
-          className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-fg-muted"
-          initial={{ opacity: 0, y: 16, filter: "blur(8px)" }}
-          whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          viewport={{ once: true, margin: "-10% 0px" }}
-          transition={{ type: "spring", stiffness: 90, damping: 20, delay: 0.08 }}
-        >
-          Everything you need to know before you start, from where listings come from to what happens to your resume.
-        </motion.p>
-      </div>
+    <section id="faq" aria-labelledby="faq-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+      <SectionHeading
+        id="faq-title"
+        eyebrow="FAQ"
+        title={
+          <>
+            Frequently asked
+            <br />
+            questions
+          </>
+        }
+        subtitle="Everything you need to know before you start, from where listings come from to what happens to your resume."
+      />
 
       <div className="mx-auto mt-14 grid max-w-5xl items-start gap-4 md:mt-16 md:grid-cols-2 md:gap-5">
         {cols.map((col, c) => (

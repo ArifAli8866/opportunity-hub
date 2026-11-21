@@ -10,6 +10,7 @@ import { BellRinging, Check, FileText, MapPin, Sparkle } from "@phosphor-icons/r
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { SectionHeading } from "@/components/landing/section-heading";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
@@ -139,7 +140,9 @@ export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
     if (!track) return;
     const top = window.scrollY + track.getBoundingClientRect().top;
     const span = track.offsetHeight - window.innerHeight;
-    window.scrollTo({ top: top + (stepStart(i) + TRAVEL + 0.01) * span, behavior: "smooth" });
+    const target = top + (stepStart(i) + TRAVEL + 0.01) * span;
+    if (window.__lenis) window.__lenis.scrollTo(target, { duration: 1.1 });
+    else window.scrollTo({ top: target, behavior: "smooth" });
   };
 
   // Minimap
@@ -155,20 +158,23 @@ export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
 
   return (
     <section id="how" aria-labelledby="how-title" className="scroll-mt-20">
-      <div className="mx-auto max-w-6xl px-4 pt-24 md:pt-32">
-        <p className="text-sm font-medium text-accent-ink">How it works</p>
-        <h2 id="how-title" className="mt-3 max-w-3xl text-3xl font-semibold tracking-tight md:text-5xl">
-          {"Four steps from sign-up to".split(" ").map((w, i) => (
-            <Word key={i} i={i}>{w}</Word>
-          ))}{" "}
-          <Word i={5} className="text-accent">your first match.</Word>
-        </h2>
-        <p className="mt-4 max-w-xl text-fg-muted">
-          Sign up, add your resume, get a ranked feed, and hear about new matches. Scroll to walk through it.
-        </p>
+      <div className="px-4 pt-6 md:pt-10">
+        <SectionHeading
+          id="how-title"
+          eyebrow="How it works"
+          title={
+            <>
+              {"Four steps from sign-up to".split(" ").map((w, i) => (
+                <Word key={i} i={i}>{w}</Word>
+              ))}
+              <Word i={5} className="text-accent">your first match.</Word>
+            </>
+          }
+          subtitle="Sign up, add your resume, get a ranked feed, and hear about new matches. Scroll to walk through it."
+        />
       </div>
 
-      <div ref={trackRef} className="relative mt-10 h-[520vh]">
+      <div ref={trackRef} className="relative mt-12 h-[520vh]">
         <div className="sticky top-[64px] flex h-[calc(100dvh-72px)] flex-col px-4 pb-3">
           <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden rounded-[22px] border border-border bg-surface shadow-[var(--shadow)]">
             {/* Window bar */}

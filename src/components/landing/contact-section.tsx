@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { SectionHeading } from "@/components/landing/section-heading";
 
 const ACCESS_KEY = process.env.NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY ?? "";
 
@@ -108,19 +109,13 @@ export function ContactSection() {
   }
 
   return (
-    <section id="contact" aria-labelledby="contact-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32">
-      <div className="mx-auto max-w-2xl text-center">
-        <Rise>
-          <h2 id="contact-title" className="text-4xl font-semibold leading-[1.02] tracking-tighter md:text-6xl">
-            Get in touch
-          </h2>
-        </Rise>
-        <Rise delay={0.08}>
-          <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-fg-muted">
-            Know an opportunity we’re missing, spotted a wrong listing, or want to partner with us? We read every message.
-          </p>
-        </Rise>
-      </div>
+    <section id="contact" aria-labelledby="contact-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+      <SectionHeading
+        id="contact-title"
+        eyebrow="Contact"
+        title="Get in touch"
+        subtitle="Know an opportunity we’re missing, spotted a wrong listing, or want to partner with us? We read every message."
+      />
 
       <div className="mx-auto mt-14 grid max-w-5xl gap-5 md:mt-16 lg:grid-cols-[0.9fr_1.1fr]">
         {/* Left: who reads it, what helps */}

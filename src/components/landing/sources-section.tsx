@@ -1,104 +1,198 @@
-// Sources: a small grey heading over a centred, wrapping row of badges, each with the
-// source's mark, a tiny "Pulling from" caption and its name. Monochrome logos are
-// painted in the current text colour so they follow the theme.
+// Sources: a logo cloud in three slow, edge-faded marquee rows (alternating direction,
+// slowing on hover), between soft hairlines, over a faint glow. Rows: live feeds that
+// refresh on a schedule, scholarships, and research / programmes / learning / contests.
+// Monochrome logos are painted in the text colour so they follow the theme; sources
+// without a public logo get a monogram tile.
+// Live sources that need an API key (CLIST, Kaggle) are listed only when configured.
 
-import { BookOpenText, Briefcase, CalendarDots, Code, Flask, GraduationCap, Lightning } from "@phosphor-icons/react/dist/ssr";
-import type { Icon } from "@phosphor-icons/react";
-import { Reveal } from "@/components/landing/reveal";
+import { SectionHeading } from "@/components/landing/section-heading";
+import { InfiniteSlider } from "@/components/ui/infinite-slider";
 
-/** live = fetched automatically on a schedule; otherwise a hand-checked official programme page. */
-type Source = { name: string; what: string; logo?: string; icon?: Icon; href: string; live?: boolean };
+type Source = { name: string; href: string; logo?: string; short?: string };
 
-// Every site the daily sync actually pulls from (src/lib/sources), plus the official pages
-// behind the hand-checked curated list. Sites whose terms forbid scraping are never listed
-// here as sources; LeetCode/CodeChef/AtCoder appear only via the official CLIST API.
-const BASE_SOURCES: Source[] = [
-  { name: "Devpost", what: "Hackathons", logo: "/logos/devpost.svg", href: "https://devpost.com/hackathons", live: true },
-  { name: "MLH", what: "University hackathons", icon: Lightning, href: "https://www.mlh.com", live: true },
-  { name: "Google Developer Groups", what: "Pakistan events", logo: "/logos/google.svg", href: "https://gdg.community.dev", live: true },
-  { name: "Unstop", what: "Open hackathons", icon: Lightning, href: "https://unstop.com/hackathons", live: true },
-  { name: "Codeforces", what: "Contests", logo: "/logos/codeforces.svg", href: "https://codeforces.com/contests", live: true },
-  { name: "Microsoft Learn", what: "Free courses", icon: BookOpenText, href: "https://learn.microsoft.com/training/", live: true },
-  { name: "Remotive", what: "Remote jobs", icon: Briefcase, href: "https://remotive.com", live: true },
-  { name: "Arbeitnow", what: "Internships", icon: Briefcase, href: "https://www.arbeitnow.com", live: true },
-  { name: "HEC Pakistan", what: "Scholarships", icon: GraduationCap, href: "https://www.hec.gov.pk/english/scholarshipsgrants/" },
-  { name: "freeCodeCamp", what: "Courses", logo: "/logos/freecodecamp.svg", href: "https://www.freecodecamp.org" },
-  { name: "Harvard CS50", what: "Courses", icon: BookOpenText, href: "https://cs50.harvard.edu" },
-  { name: "Mitacs", what: "Research", icon: Flask, href: "https://www.mitacs.ca/our-programs/globalink-research-internship-students/" },
-  { name: "ICPC", what: "Contests", icon: Code, href: "https://icpc.global" },
-  { name: "SOFTEC", what: "University events", icon: CalendarDots, href: "https://softecnu.org/" },
+const LIVE: Source[] = [
+  { name: "Devpost", href: "https://devpost.com/hackathons", logo: "/logos/devpost.svg" },
+  { name: "MLH", href: "https://mlh.io", logo: "/logos/majorleaguehacking.svg" },
+  { name: "Google Developer Groups", href: "https://gdg.community.dev", logo: "/logos/google.svg" },
+  { name: "Unstop", href: "https://unstop.com/hackathons" },
+  { name: "Codeforces", href: "https://codeforces.com/contests", logo: "/logos/codeforces.svg" },
+  { name: "Microsoft Learn", href: "https://learn.microsoft.com/training/", short: "ML" },
+  { name: "Remotive", href: "https://remotive.com" },
+  { name: "Arbeitnow", href: "https://www.arbeitnow.com" },
 ];
 
-/** API-key sources only count once their keys are configured on the server. */
-function activeSources(): Source[] {
-  const out = [...BASE_SOURCES];
+const SCHOLARSHIPS: Source[] = [
+  { name: "Fulbright", href: "https://foreign.fulbrightonline.org" },
+  { name: "Chevening", href: "https://www.chevening.org" },
+  { name: "DAAD", href: "https://www.daad.de/en/" },
+  { name: "Erasmus Mundus", href: "https://www.eacea.ec.europa.eu/scholarships/erasmus-mundus-catalogue_en", short: "EM" },
+  { name: "Gates Cambridge", href: "https://www.gatescambridge.org", short: "GC" },
+  { name: "Rhodes Trust", href: "https://www.rhodeshouse.ox.ac.uk", short: "RT" },
+  { name: "Knight-Hennessy Scholars", href: "https://knight-hennessy.stanford.edu", short: "KH" },
+  { name: "Study in Japan (MEXT)", href: "https://www.studyinjapan.go.jp/en/", short: "JP" },
+  { name: "Commonwealth Scholarships", href: "https://cscuk.fcdo.gov.uk", short: "CS" },
+  { name: "Study in Korea (GKS)", href: "https://www.studyinkorea.go.kr", short: "KR" },
+  { name: "Campus China (CSC)", href: "https://www.campuschina.org", short: "CN" },
+  { name: "Aga Khan Foundation", href: "https://the.akdn/en/how-we-work/our-agencies/aga-khan-foundation", short: "AK" },
+  { name: "HEC Pakistan", href: "https://www.hec.gov.pk/english/scholarshipsgrants/", short: "HE" },
+  { name: "Australia Awards Pakistan", href: "https://www.australiaawardspakistan.org", short: "AU" },
+  { name: "Stipendium Hungaricum", href: "https://stipendiumhungaricum.hu", short: "SH" },
+  { name: "Türkiye Bursları", href: "https://www.turkiyeburslari.gov.tr", short: "TB" },
+];
+
+const PROGRAMMES: Source[] = [
+  { name: "Build Your Future with Google", href: "https://buildyourfuture.withgoogle.com", logo: "/logos/google.svg" },
+  { name: "Mitacs", href: "https://www.mitacs.ca/our-programs/globalink-research-internship-students/" },
+  { name: "Caltech SURF", href: "https://sfp.caltech.edu", short: "CT" },
+  { name: "CERN Careers", href: "https://careers.cern", short: "CE" },
+  { name: "EPFL", href: "https://www.epfl.ch/education/" },
+  { name: "Microsoft", href: "https://careers.microsoft.com/students", short: "MS" },
+  { name: "Google", href: "https://www.google.com/about/careers/applications/students/", logo: "/logos/google.svg" },
+  { name: "OIST", href: "https://admissions.oist.jp" },
+  { name: "KAUST", href: "https://admissions.kaust.edu.sa" },
+  { name: "Google Summer of Code", href: "https://summerofcode.withgoogle.com", logo: "/logos/google.svg" },
+  { name: "Outreachy", href: "https://www.outreachy.org" },
+  { name: "LFX Mentorship", href: "https://mentorship.lfx.linuxfoundation.org", logo: "/logos/linuxfoundation.svg" },
+];
+
+const LEARNING: Source[] = [
+  { name: "CS50", href: "https://cs50.harvard.edu" },
+  { name: "freeCodeCamp", href: "https://www.freecodecamp.org", logo: "/logos/freecodecamp.svg" },
+  { name: "The Odin Project", href: "https://www.theodinproject.com", logo: "/logos/theodinproject.svg" },
+  { name: "fast.ai", href: "https://course.fast.ai", short: "fa" },
+  { name: "Hugging Face", href: "https://huggingface.co/learn", logo: "/logos/huggingface.svg" },
+  { name: "MIT OpenCourseWare", href: "https://ocw.mit.edu", short: "MIT" },
+  { name: "Google Developers", href: "https://developers.google.com", logo: "/logos/google.svg" },
+  { name: "AWS Skill Builder", href: "https://skillbuilder.aws", logo: "/logos/amazonwebservices.svg" },
+  { name: "Coursera", href: "https://www.coursera.org", logo: "/logos/coursera.svg" },
+  { name: "PIAIC", href: "https://www.piaic.org" },
+  { name: "NAVTTC", href: "https://navttc.gov.pk" },
+  { name: "e-Rozgaar", href: "https://erozgaar.pitb.gov.pk", short: "eR" },
+  { name: "ICPC", href: "https://icpc.global" },
+  { name: "picoCTF", href: "https://picoctf.org", short: "pC" },
+  { name: "SOFTEC", href: "https://softecnu.org", short: "SO" },
+];
+
+/** API-key sources count only once their keys are configured on the server. */
+function liveSources(): Source[] {
+  const out = [...LIVE];
   if (process.env.CLIST_USERNAME && process.env.CLIST_API_KEY) {
-    out.splice(5, 0, { name: "LeetCode · CodeChef · AtCoder", what: "Contests via CLIST", icon: Code, href: "https://clist.by", live: true });
+    out.splice(5, 0, { name: "CLIST", href: "https://clist.by" });
   }
   if (process.env.KAGGLE_API_TOKEN || (process.env.KAGGLE_USERNAME && process.env.KAGGLE_KEY)) {
-    out.splice(5, 0, { name: "Kaggle", what: "Competitions", logo: "/logos/kaggle.svg", href: "https://www.kaggle.com/competitions", live: true });
+    out.splice(6, 0, { name: "Kaggle", href: "https://www.kaggle.com/competitions", logo: "/logos/kaggle.svg" });
   }
   return out;
 }
 
-function Mark({ s }: { s: Source }) {
-  if (s.logo) {
-    return (
-      <span
-        aria-hidden="true"
-        className="size-6 bg-current"
-        style={{
-          maskImage: `url(${s.logo})`,
-          WebkitMaskImage: `url(${s.logo})`,
-          maskSize: "contain",
-          WebkitMaskSize: "contain",
-          maskRepeat: "no-repeat",
-          WebkitMaskRepeat: "no-repeat",
-          maskPosition: "center",
-        }}
-      />
-    );
-  }
-  const I = s.icon ?? Briefcase;
-  return <I aria-hidden="true" size={24} weight="duotone" />;
+function monogram(s: Source) {
+  if (s.short) return s.short;
+  const words = s.name.replace(/\(.*?\)/g, "").trim().split(/\s+/);
+  return words.length === 1 ? words[0].slice(0, 2) : (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function SourceMark({ s, live }: { s: Source; live?: boolean }) {
+  return (
+    <a
+      href={s.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group flex shrink-0 select-none items-center gap-2.5 text-fg-muted transition-colors duration-300 hover:text-fg"
+    >
+      {s.logo ? (
+        <span
+          aria-hidden="true"
+          className="size-5 bg-current md:size-[22px]"
+          style={{
+            maskImage: `url(${s.logo})`,
+            WebkitMaskImage: `url(${s.logo})`,
+            maskSize: "contain",
+            WebkitMaskSize: "contain",
+            maskRepeat: "no-repeat",
+            WebkitMaskRepeat: "no-repeat",
+            maskPosition: "center",
+          }}
+        />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="grid h-6 min-w-6 place-items-center rounded-md bg-surface-2 px-1 text-[10px] font-bold tracking-tight text-fg ring-1 ring-border transition-colors group-hover:bg-accent-soft group-hover:text-accent-ink"
+        >
+          {monogram(s)}
+        </span>
+      )}
+      <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight md:text-base">{s.name}</span>
+      {live && <span aria-label="live" className="size-1.5 rounded-full bg-accent shadow-[0_0_0_3px_var(--accent-soft)]" />}
+    </a>
+  );
+}
+
+function Hairline({ narrow = false }: { narrow?: boolean }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`mx-auto h-px w-full bg-border [mask-image:linear-gradient(to_right,transparent,black,transparent)] ${narrow ? "max-w-sm" : "max-w-5xl"}`}
+    />
+  );
+}
+
+function Row({ label, items, reverse, live, speed }: { label: string; items: Source[]; reverse?: boolean; live?: boolean; speed: number }) {
+  return (
+    // min-w-0: the marquee track is thousands of px wide; without it the grid item stretches to fit it.
+    <div className="min-w-0">
+      <p className="mb-1 text-center text-[11px] font-medium uppercase tracking-[0.16em] text-fg-subtle">{label}</p>
+      <div className="overflow-hidden py-4 [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
+        <InfiniteSlider gap={44} reverse={reverse} speed={speed} speedOnHover={14}>
+          {items.map((s) => (
+            <SourceMark key={s.name} s={s} live={live} />
+          ))}
+        </InfiniteSlider>
+      </div>
+    </div>
+  );
 }
 
 export function SourcesSection() {
-  const SOURCES = activeSources();
-  return (
-    <section aria-labelledby="sources-title" className="px-4 py-20 md:py-28">
-      <Reveal>
-        <h2 id="sources-title" className="text-center text-xl font-semibold tracking-tight text-fg-subtle md:text-2xl">
-          Live from {SOURCES.filter((s) => s.live).length} sources, plus {SOURCES.filter((s) => !s.live).length} hand-checked
-          official programmes
-        </h2>
-      </Reveal>
+  const live = liveSources();
+  const official = [...SCHOLARSHIPS, ...PROGRAMMES, ...LEARNING];
+  const total = live.length + official.length;
 
-      <ul className="mx-auto mt-10 grid max-w-5xl grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:justify-center sm:gap-3 md:mt-12 md:gap-4">
-        {SOURCES.map((s, i) => (
-          <li key={s.name}>
-            <Reveal delay={(i % 8) * 0.04}>
-              <a
-                href={s.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group flex h-[52px] items-center gap-2.5 rounded-xl border border-border bg-surface pl-3 pr-3 sm:gap-3 sm:pl-3.5 sm:pr-5 text-fg-muted shadow-[0_1px_2px_oklch(0.2_0.01_260/0.04)] transition-[border-color,transform,color] duration-300 hover:-translate-y-0.5 hover:border-border-strong hover:text-fg"
-              >
-                <span className="grid size-8 shrink-0 place-items-center text-fg transition-colors duration-300 group-hover:text-accent">
-                  <Mark s={s} />
-                </span>
-                <span className="min-w-0 leading-none">
-                  <span className="block truncate text-[9px] font-semibold uppercase tracking-[0.14em] text-fg-subtle">
-                    <span className="hidden sm:inline">Pulling from · </span>
-                    {s.what}
-                  </span>
-                  <span className="mt-1 block truncate text-[14px] font-semibold tracking-tight text-fg sm:text-[15px]">{s.name}</span>
-                </span>
-              </a>
-            </Reveal>
-          </li>
-        ))}
-      </ul>
+  return (
+    <section aria-labelledby="sources-title" className="relative isolate overflow-hidden px-4 py-24 md:py-32">
+      {/* faint glow from above, like light falling on the logos */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-1/3 left-1/2 -z-10 h-[110vmin] w-[110vmin] -translate-x-1/2 rounded-b-full bg-[radial-gradient(ellipse_at_center,var(--accent-soft),transparent_55%)] opacity-80 blur-[30px]"
+      />
+
+      <SectionHeading
+        id="sources-title"
+        eyebrow="Sources"
+        connector={false}
+        size="md"
+        title={
+          <>
+            <span className="text-fg-muted">Pulling from {total} sources.</span>
+            <br />
+            <span>Live feeds and official programmes.</span>
+          </>
+        }
+        subtitle={`${live.length} feeds refresh automatically every 6–12 hours. The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
+      />
+
+      <div className="mx-auto mt-12 max-w-6xl md:mt-14">
+        <Hairline narrow />
+        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-6">
+          <Row label="Live feeds" items={live} live speed={38} reverse />
+          <Hairline />
+          <Row label="Scholarships" items={SCHOLARSHIPS} speed={32} />
+          <Hairline />
+          <Row label="Research, programmes, learning & contests" items={[...PROGRAMMES, ...LEARNING]} speed={36} reverse />
+        </div>
+        <div className="mt-6">
+          <Hairline />
+        </div>
+      </div>
     </section>
   );
 }

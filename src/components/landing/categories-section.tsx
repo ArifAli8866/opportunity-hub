@@ -7,6 +7,7 @@ import Link from "next/link";
 import { CategoryIcon } from "@/components/category-icon";
 import { CategoryArt } from "@/components/category-art";
 import { Reveal } from "@/components/landing/reveal";
+import { SectionHeading } from "@/components/landing/section-heading";
 import { CATEGORY_META } from "@/lib/categories";
 import type { Category } from "@/lib/types";
 
@@ -55,16 +56,14 @@ export function CategoriesSection({
   signedIn: boolean;
 }) {
   return (
-    <section id="categories" aria-labelledby="categories-title" className="scroll-mt-20 px-4 py-24 md:py-32">
-      <Reveal className="mx-auto max-w-2xl text-center">
-        <h2 id="categories-title" className="text-4xl font-semibold leading-[1.02] tracking-tighter md:text-6xl">
-          Built for every next step
-        </h2>
-        <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-fg-muted">
-          From your first internship to a funded master’s, a weekend hackathon or a new skill, Wayfind keeps every kind
-          of opportunity in one feed, ranked for you.
-        </p>
-      </Reveal>
+    <section id="categories" aria-labelledby="categories-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+      <SectionHeading
+        id="categories-title"
+        eyebrow="Categories"
+        title="Built for every next step"
+        subtitle={<>From your first internship to a funded master’s, a weekend hackathon or a new skill, Wayfind keeps every kind
+          of opportunity in one feed, ranked for you.</>}
+      />
 
       <div className="mx-auto mt-14 grid max-w-6xl gap-4 sm:grid-cols-2 md:mt-16 lg:grid-cols-3 lg:gap-5">
         {ITEMS.map(({ cat, text }, i) => (
