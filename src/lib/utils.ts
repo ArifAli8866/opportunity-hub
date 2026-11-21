@@ -30,7 +30,8 @@ export function formatDeadline(iso: string | null): string | null {
   if (days === 0) return "Closes today";
   if (days === 1) return "1 day left";
   if (days <= 30) return `${days} days left`;
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  // Fixed to UTC so the server (UTC on Vercel) and the browser render the same date.
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 export function daysUntil(iso: string | null): number | null {
@@ -46,7 +47,7 @@ export function timeAgo(iso: string): string {
   if (h < 24) return `${h}h ago`;
   const d = Math.floor(h / 24);
   if (d < 30) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 export function initials(name?: string | null) {
