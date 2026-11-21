@@ -22,6 +22,7 @@ const links = [
   { href: "#categories", label: "Categories" },
   { href: "#pricing", label: "Pricing" },
   { href: "#faq", label: "FAQ" },
+  { href: "#contact", label: "Contact" },
 ];
 
 function Flare({ side }: { side: "left" | "right" }) {
@@ -53,7 +54,7 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
     >
       <nav
         className={cn(
-          "group relative flex h-[50px] w-[calc(100%-24px)] max-w-[760px] items-center justify-between gap-3 rounded-2xl pl-2.5 pr-1.5 text-white ring-1 ring-white/10 backdrop-blur-xl backdrop-saturate-150 transition-[height,box-shadow] duration-300 ease-out",
+          "group relative flex h-[50px] w-[calc(100%-24px)] max-w-[840px] items-center justify-between gap-3 rounded-2xl pl-2.5 pr-1.5 text-white ring-1 ring-white/10 backdrop-blur-xl backdrop-saturate-150 transition-[height,box-shadow] duration-300 ease-out",
           "bg-[oklch(0.17_0.01_260/0.82)] shadow-[0_10px_30px_-12px_oklch(0.1_0.02_260/0.45)]",
           "md:h-[52px] md:w-[calc(100%-56px)] md:rounded-none md:rounded-b-[18px] md:bg-[var(--nav-bg)] md:pl-3.5 md:pr-2 md:shadow-none md:ring-0 md:backdrop-blur-none md:hover:h-[56px]",
           scrolled && "md:shadow-[0_14px_34px_-14px_oklch(0.1_0.02_260/0.55)]",
@@ -74,7 +75,7 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
             <a
               key={l.href}
               href={l.href}
-              className="rounded-lg px-2.5 py-1.5 text-[15px] text-white/55 transition-colors duration-200 hover:text-white"
+              className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[15px] text-white/55 transition-colors duration-200 hover:text-white"
             >
               {l.label}
             </a>

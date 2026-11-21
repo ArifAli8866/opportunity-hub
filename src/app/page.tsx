@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
+import { ContactSection } from "@/components/landing/contact-section";
 import { FaqSection } from "@/components/landing/faq";
 import { CategoriesSection } from "@/components/landing/categories-section";
 import { Hero } from "@/components/landing/hero";
@@ -56,6 +57,9 @@ export default async function Home() {
       <PricingSection signedIn={signedIn} />
 
       <FaqSection />
+
+      {/* Contact */}
+      <ContactSection />
 
       {/* CTA */}
       <section className="px-4 pb-16">
