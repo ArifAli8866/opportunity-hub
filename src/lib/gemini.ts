@@ -261,7 +261,7 @@ const RESUME_SCHEMA = {
       type: "array",
       items: { type: "string", enum: [...CATEGORIES] },
       description:
-        "Most relevant opportunity categories for this person (students: internships, scholarships, courses, hackathons, competitions; professionals: jobs, courses, research)",
+        "Most relevant opportunity categories for this person (students: internships, scholarships, courses, hackathons, competitions, events; professionals: jobs, courses, research, events)",
     },
     strengths: { ...strArr, description: "3 short strengths" },
     gaps: { ...strArr, description: "3 short, actionable skill gaps for their goals" },
@@ -289,7 +289,7 @@ export async function analyzeResume(
       "You are an expert CV analyst for an opportunity-matching platform.",
       "Analyze the entire resume—including profile summaries, projects, experience, education, and certifications—to extract all concrete skills and genuine interests backed by clear evidence, not assumptions.",
       "Extract only supported facts; never invent or hallucinate employers, dates, degrees, or other information.",
-      'Choose "suggested_categories" based on what best fits the person (students: internships, scholarships, courses, hackathons, competitions; professionals: jobs, courses, research).',
+      'Choose "suggested_categories" based on what best fits the person (students: internships, scholarships, courses, hackathons, competitions, events; professionals: jobs, courses, research, events).',
       "Use empty strings or empty arrays for unknown or missing fields and return only the required structured JSON.",
       'If the document is not a resume, return empty strings/arrays for all other fields and set "headline" to "Not a resume".',
     ].join(" "),

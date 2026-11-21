@@ -6,6 +6,7 @@ export const CATEGORIES = [
   "scholarships",
   "courses",
   "competitions",
+  "events",
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number];

@@ -1,0 +1,77 @@
+import type { OpportunityInput } from "../types";
+import { extractTags } from "../skills";
+import { politeJSON } from "./polite";
+
+/*
+ * Microsoft Learn Catalog API (official, no key): https://learn.microsoft.com/api/catalog/
+ * We use learning paths: free, self-paced and certificate-friendly. The "courses" type is
+ * instructor-led paid training, so it is deliberately not used.
+ */
+
+type LearningPath = {
+  uid: string;
+  title: string;
+  url: string;
+  duration_in_minutes: number;
+  levels: string[];
+  roles: string[];
+  products: string[];
+  number_of_children: number;
+  popularity: number;
+  last_modified: string;
+};
+
+const ROLES = new Set([
+  "student",
+  "developer",
+  "data-scientist",
+  "data-engineer",
+  "data-analyst",
+  "ai-engineer",
+  "security-engineer",
+  "devops-engineer",
+  "solution-architect",
+]);
+const MAX_PATHS = 160;
+
+export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
+  const data = await politeJSON<{ learningPaths: LearningPath[] }>(
+    "https://learn.microsoft.com/api/catalog/?type=learningPaths&locale=en-us",
+    { robots: false, timeoutMs: 60_000 },
+  );
+
+  return data.learningPaths
+    .filter((p) => p.levels.some((l) => l === "beginner" || l === "intermediate"))
+    .filter((p) => p.roles.some((r) => ROLES.has(r)))
+    .sort((a, b) => b.popularity - a.popularity)
+    .slice(0, MAX_PATHS)
+    .map((p) => {
+      const hours = p.duration_in_minutes / 60;
+      const length = hours >= 1 ? `about ${Math.round(hours)} hour${Math.round(hours) === 1 ? "" : "s"}` : `${p.duration_in_minutes} minutes`;
+      const level = p.levels.includes("beginner") ? "Beginner" : "Intermediate";
+      const products = p.products.map((x) => x.replace(/-/g, " "));
+      return {
+        source: "mslearn",
+        external_id: p.uid,
+        category: "courses",
+        title: p.title,
+        organization: "Microsoft Learn",
+        description: `Free, self-paced learning path · ${p.number_of_children} modules · ${length} · ${level}${products.length ? ` · ${products.slice(0, 3).join(", ")}` : ""}.`,
+        url: p.url.replace(/\?WT\.mc_id=api_CatalogApi$/, ""),
+        logo_url: null,
+        location: "Online",
+        is_remote: true,
+        is_free: true,
+        reward: "Free · Microsoft Learn badge",
+        tags: [
+          ...new Set([
+            ...extractTags(p.title, products.join(" "), p.roles.join(" ")),
+            ...(level === "Beginner" ? ["beginner friendly"] : []),
+          ]),
+        ],
+        starts_at: null,
+        deadline: null,
+        posted_at: null,
+      } satisfies OpportunityInput;
+    });
+}

@@ -27,7 +27,7 @@ export type ProfileDraft = {
 };
 
 export const DEFAULT_CATS: Record<ProfileDraft["user_type"], Category[]> = {
-  student: ["internships", "hackathons", "scholarships", "courses", "competitions"],
+  student: ["internships", "hackathons", "scholarships", "courses", "competitions", "events"],
   professional: ["jobs", "research", "courses", "hackathons"],
 };
 

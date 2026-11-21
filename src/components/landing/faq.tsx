@@ -13,11 +13,11 @@ type QA = { q: string; a: string };
 const QA_LIST: QA[] = [
   {
     q: "What is Wayfind?",
-    a: "One feed of internships, jobs, research programs, hackathons, scholarships, courses and coding contests, ranked against your resume. Instead of checking a dozen sites, you see what fits you first.",
+    a: "One feed of internships, jobs, research programs, hackathons, scholarships, courses, coding contests and tech events, ranked against your resume. Instead of checking a dozen sites, you see what fits you first.",
   },
   {
     q: "Where do the opportunities come from?",
-    a: "Public APIs and listings: Devpost for hackathons; Codeforces, LeetCode and CodeChef for contests; Coursera plus hand-picked free courses; Remotive and Arbeitnow for jobs and internships; and a maintained list of major scholarships and research programs. Every listing links to the original page so you apply at the source.",
+    a: "Official APIs and pages whose rules allow it: Devpost, MLH and Unstop for hackathons; Google Developer Groups chapters across Pakistani cities and universities for events; Codeforces for contests; Microsoft Learn for free courses; Remotive and Arbeitnow for jobs and internships; and a hand-checked list of scholarships and research programs such as HEC, Chevening and Commonwealth. We read each site's robots.txt first, never get around bot protection, and never scrape sites whose terms forbid it, such as LinkedIn, LeetCode or Coursera. Every listing links to the original page so you apply at the source.",
   },
   {
     q: "What happens to my resume?",

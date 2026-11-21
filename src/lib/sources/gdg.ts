@@ -1,0 +1,214 @@
+import type { Category, OpportunityInput } from "../types";
+import { extractTags } from "../skills";
+import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
+import { jsonLd, nextData, politeText, sitemapLocs } from "./polite";
+
+/*
+ * Google Developer Groups in Pakistan: city chapters (GDG Lahore, Kolachi, Islamabad,
+ * Peshawar, Cloud Lahore/Islamabad, ...) and GDG on Campus chapters at Pakistani
+ * universities (NUST, GIKI, NED, FAST, COMSATS, IBA, UET, Habib, ITU, ...).
+ *
+ * robots.txt: pages allowed, "/api/" and "/gql/" disallowed, Crawl-delay: 2. So we never
+ * call the API: we read the sitemap to find chapters, then the data each server-rendered
+ * page already embeds (Next.js __NEXT_DATA__). The polite fetcher enforces the delay.
+ *
+ * Site rules:
+ *  - chapters:  /sitemap-chapters.xml?p=N, slugs ending "-pakistan/" + known city chapters
+ *  - upcoming:  chapter page -> props.pageProps.prerenderData.upcomingEvents.results
+ *  - details:   event page   -> props.pageProps.customBlockData.eventData (venue, times,
+ *               audience type, hidden/completed flags), falling back to schema.org Event JSON-LD
+ */
+
+const ORIGIN = "https://gdg.community.dev";
+const CITY_CHAPTERS = [
+  "gdg-lahore",
+  "gdg-kolachi",
+  "gdg-islamabad",
+  "gdg-peshawar",
+  "gdg-cloud-lahore",
+  "gdg-cloud-islamabad",
+  "gdg-live-pakistan",
+];
+const MAX_CHAPTERS = 60;
+const MAX_SITEMAP_PAGES = 8;
+/** Crawl-delay 2 s x ~45 chapter pages is slow; stop starting new chapters after this and return what we have. */
+const CHAPTER_BUDGET_MS = 150_000;
+
+type ChapterEvent = { title: string; start_date: string; url: string; event_type_title?: string };
+type EventData = {
+  id: number;
+  title: string;
+  start_date: string;
+  end_date?: string | null;
+  chapter_title?: string | null;
+  venue_name?: string | null;
+  venue_address?: string | null;
+  venue_city?: string | null;
+  audience_type?: "IN_PERSON" | "VIRTUAL" | "HYBRID" | string | null;
+  is_virtual_event?: boolean;
+  is_hidden?: boolean;
+  completed?: boolean;
+  hide_location?: boolean;
+  event_type_title?: string | null;
+  tags?: string[];
+  url: string;
+};
+
+/** Chapter slugs for Pakistan, discovered from the public chapter sitemap. */
+async function pakistanChapters(): Promise<string[]> {
+  const slugs = new Set(CITY_CHAPTERS);
+  try {
+    const index = sitemapLocs(await politeText(`${ORIGIN}/sitemap.xml`, { accept: "application/xml,text/xml" }));
+    const chapterMaps = index.filter((u) => u.includes("sitemap-chapters.xml")).slice(0, MAX_SITEMAP_PAGES);
+    for (const sm of chapterMaps) {
+      for (const loc of sitemapLocs(await politeText(sm, { accept: "application/xml,text/xml" }))) {
+        const slug = loc.replace(ORIGIN, "").replace(/^\/|\/$/g, "");
+        if (/^[a-z0-9-]+-pakistan$/.test(slug)) slugs.add(slug);
+      }
+    }
+  } catch (e) {
+    // Sitemap unavailable: fall back to the known city chapters rather than failing the source.
+    console.warn("gdg: sitemap discovery failed, using city chapters only:", (e as Error).message);
+  }
+  // City chapters first, then campus chapters starting from a different one each day, so a
+  // run that hits the time budget still covers every chapter over consecutive days.
+  const campus = [...slugs].filter((s) => !CITY_CHAPTERS.includes(s));
+  const day = Math.floor(Date.now() / 86_400_000);
+  const k = campus.length ? day % campus.length : 0;
+  return [...CITY_CHAPTERS, ...campus.slice(k), ...campus.slice(0, k)].slice(0, MAX_CHAPTERS);
+}
+
+/** Organisers sometimes leave placeholders ("tbd", "TBA", "-") in venue fields. */
+function real(v: string | null | undefined): string | null {
+  const t = (v ?? "").trim();
+  return !t || /^(tbd|tba|tbc|to be (announced|decided|confirmed)|n\/?a|none|-+|\.+)$/i.test(t) ? null : t;
+}
+
+function categorize(title: string, tags: string[]): Category {
+  const t = `${title} ${tags.join(" ")}`.toLowerCase();
+  if (/\b(hackathon|hack\s?day|buildathon|ideathon|codathon|datathon|game jam)\b/.test(t)) return "hackathons";
+  if (/\b(coding (contest|competition)|programming contest|competition|ctf|capture the flag)\b/.test(t)) return "competitions";
+  return "events";
+}
+
+/** "Google Developer Groups On Campus NED University ..." -> shorter display name */
+function chapterName(title: string | null | undefined, slug: string): string {
+  const t = (title ?? "").trim();
+  if (t) return t.replace(/^Google Developer Groups On Campus\s+/i, "GDG on Campus ").replace(/^Google Developer Groups\s+/i, "GDG ");
+  return slug.replace(/-/g, " ").replace(/\bgdg\b/, "GDG");
+}
+
+async function eventDetails(url: string): Promise<EventData | null> {
+  const html = await politeText(url);
+  const data = nextData<{ props?: { pageProps?: { customBlockData?: { eventData?: EventData } } } }>(html);
+  const ev = data?.props?.pageProps?.customBlockData?.eventData;
+  if (ev?.title && ev.start_date) return ev;
+
+  // Fallback: schema.org Event
+  const ld = jsonLd(html).find((x) => x["@type"] === "Event");
+  if (!ld) return null;
+  const loc = ld.location as { name?: string; address?: { addressLocality?: string; streetAddress?: string } } | undefined;
+  return {
+    id: Number(url.match(/(\d+)\/?$/)?.[1] ?? 0) || 0,
+    title: String(ld.name ?? ""),
+    start_date: String(ld.startDate ?? ""),
+    end_date: (ld.endDate as string) ?? null,
+    venue_name: loc?.name ?? null,
+    venue_address: loc?.address?.streetAddress ?? null,
+    venue_city: loc?.address?.addressLocality ?? null,
+    url,
+  };
+}
+
+export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
+  const startedAt = Date.now();
+  const chapters = await pakistanChapters();
+  const upcoming = new Map<string, { ev: ChapterEvent; slug: string }>();
+
+  for (const [n, slug] of chapters.entries()) {
+    if (Date.now() - startedAt > CHAPTER_BUDGET_MS) {
+      console.warn(`gdg: time budget reached after ${n}/${chapters.length} chapters; the rest are covered on later runs`);
+      break;
+    }
+    let html: string;
+    try {
+      html = await politeText(`${ORIGIN}/${slug}/`);
+    } catch (e) {
+      if ((e as Error).name === "BlockedError") throw e; // stop the whole source on bot protection
+      continue; // one missing chapter page should not drop the rest
+    }
+    const data = nextData<{
+      props?: { pageProps?: { prerenderData?: { upcomingEvents?: { results?: ChapterEvent[] } } } };
+    }>(html);
+    for (const ev of data?.props?.pageProps?.prerenderData?.upcomingEvents?.results ?? []) {
+      // Cohosted events appear on several chapters; keep the first.
+      if (ev?.url && !upcoming.has(ev.url)) upcoming.set(ev.url, { ev, slug });
+    }
+  }
+
+  const out: OpportunityInput[] = [];
+  for (const { ev: summary, slug } of upcoming.values()) {
+    if (isJunkTitle(summary.title)) continue;
+    let ev: EventData | null;
+    try {
+      ev = await eventDetails(summary.url);
+    } catch (e) {
+      if ((e as Error).name === "BlockedError") throw e;
+      continue;
+    }
+    if (!ev || ev.is_hidden || ev.completed) continue;
+
+    const start = new Date(ev.start_date);
+    if (isNaN(+start) || start.getTime() < Date.now()) continue;
+
+    // audience_type is authoritative: in-person DevFests often also set is_virtual_event
+    // (they livestream), e.g. DevFest Peshawar at Convocation Hall.
+    const virtual = ev.audience_type ? ev.audience_type === "VIRTUAL" : Boolean(ev.is_virtual_event);
+    const hybrid = ev.audience_type === "HYBRID";
+    const rawCity = ev.hide_location ? null : real(ev.venue_city);
+    // Prefer the standard spelling ("islamabad" -> "Islamabad") when it is a known Pakistani city.
+    const known = rawCity ? pakistanPlace(rawCity) : null;
+    const city = known && known !== "Pakistan" ? known : rawCity;
+    const place = pakistanPlace(city, ev.chapter_title, slug.replace(/-/g, " ")) ?? "Pakistan";
+    const venue = ev.hide_location ? null : [real(ev.venue_name), real(ev.venue_address)].filter(Boolean).join(", ") || null;
+    const location = virtual
+      ? "Online"
+      : [venue, city ?? (place !== "Pakistan" ? place : null), "Pakistan"].filter(Boolean).join(", ");
+
+    const tags = ev.tags ?? [];
+    const category = categorize(ev.title, tags);
+    const organizer = chapterName(ev.chapter_title, slug);
+    const mode = virtual ? "Online" : hybrid ? "Hybrid" : "In-person";
+    const when = start.toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+    out.push({
+      source: "gdg",
+      external_id: String(ev.id || summary.url),
+      category,
+      title: ev.title.trim(),
+      organization: organizer,
+      // Our own factual summary (not a copy of the organiser's description).
+      description: `${mode} ${category === "hackathons" ? "hackathon" : category === "competitions" ? "competition" : "event"} by ${organizer}${venue ? ` at ${venue}` : ""}, ${when} PKT.${ev.event_type_title ? ` ${ev.event_type_title}.` : ""} See the official page for agenda and registration.`,
+      url: ev.url || summary.url,
+      logo_url: null,
+      location,
+      is_remote: virtual,
+      is_free: !/paid|ticket/i.test(ev.event_type_title ?? ""),
+      reward: null,
+      tags: [
+        ...new Set([
+          ...extractTags(ev.title, tags.join(" ")),
+          ...tags.map((t) => t.toLowerCase()),
+          "gdg",
+          ...(slug.includes("on-campus") ? ["university", "gdg on campus"] : []),
+          // Every chapter here is Pakistani, so online events are tagged too (no city for those).
+          ...(virtual ? ["pakistan"] : pakistanTags(place)),
+        ]),
+      ],
+      starts_at: start.toISOString(),
+      deadline: start.toISOString(),
+      posted_at: null,
+    });
+  }
+  return out;
+}

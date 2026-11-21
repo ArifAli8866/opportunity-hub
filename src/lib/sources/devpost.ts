@@ -1,7 +1,19 @@
 import type { OpportunityInput } from "../types";
 import { extractTags } from "../skills";
 import { stripHtml } from "../utils";
-import { getJSON } from "./http";
+import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
+import { politeJSON } from "./polite";
+
+/*
+ * Devpost: the public JSON its own listing page uses. robots.txt: "User-agent: * / Disallow:"
+ * (everything allowed). Undocumented endpoint, so we cache nothing extra and link back.
+ *
+ * Two passes:
+ *  1. Global listing of upcoming + open hackathons.
+ *  2. In-person events searched by Pakistani city. Devpost's search is fuzzy (search=Lahore
+ *     returned a hackathon in Arcadia, California), so each result must also pass
+ *     pakistanPlace() on its displayed location before it is tagged as a Pakistani event.
+ */
 
 type DevpostHackathon = {
   id: number;
@@ -17,51 +29,90 @@ type DevpostHackathon = {
   organization_name: string;
   invite_only: boolean;
 };
+type Page = { hackathons: DevpostHackathon[]; meta: { total_count: number; per_page: number } };
 
-/** "Oct 30 - Dec 04, 2026" | "Nov 21 - 23, 2026" -> [start, end] */
+const BASE = "https://devpost.com/api/hackathons?status[]=upcoming&status[]=open";
+const PK_SEARCHES = ["Pakistan", "Lahore", "Karachi", "Islamabad", "Rawalpindi", "Peshawar", "Quetta", "Multan", "Faisalabad"];
+
+/**
+ * Devpost date strings -> [start, end] (UTC):
+ *   "Oct 30 - Dec 04, 2026" · "Nov 21 - 23, 2026" · "Mar 20, 2027" · "Dec 28, 2026 - Jan 05, 2027"
+ */
 export function parsePeriod(s: string): [Date | null, Date | null] {
-  const m = s.match(/^([A-Za-z]{3}) (\d{1,2})(?:, (\d{4}))? - (?:([A-Za-z]{3}) )?(\d{1,2}), (\d{4})$/);
+  const m = s
+    .trim()
+    .match(/^([A-Za-z]{3}) (\d{1,2})(?:, (\d{4}))?(?: - (?:([A-Za-z]{3}) )?(\d{1,2}), (\d{4}))?$/);
   if (!m) return [null, null];
   const [, sm, sd, sy, em, ed, ey] = m;
+  if (!ed) {
+    // Single day: "Mar 20, 2027" (year is required in this form)
+    if (!sy) return [null, null];
+    const start = new Date(`${sm} ${sd}, ${sy} 00:00:00 UTC`);
+    const end = new Date(`${sm} ${sd}, ${sy} 23:59:00 UTC`);
+    return isNaN(+start) ? [null, null] : [start, end];
+  }
   const end = new Date(`${em ?? sm} ${ed}, ${ey} 23:59:00 UTC`);
   const start = new Date(`${sm} ${sd}, ${sy ?? ey} 00:00:00 UTC`);
-  if (start > end) start.setUTCFullYear(start.getUTCFullYear() - 1);
+  if (!sy && start > end) start.setUTCFullYear(start.getUTCFullYear() - 1);
   return [isNaN(+start) ? null : start, isNaN(+end) ? null : end];
 }
 
-/** Devpost public hackathon listing (upcoming + open). */
+function toInput(h: DevpostHackathon, pkPlace: string | null): OpportunityInput {
+  const [start, end] = parsePeriod(h.submission_period_dates);
+  const themes = h.themes.map((t) => t.name);
+  const location = h.displayed_location?.location ?? "Online";
+  const prize = stripHtml(h.prize_amount).replace(/\$\s+/, "$");
+  return {
+    source: "devpost",
+    external_id: String(h.id),
+    category: "hackathons",
+    title: h.title.trim(),
+    organization: h.organization_name || "Devpost",
+    description: `${themes.join(" · ")}${h.registrations_count ? ` — ${h.registrations_count.toLocaleString()} registered` : ""}`,
+    url: h.url,
+    logo_url: h.thumbnail_url?.startsWith("//") ? `https:${h.thumbnail_url}` : h.thumbnail_url,
+    location: pkPlace && !/pakistan/i.test(location) ? `${location}, Pakistan` : location,
+    is_remote: /online/i.test(location),
+    is_free: true,
+    reward: prize && prize !== "$0" ? `${prize} in prizes` : null,
+    tags: [
+      ...new Set([
+        ...extractTags(themes.join(" "), h.title),
+        ...themes.map((t) => t.toLowerCase()),
+        ...(pkPlace ? [...pakistanTags(pkPlace), "in-person"] : []),
+      ]),
+    ],
+    starts_at: start?.toISOString() ?? null,
+    deadline: end?.toISOString() ?? null,
+    posted_at: null,
+  };
+}
+
+function keep(h: DevpostHackathon): boolean {
+  return !h.invite_only && !isJunkTitle(h.title);
+}
+
 export async function fetchDevpost(maxPages = 12): Promise<OpportunityInput[]> {
-  const out: OpportunityInput[] = [];
+  const out = new Map<string, OpportunityInput>();
+
   for (let page = 1; page <= maxPages; page++) {
-    const data = await getJSON<{ hackathons: DevpostHackathon[]; meta: { total_count: number; per_page: number } }>(
-      `https://devpost.com/api/hackathons?status[]=upcoming&status[]=open&page=${page}`,
-    );
+    const data = await politeJSON<Page>(`${BASE}&page=${page}`);
     for (const h of data.hackathons) {
-      if (h.invite_only) continue;
-      const [start, end] = parsePeriod(h.submission_period_dates);
-      const themes = h.themes.map((t) => t.name);
-      const location = h.displayed_location?.location ?? "Online";
-      const prize = stripHtml(h.prize_amount).replace(/\$\s+/, "$");
-      out.push({
-        source: "devpost",
-        external_id: String(h.id),
-        category: "hackathons",
-        title: h.title,
-        organization: h.organization_name || "Devpost",
-        description: `${themes.join(" · ")}${h.registrations_count ? ` — ${h.registrations_count.toLocaleString()} registered` : ""}`,
-        url: h.url,
-        logo_url: h.thumbnail_url?.startsWith("//") ? `https:${h.thumbnail_url}` : h.thumbnail_url,
-        location,
-        is_remote: /online/i.test(location),
-        is_free: true,
-        reward: prize && prize !== "$0" ? `${prize} in prizes` : null,
-        tags: [...new Set([...extractTags(themes.join(" "), h.title), ...themes.map((t) => t.toLowerCase())])],
-        starts_at: start?.toISOString() ?? null,
-        deadline: end?.toISOString() ?? null,
-        posted_at: null,
-      });
+      if (!keep(h)) continue;
+      const loc = h.displayed_location?.location ?? "";
+      out.set(String(h.id), toInput(h, /online/i.test(loc) ? null : pakistanPlace(loc)));
     }
     if (page * data.meta.per_page >= data.meta.total_count) break;
   }
-  return out;
+
+  for (const q of PK_SEARCHES) {
+    const data = await politeJSON<Page>(`${BASE}&challenge_type[]=in-person&search=${encodeURIComponent(q)}`);
+    for (const h of data.hackathons) {
+      if (!keep(h)) continue;
+      const place = pakistanPlace(h.displayed_location?.location, h.organization_name);
+      if (place) out.set(String(h.id), toInput(h, place));
+    }
+  }
+
+  return [...out.values()];
 }

@@ -1,17 +1,17 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildMatcher, type MatchableOpportunity } from "./matching";
-import { fetchAllSources } from "./sources";
+import { fetchAllSources, SOURCES, type Tier } from "./sources";
 import type { Profile } from "./types";
 
 const MATCH_MIN = 35;
 const NOTIFY_MIN = 70;
 const MAX_MATCHES = 300;
 
-/** Pull every source and upsert into `opportunities`. Requires the service-role client. */
-export async function syncOpportunities(admin: SupabaseClient) {
+/** Pull the sources in a refresh tier and upsert into `opportunities`. Requires the service-role client. */
+export async function syncOpportunities(admin: SupabaseClient, tier: Tier = "all") {
   const { data: run } = await admin.from("sync_runs").insert({}).select("id").single();
-  const { items, results } = await fetchAllSources();
+  const { items, results } = await fetchAllSources(tier);
 
   // de-duplicate within the batch
   const unique = [...new Map(items.map((i) => [`${i.source}:${i.external_id}`, i])).values()];
@@ -23,6 +23,15 @@ export async function syncOpportunities(admin: SupabaseClient) {
     upserted += chunk.length;
   }
 
+  // Drop rows from sources we no longer pull (e.g. LeetCode, CodeChef, Coursera were removed
+  // because their terms forbid scraping), and curated entries taken out of the list.
+  await admin.from("opportunities").delete().not("source", "in", `(${Object.keys(SOURCES).join(",")})`);
+  const curatedOk = results.find((r) => r.source === "curated")?.ok;
+  const curatedIds = unique.filter((i) => i.source === "curated").map((i) => i.external_id);
+  if (curatedOk && curatedIds.length) {
+    await admin.from("opportunities").delete().eq("source", "curated").not("external_id", "in", `(${curatedIds.join(",")})`);
+  }
+
   // Drop stale rows: expired deadlines (> 3 days) and feed jobs older than 60 days.
   const cutoff = new Date(Date.now() - 3 * 86_400_000).toISOString();
   await admin.from("opportunities").delete().lt("deadline", cutoff);
@@ -32,8 +41,13 @@ export async function syncOpportunities(admin: SupabaseClient) {
     .in("source", ["remotive", "arbeitnow"])
     .lt("posted_at", new Date(Date.now() - 60 * 86_400_000).toISOString());
 
-  if (run) await admin.from("sync_runs").update({ finished_at: new Date().toISOString(), results }).eq("id", run.id);
-  return { upserted, results };
+  if (run) {
+    await admin
+      .from("sync_runs")
+      .update({ finished_at: new Date().toISOString(), results: { tier, sources: results } })
+      .eq("id", run.id);
+  }
+  return { tier, upserted, results };
 }
 
 async function loadActiveOpportunities(admin: SupabaseClient): Promise<MatchableOpportunity[]> {
