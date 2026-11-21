@@ -1,12 +1,13 @@
 "use client";
 
-import { Bell, BookmarkSimple, House, List, SignOut, UserCircle, X } from "@phosphor-icons/react";
+import { Bell, BookmarkSimple, House, List, SignOut, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { CategoryIcon } from "@/components/category-icon";
 import { Logo } from "@/components/logo";
+import { UserAvatar } from "@/components/user-avatar";
 import { CATEGORY_META } from "@/lib/categories";
 import { CATEGORIES } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -67,11 +68,25 @@ function NavLinks({ unread, onNavigate }: { unread: number; onNavigate?: () => v
   );
 }
 
-function Footer({ name, plan, onNavigate }: { name: string; plan: string; onNavigate?: () => void }) {
+function Footer({
+  userId,
+  name,
+  avatarUrl,
+  avatarPreset,
+  plan,
+  onNavigate,
+}: {
+  userId: string;
+  name: string;
+  avatarUrl?: string | null;
+  avatarPreset?: string | null;
+  plan: string;
+  onNavigate?: () => void;
+}) {
   return (
     <div className="grid gap-1 border-t border-border pt-4">
-      <Link href="/dashboard/profile" onClick={onNavigate} className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-fg-muted hover:bg-surface hover:text-fg">
-        <UserCircle size={18} />
+      <Link href="/dashboard/profile" onClick={onNavigate} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-fg-muted hover:bg-surface hover:text-fg">
+        <UserAvatar seed={userId} name={name} avatarUrl={avatarUrl} preset={avatarPreset} size={24} />
         <span className="flex-1 truncate">{name}</span>
         <span className="rounded-md border border-border px-1.5 text-[10px] font-medium uppercase tracking-wider">{plan}</span>
       </Link>
@@ -84,19 +99,47 @@ function Footer({ name, plan, onNavigate }: { name: string; plan: string; onNavi
   );
 }
 
-export function Sidebar({ unread, name, plan }: { unread: number; name: string; plan: string }) {
+export function Sidebar({
+  unread,
+  userId,
+  name,
+  avatarUrl,
+  avatarPreset,
+  plan,
+}: {
+  unread: number;
+  userId: string;
+  name: string;
+  avatarUrl?: string | null;
+  avatarPreset?: string | null;
+  plan: string;
+}) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-8 border-r border-border bg-bg-subtle/60 px-3 py-5 lg:flex">
       <Logo href="/dashboard" className="px-3" />
       <div className="flex-1 overflow-y-auto">
         <NavLinks unread={unread} />
       </div>
-      <Footer name={name} plan={plan} />
+      <Footer userId={userId} name={name} avatarUrl={avatarUrl} avatarPreset={avatarPreset} plan={plan} />
     </aside>
   );
 }
 
-export function MobileNav({ unread, name, plan }: { unread: number; name: string; plan: string }) {
+export function MobileNav({
+  unread,
+  userId,
+  name,
+  avatarUrl,
+  avatarPreset,
+  plan,
+}: {
+  unread: number;
+  userId: string;
+  name: string;
+  avatarUrl?: string | null;
+  avatarPreset?: string | null;
+  plan: string;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -129,7 +172,7 @@ export function MobileNav({ unread, name, plan }: { unread: number; name: string
               <div className="flex-1 overflow-y-auto">
                 <NavLinks unread={unread} onNavigate={() => setOpen(false)} />
               </div>
-              <Footer name={name} plan={plan} onNavigate={() => setOpen(false)} />
+              <Footer userId={userId} name={name} avatarUrl={avatarUrl} avatarPreset={avatarPreset} plan={plan} onNavigate={() => setOpen(false)} />
             </motion.div>
           </div>
         )}

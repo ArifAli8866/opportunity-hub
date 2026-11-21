@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CATEGORY_META } from "@/lib/categories";
 import type { Opportunity } from "@/lib/types";
 import { formatDeadline } from "@/lib/utils";
+import { OpportunityLogo } from "./opportunity-logo";
 
 type Insight = { fit_summary: string; strengths: string[]; gaps: string[]; tips: string[] };
 
@@ -79,7 +80,8 @@ export function InsightSheet({
             </div>
 
             <div className="flex-1 overflow-y-auto px-6 py-6">
-              <div className="flex items-start gap-4">
+              <div className="flex items-start gap-3.5">
+                <OpportunityLogo opp={opp} size="lg" />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-fg-muted">{opp.organization}</p>
                   <h2 className="mt-1 text-xl font-semibold leading-snug tracking-tight">{opp.title}</h2>

@@ -39,6 +39,7 @@ export type Profile = {
   email: string | null;
   full_name: string | null;
   avatar_url: string | null;
+  avatar_preset: string | null;
   user_type: "student" | "professional";
   headline: string | null;
   current_level: string | null;
