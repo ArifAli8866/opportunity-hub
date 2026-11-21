@@ -34,7 +34,6 @@ import { SITE } from "@/lib/site";
 import { CATEGORIES } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const PANEL_BG = "oklch(0.16 0.006 260)";
 const SPRING = { type: "spring", stiffness: 380, damping: 32 } as const;
 
 type NavItem = { href: string; label: string; icon: React.ReactNode; badge?: number };
@@ -89,14 +88,14 @@ function ActivePill({ id }: { id: string }) {
     <motion.span
       layoutId={id}
       transition={SPRING}
-      className="absolute inset-0 rounded-xl bg-white/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] ring-1 ring-white/[0.08]"
+      className="absolute inset-0 rounded-xl bg-surface-2 shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06)] ring-1 ring-border"
     />
   );
 }
 
 function Badge({ n, dot = false }: { n: number; dot?: boolean }) {
   if (!n) return null;
-  if (dot) return <span className="absolute right-2 top-2 size-2 rounded-full bg-accent ring-2 ring-[oklch(0.16_0.006_260)]" />;
+  if (dot) return <span className="absolute right-2 top-2 size-2 rounded-full bg-accent ring-2 ring-surface" />;
   return (
     <span className="relative rounded-full bg-accent px-1.5 font-mono text-[10px] font-semibold leading-[18px] text-accent-fg">
       {n > 99 ? "99+" : n}
@@ -106,7 +105,7 @@ function Badge({ n, dot = false }: { n: number; dot?: boolean }) {
 
 function SectionLabel({ children, collapsed }: { children: React.ReactNode; collapsed: boolean }) {
   return (
-    <p className={cn("mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-white/40", collapsed ? "text-center" : "px-3")}>
+    <p className={cn("mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-fg-subtle", collapsed ? "text-center" : "px-3")}>
       {children}
     </p>
   );
@@ -130,7 +129,7 @@ function MainLinks({ unread, collapsed, onNavigate, pillId }: { unread: number; 
             className={cn(
               "relative flex h-11 items-center rounded-xl text-[15px] transition-colors",
               collapsed ? "justify-center" : "gap-3 px-3",
-              active ? "text-white" : "text-white/55 hover:text-white",
+              active ? "text-fg" : "text-fg-muted hover:text-fg",
             )}
           >
             {active && <ActivePill id={pillId} />}
@@ -156,12 +155,12 @@ function ExploreTree({ unread, onNavigate, pillId }: { unread: number; onNavigat
         aria-expanded={open}
         className={cn(
           "relative flex h-11 w-full items-center gap-3 rounded-xl px-3 text-[15px] transition-colors",
-          inExplore ? "text-white" : "text-white/55 hover:text-white",
+          inExplore ? "text-fg" : "text-fg-muted hover:text-fg",
         )}
       >
         <SquaresFour size={20} className="relative" />
         <span className="relative flex-1 text-left">Explore</span>
-        <motion.span animate={{ rotate: open ? 0 : -90 }} transition={SPRING} className="relative text-white/40">
+        <motion.span animate={{ rotate: open ? 0 : -90 }} transition={SPRING} className="relative text-fg-subtle">
           <CaretDown size={13} weight="bold" />
         </motion.span>
       </button>
@@ -176,7 +175,7 @@ function ExploreTree({ unread, onNavigate, pillId }: { unread: number; onNavigat
           >
             <div className="relative ml-[21px] grid gap-0.5 pb-1 pl-4 pt-0.5">
               {/* tree trunk */}
-              <span aria-hidden="true" className="absolute bottom-[21px] left-0 top-0 w-px bg-white/[0.12]" />
+              <span aria-hidden="true" className="absolute bottom-[21px] left-0 top-0 w-px bg-border-strong" />
               {cats.map((c) => {
                 const active = isActive(c.href);
                 return (
@@ -186,11 +185,11 @@ function ExploreTree({ unread, onNavigate, pillId }: { unread: number; onNavigat
                     onClick={onNavigate}
                     className={cn(
                       "relative flex h-[38px] items-center gap-2.5 rounded-xl px-3 text-[13.5px] transition-colors",
-                      active ? "text-white" : "text-white/55 hover:text-white",
+                      active ? "text-fg" : "text-fg-muted hover:text-fg",
                     )}
                   >
                     {/* elbow from the trunk */}
-                    <span aria-hidden="true" className="absolute -left-4 top-0 h-1/2 w-3 rounded-bl-[8px] border-b border-l border-white/[0.12]" />
+                    <span aria-hidden="true" className="absolute -left-4 top-0 h-1/2 w-3 rounded-bl-[8px] border-b border-l border-border-strong" />
                     {active && <ActivePill id={pillId} />}
                     <span className="relative opacity-80">{c.icon}</span>
                     <span className="relative truncate">{c.label}</span>
@@ -218,7 +217,7 @@ function ExploreRail({ unread, pillId }: { unread: number; pillId: string }) {
         aria-expanded={open}
         className={cn(
           "relative flex h-11 w-full items-center justify-center rounded-xl transition-colors",
-          inExplore ? "text-white" : "text-white/55 hover:text-white",
+          inExplore ? "text-fg" : "text-fg-muted hover:text-fg",
         )}
       >
         {inExplore && <ActivePill id={pillId} />}
@@ -234,8 +233,8 @@ function ExploreRail({ unread, pillId }: { unread: number; pillId: string }) {
             className="absolute left-full top-0 z-50 pl-3"
           >
             <div
-              className="grid w-52 gap-0.5 rounded-2xl p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]"
-              style={{ background: PANEL_BG }}
+              className="grid w-52 gap-0.5 rounded-2xl p-1.5 bg-surface shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border"
+             
             >
               {cats.map((c) => {
                 const active = isActive(c.href);
@@ -246,7 +245,7 @@ function ExploreRail({ unread, pillId }: { unread: number; pillId: string }) {
                     onClick={() => setOpen(false)}
                     className={cn(
                       "relative flex h-9 items-center gap-2.5 rounded-xl px-3 text-[13.5px] transition-colors",
-                      active ? "bg-white/[0.07] text-white ring-1 ring-white/[0.08]" : "text-white/60 hover:text-white",
+                      active ? "bg-surface-2 text-fg ring-1 ring-border" : "text-fg-muted hover:text-fg",
                     )}
                   >
                     <span className="opacity-80">{c.icon}</span>
@@ -272,7 +271,7 @@ function ProfileCard({ user, collapsed, onNavigate }: { user: UserProps; collaps
         aria-expanded={open}
         aria-label="Account menu"
         className={cn(
-          "flex w-full items-center rounded-2xl ring-1 ring-white/[0.1] transition-colors hover:bg-white/[0.04]",
+          "flex w-full items-center rounded-2xl ring-1 ring-border transition-colors hover:bg-surface-2",
           collapsed ? "justify-center p-1.5" : "gap-3 p-2 pr-3",
         )}
       >
@@ -280,10 +279,10 @@ function ProfileCard({ user, collapsed, onNavigate }: { user: UserProps; collaps
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1 text-left leading-tight">
-              <span className="block truncate text-[15px] font-medium text-white">{user.name}</span>
-              <span className="mt-0.5 block text-[11px] uppercase tracking-[0.1em] text-white/45">{user.plan} plan</span>
+              <span className="block truncate text-[15px] font-medium text-fg">{user.name}</span>
+              <span className="mt-0.5 block text-[11px] uppercase tracking-[0.1em] text-fg-subtle">{user.plan} plan</span>
             </span>
-            <motion.span animate={{ rotate: open ? 180 : 0 }} transition={SPRING} className="text-white/45">
+            <motion.span animate={{ rotate: open ? 180 : 0 }} transition={SPRING} className="text-fg-subtle">
               <CaretDown size={14} weight="bold" />
             </motion.span>
           </>
@@ -299,10 +298,10 @@ function ProfileCard({ user, collapsed, onNavigate }: { user: UserProps; collaps
               exit={{ opacity: 0, y: 6, scale: 0.98 }}
               transition={{ type: "spring", stiffness: 420, damping: 32 }}
               className={cn(
-                "absolute z-50 grid w-52 gap-0.5 rounded-2xl p-1.5 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.08]",
+                "absolute z-50 grid w-52 gap-0.5 rounded-2xl p-1.5 bg-surface shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border",
                 collapsed ? "bottom-0 left-full ml-3" : "bottom-full left-0 mb-2",
               )}
-              style={{ background: PANEL_BG }}
+             
             >
               <Link
                 href="/dashboard/profile"
@@ -310,12 +309,12 @@ function ProfileCard({ user, collapsed, onNavigate }: { user: UserProps; collaps
                   setOpen(false);
                   onNavigate?.();
                 }}
-                className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm text-white/75 hover:bg-white/[0.06] hover:text-white"
+                className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm text-fg-muted hover:bg-surface-2 hover:text-fg"
               >
                 <UserCircle size={18} /> Profile
               </Link>
               <form action="/auth/signout" method="post">
-                <button className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-sm text-white/75 hover:bg-white/[0.06] hover:text-white">
+                <button className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-sm text-fg-muted hover:bg-surface-2 hover:text-fg">
                   <SignOut size={18} /> Sign out
                 </button>
               </form>
@@ -360,23 +359,22 @@ export function Sidebar({ unread, ...user }: { unread: number } & UserProps) {
       className="sticky top-0 z-40 hidden h-dvh shrink-0 p-3 lg:block"
     >
       <div
-        className="relative flex h-full flex-col rounded-[26px] text-white shadow-[0_24px_60px_-28px_rgba(0,0,0,0.55)] ring-1 ring-white/[0.06]"
-        style={{ background: PANEL_BG }}
+        className="relative flex h-full flex-col rounded-[26px] bg-surface text-fg shadow-[var(--shadow)] ring-1 ring-border"
+       
       >
         {/* Collapse handle on the edge */}
         <button
           type="button"
           onClick={() => setCollapsed(!collapsed)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="absolute -right-3 top-[38px] z-10 grid size-6 place-items-center rounded-full text-white/70 ring-1 ring-white/[0.12] transition-colors hover:text-white"
-          style={{ background: "oklch(0.24 0.008 260)" }}
+          className="absolute -right-3 top-[38px] z-10 grid size-6 place-items-center rounded-full bg-surface-2 text-fg-muted ring-1 ring-border-strong transition-colors hover:text-fg"
         >
           {collapsed ? <CaretRight size={11} weight="bold" /> : <CaretLeft size={11} weight="bold" />}
         </button>
 
         {/* Logo */}
         <Link href="/dashboard" className={cn("flex h-[76px] shrink-0 items-center gap-2.5", collapsed ? "justify-center" : "px-6")}>
-          <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-white/15" />
+          <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-border" />
           <AnimatePresence initial={false}>
             {!collapsed && (
               <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-[17px] font-semibold tracking-tight">
@@ -394,7 +392,7 @@ export function Sidebar({ unread, ...user }: { unread: number } & UserProps) {
             aria-label="Search"
             title={collapsed ? "Search" : undefined}
             className={cn(
-              "flex h-12 w-full items-center rounded-2xl text-white/55 ring-1 ring-white/[0.12] transition-colors hover:text-white",
+              "flex h-12 w-full items-center rounded-2xl text-fg-muted ring-1 ring-border transition-colors hover:text-fg",
               collapsed ? "justify-center" : "gap-3 pl-4 pr-2",
             )}
           >
@@ -402,8 +400,8 @@ export function Sidebar({ unread, ...user }: { unread: number } & UserProps) {
             {!collapsed && (
               <>
                 <span className="flex-1 text-left text-[15px]">Search</span>
-                <kbd className="grid h-7 min-w-7 place-items-center rounded-lg bg-white/[0.06] px-1.5 font-sans text-xs ring-1 ring-white/[0.1]">{mac ? "⌘" : "Ctrl"}</kbd>
-                <kbd className="grid size-7 place-items-center rounded-lg bg-white/[0.06] font-sans text-xs ring-1 ring-white/[0.1]">K</kbd>
+                <kbd className="grid h-7 min-w-7 place-items-center rounded-lg bg-surface-2 px-1.5 font-sans text-xs ring-1 ring-border">{mac ? "⌘" : "Ctrl"}</kbd>
+                <kbd className="grid size-7 place-items-center rounded-lg bg-surface-2 font-sans text-xs ring-1 ring-border">K</kbd>
               </>
             )}
           </button>
@@ -419,7 +417,7 @@ export function Sidebar({ unread, ...user }: { unread: number } & UserProps) {
         >
           <SectionLabel collapsed={collapsed}>Main</SectionLabel>
           <MainLinks unread={unread} collapsed={collapsed} pillId="nav-active" />
-          <div className="my-5 h-px bg-white/[0.08]" />
+          <div className="my-5 h-px bg-border" />
           <SectionLabel collapsed={collapsed}>{collapsed ? "More" : "Explore"}</SectionLabel>
           {collapsed ? <ExploreRail unread={unread} pillId="nav-active" /> : <ExploreTree unread={unread} pillId="nav-active" />}
         </div>
@@ -462,28 +460,28 @@ export function MobileNav({ unread, ...user }: { unread: number } & UserProps) {
                   animate={{ x: 0 }}
                   exit={{ x: "-105%" }}
                   transition={{ type: "spring", stiffness: 280, damping: 32 }}
-                  className="absolute inset-y-2 left-2 flex w-[min(19rem,86vw)] flex-col rounded-[26px] text-white shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/[0.06]"
-                  style={{ background: PANEL_BG }}
+                  className="absolute inset-y-2 left-2 flex w-[min(19rem,86vw)] flex-col rounded-[26px] bg-surface text-fg shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border"
+                 
                 >
                   <div className="flex h-[72px] shrink-0 items-center justify-between px-5">
                     <Link href="/dashboard" onClick={close} className="flex items-center gap-2.5">
-                      <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-white/15" />
+                      <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-border" />
                       <span className="text-[17px] font-semibold tracking-tight">{SITE.name}</span>
                     </Link>
-                    <button type="button" onClick={close} aria-label="Close menu" className="grid size-9 place-items-center rounded-xl text-white/60 hover:text-white">
+                    <button type="button" onClick={close} aria-label="Close menu" className="grid size-9 place-items-center rounded-xl text-fg-muted hover:text-fg">
                       <X size={18} />
                     </button>
                   </div>
                   <div className="shrink-0 px-4">
                     <SearchBox
                       onSearch={close}
-                      className="flex h-12 max-w-none flex-none rounded-2xl border-white/[0.12] bg-transparent text-white [&_input]:placeholder:text-white/45 [&_select]:bg-white/[0.08] [&_select]:text-white/70 md:hidden"
+                      className="flex h-12 max-w-none flex-none rounded-2xl md:hidden"
                     />
                   </div>
                   <div className="mt-5 min-h-0 flex-1 overflow-y-auto px-4">
                     <SectionLabel collapsed={false}>Main</SectionLabel>
                     <MainLinks unread={unread} collapsed={false} onNavigate={close} pillId="nav-active-mobile" />
-                    <div className="my-5 h-px bg-white/[0.08]" />
+                    <div className="my-5 h-px bg-border" />
                     <SectionLabel collapsed={false}>Explore</SectionLabel>
                     <ExploreTree unread={unread} onNavigate={close} pillId="nav-active-mobile" />
                   </div>
