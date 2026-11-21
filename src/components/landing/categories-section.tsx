@@ -5,7 +5,7 @@
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import { CategoryIcon } from "@/components/category-icon";
-import { CategoryArt } from "@/components/landing/category-art";
+import { CategoryArt } from "@/components/category-art";
 import { Reveal } from "@/components/landing/reveal";
 import { CATEGORY_META } from "@/lib/categories";
 import type { Category } from "@/lib/types";
