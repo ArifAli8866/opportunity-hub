@@ -202,7 +202,7 @@ export function OpportunityCard({
         </a>
       </div>
       {mapOpen && opp.location && (
-        <LocationMapDialog title={opp.title} location={opp.location} onClose={() => setMapOpen(false)} />
+        <LocationMapDialog title={opp.title} location={opp.location} organization={opp.organization} onClose={() => setMapOpen(false)} />
       )}
     </motion.article>
   );

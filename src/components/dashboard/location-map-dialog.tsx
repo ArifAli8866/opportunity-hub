@@ -7,7 +7,7 @@
 
 import "leaflet/dist/leaflet.css";
 import { ArrowSquareOut, Car, CrosshairSimple, MapPin, NavigationArrow, Ruler, X } from "@phosphor-icons/react";
-import type { LatLngExpression, Map as LeafletMap } from "leaflet";
+import type { LatLngBounds, LatLngExpression, Map as LeafletMap } from "leaflet";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -57,8 +57,8 @@ function getUserLocation(): Promise<Point> {
   });
 }
 
-async function getVenue(location: string): Promise<Venue> {
-  const res = await fetch(`/api/geocode?q=${encodeURIComponent(location)}`);
+async function getVenue(location: string, hint: string): Promise<Venue> {
+  const res = await fetch(`/api/geocode?q=${encodeURIComponent(location)}&hint=${encodeURIComponent(hint)}`);
   if (!res.ok) throw new Error(res.status === 404 ? "not-found" : "geocode-failed");
   return res.json();
 }
@@ -94,10 +94,13 @@ function pinHtml(kind: "you" | "venue") {
 export function LocationMapDialog({
   title,
   location,
+  organization,
   onClose,
 }: {
   title: string;
   location: string;
+  /** Organiser name; with the title it often names the venue ("GDG on Campus FAST NUCES Lahore"). */
+  organization?: string | null;
   onClose: () => void;
 }) {
   const mapEl = useRef<HTMLDivElement>(null);
@@ -108,6 +111,18 @@ export function LocationMapDialog({
   const [route, setRoute] = useState<Route | null>(null);
   const [locNote, setLocNote] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const routeBounds = useRef<LatLngBounds | null>(null);
+  /** "venue" = street-level close-up of the venue; "route" = whole trip. Long trips open on the venue. */
+  const [view, setView] = useState<"venue" | "route">("venue");
+  const venueZoom = venue?.precision === "exact" ? 17 : 15;
+
+  const flyTo = (next: "venue" | "route") => {
+    setView(next);
+    const map = mapRef.current;
+    if (!map || !venue) return;
+    if (next === "route" && routeBounds.current) map.flyToBounds(routeBounds.current, { padding: [48, 48], maxZoom: 15, duration: 0.9 });
+    else map.flyTo([venue.lat, venue.lng], venueZoom, { duration: 0.9 });
+  };
 
   // Close on Escape, lock page scroll while open.
   useEffect(() => {
@@ -129,7 +144,7 @@ export function LocationMapDialog({
         (p) => ({ ok: true as const, p }),
         (e: GeolocationPositionError | Error) => ({ ok: false as const, e }),
       );
-      const venueP = getVenue(location);
+      const venueP = getVenue(location, [title, organization].filter(Boolean).join(" · "));
       if (!cancelled) setPhase("locating");
 
       let v: Venue;
@@ -161,7 +176,7 @@ export function LocationMapDialog({
     return () => {
       cancelled = true;
     };
-  }, [location, attempt]);
+  }, [location, title, organization, attempt]);
 
   // Draw / redraw the map whenever the data changes.
   useEffect(() => {
@@ -196,7 +211,11 @@ export function LocationMapDialog({
           className: "wf-line",
         }).addTo(map);
         L.marker([user.lat, user.lng], { icon: L.divIcon({ html: pinHtml("you"), className: "", iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
-        map.fitBounds(line.getBounds(), { padding: [48, 48], maxZoom: 15 });
+        routeBounds.current = line.getBounds();
+        const startOnRoute = route.mode === "drive" && route.km < 25;
+        setView(startOnRoute ? "route" : "venue");
+        if (startOnRoute) map.fitBounds(routeBounds.current, { padding: [48, 48], maxZoom: 15 });
+        else map.setView(venueLL, venue.precision === "exact" ? 17 : 15);
         // Draw the route in.
         const path = (line as unknown as { _path?: SVGPathElement })._path;
         if (path && route.mode === "drive") {
@@ -209,7 +228,7 @@ export function LocationMapDialog({
           });
         }
       } else {
-        map.setView(venueLL, venue.precision === "exact" ? 15 : 11);
+        map.setView(venueLL, venue.precision === "exact" ? 17 : 14);
       }
     })();
     return () => {
@@ -275,6 +294,22 @@ export function LocationMapDialog({
         {/* Map */}
         <div className="relative mx-3 h-[44dvh] min-h-[260px] overflow-hidden rounded-[1.25rem] border border-border bg-surface-2 sm:mx-4 sm:h-[380px]">
           <div ref={mapEl} className="absolute inset-0" />
+          {phase === "ready" && route && (
+            <div className="absolute left-3 top-3 z-[500] flex rounded-xl border border-border bg-surface/95 p-0.5 shadow-[var(--shadow)] backdrop-blur" role="tablist" aria-label="Map view">
+              {(["venue", "route"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === v}
+                  onClick={() => flyTo(v)}
+                  className={`h-8 rounded-[10px] px-3 text-xs font-semibold transition-colors ${view === v ? "bg-fg text-bg" : "text-fg-muted hover:text-fg"}`}
+                >
+                  {v === "venue" ? "Venue" : "Route"}
+                </button>
+              ))}
+            </div>
+          )}
           {status[phase] && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center">
               <span className="flex items-center gap-2 rounded-full bg-surface/95 px-3.5 py-2 text-sm font-medium shadow-[var(--shadow)] backdrop-blur">
@@ -320,8 +355,14 @@ export function LocationMapDialog({
               </button>
             </div>
           )}
+          {venue?.precision === "exact" && (
+            <p className="flex items-start gap-1.5 text-xs text-fg-muted">
+              <MapPin size={13} weight="fill" className="mt-px shrink-0 text-accent" />
+              <span>Pinned at <span className="font-medium text-fg">{venue.label.split(",").slice(0, 2).join(",")}</span></span>
+            </p>
+          )}
           {venue?.precision === "approximate" && (
-            <p className="text-xs text-fg-subtle">We could only match the area, not the exact building, so the pin is approximate.</p>
+            <p className="text-xs text-fg-subtle">We couldn’t find the exact building, so the pin shows the nearest street or area.</p>
           )}
 
           <div className="flex flex-col gap-2 sm:flex-row">
