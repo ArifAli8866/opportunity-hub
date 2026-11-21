@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, PencilSimple, Sparkle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight, MapPin, PencilSimple, Sparkle, Timer } from "@phosphor-icons/react/dist/ssr";
 import { CategoryIcon } from "@/components/category-icon";
 import { CardGrid } from "@/components/dashboard/card-grid";
 import { EmptyState } from "@/components/dashboard/empty-state";
@@ -13,6 +13,14 @@ import { CATEGORIES } from "@/lib/types";
 import { cn, daysUntil } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "For you" };
+
+/**
+ * Short home rows never end on a lone card: whatever the column count, cards that would sit
+ * alone in an unfinished last row are hidden (2 columns: the odd one out; 3 columns: the
+ * 1 or 2 left over). The first row always shows.
+ */
+const FULL_ROWS =
+  "@[44rem]:@max-[66rem]:[&>*:nth-child(2n+3):last-child]:hidden @[66rem]:[&>*:nth-child(3n+4):nth-last-child(-n+2)]:hidden @[66rem]:[&>*:nth-child(3n+5):last-child]:hidden";
 
 function greeting() {
   const h = new Date().getHours();
@@ -41,25 +49,53 @@ export default async function DashboardHome() {
   ];
 
   return (
-    <div className="grid gap-12">
-      <header className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-        <div>
-          <p className="text-sm text-fg-muted">{greeting()},</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight md:text-4xl">{first}</h1>
-          <p className="mt-2 max-w-[60ch] text-sm text-fg-muted">
-            {matches.length
-              ? `${strong.length} strong matches across ${byCat.filter((b) => b.n).length} categories, ranked against your profile.`
-              : "We are still collecting opportunities for you."}
-          </p>
-        </div>
-        <dl className="grid grid-cols-2 divide-border overflow-hidden rounded-2xl border border-border bg-surface sm:grid-cols-4 sm:divide-x">
-          {stats.map((s) => (
-            <div key={s.label} className="px-5 py-3.5">
-              <dt className="text-[11px] text-fg-subtle">{s.label}</dt>
-              <dd className="mt-0.5 font-mono text-xl font-semibold tabular-nums">{s.value}</dd>
+    <div className="grid gap-10">
+      {/* Welcome panel: who you are and where you stand, set apart from the card sections. */}
+      <header className="@container relative overflow-hidden rounded-[1.75rem] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border sm:p-7">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 w-2/3 bg-[radial-gradient(120%_100%_at_0%_0%,var(--accent-soft),transparent_60%)] opacity-70"
+        />
+        <div className="relative flex flex-col gap-6 @[60rem]:flex-row @[60rem]:items-center @[60rem]:justify-between">
+          <div className="flex min-w-0 items-center gap-4 sm:gap-5">
+            <UserAvatar
+              seed={profile.id}
+              name={profile.full_name ?? profile.email}
+              avatarUrl={profile.avatar_url}
+              preset={profile.avatar_preset}
+              size={64}
+              className="shrink-0 rounded-2xl ring-4 ring-surface"
+            />
+            <div className="min-w-0">
+              <p className="text-sm text-fg-muted">{greeting()},</p>
+              <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">{first}</h1>
+              <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-muted">
+                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium capitalize text-accent-ink">
+                  {profile.user_type}
+                </span>
+                {profile.location && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin size={13} className="text-fg-subtle" /> {profile.location}
+                  </span>
+                )}
+                <span className="text-fg-subtle">·</span>
+                <span>
+                  {matches.length
+                    ? `${strong.length} strong matches across ${byCat.filter((b) => b.n).length} categories`
+                    : "We are still collecting opportunities for you"}
+                </span>
+              </p>
             </div>
-          ))}
-        </dl>
+          </div>
+          <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
+            {stats.map((s) => (
+              <div key={s.label} className="min-w-[7.5rem] rounded-2xl bg-bg-subtle px-4 py-3 ring-1 ring-border">
+                <dt className="whitespace-nowrap text-[11px] font-medium text-fg-subtle">{s.label}</dt>
+                <dd className="mt-1 font-mono text-2xl font-semibold leading-none tabular-nums">{s.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       </header>
 
       {matches.length === 0 ? (
@@ -78,60 +114,63 @@ export default async function DashboardHome() {
           }
         />
       ) : (
-        <div className="grid gap-10 xl:grid-cols-[1fr_320px]">
-          <div className="grid min-w-0 content-start gap-12">
+        // The side panel sits beside the cards only when there is room for two card columns next
+        // to it; on narrower screens it moves below them, so the cards never get squeezed.
+        <div className="@container">
+        <div className="grid gap-10 @[66rem]:grid-cols-[1fr_320px]">
+          {/* Each section is set off by a rule and an icon heading, so a heading never reads as part
+              of the cards above it. */}
+          <div className="grid min-w-0 content-start gap-12 [&>section]:min-w-0 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-10">
             <section>
-              <SectionHead title="Top matches" sub="The highest-scoring listings across every category" />
-              <CardGrid items={matches.slice(0, 6)} saved={saved} showCategory cols="md:grid-cols-2 3xl:grid-cols-3" />
+              <SectionHead icon={<Sparkle size={18} weight="duotone" />} title="Top matches" count={matches.length} sub="The highest-scoring listings across every category" />
+              <CardGrid items={matches.slice(0, 6)} saved={saved} showCategory />
             </section>
 
             {closing.length > 0 && (
               <section>
-                <SectionHead title="Closing this week" sub="Apply or register before these close" />
-                <CardGrid items={closing.slice(0, 4)} saved={saved} showCategory cols="md:grid-cols-2 3xl:grid-cols-3" />
+                <SectionHead icon={<Timer size={18} weight="duotone" />} title="Closing this week" count={closing.length} sub="Apply or register before these close" />
+                <CardGrid items={closing.slice(0, 6)} saved={saved} showCategory className={FULL_ROWS} />
               </section>
             )}
 
             {profile.preferred_categories.map((c) => {
-              const items = matches.filter((m) => m.category === c).slice(0, 2);
+              const all = matches.filter((m) => m.category === c);
+              const items = all.slice(0, 3);
               if (!items.length) return null;
               return (
                 <section key={c}>
                   <SectionHead
+                    icon={<CategoryIcon category={c} className="size-[18px]" />}
                     title={`Best in ${CATEGORY_META[c].label.toLowerCase()}`}
+                    count={all.length}
+                    sub={CATEGORY_META[c].blurb}
                     action={
-                      <Link href={`/dashboard/${c}`} className="flex items-center gap-1 text-sm text-fg-muted hover:text-fg">
+                      <Link
+                        href={`/dashboard/${c}`}
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-surface px-3.5 text-[13px] font-medium text-fg-muted ring-1 ring-border transition-colors hover:bg-surface-2 hover:text-fg"
+                      >
                         See all <ArrowRight size={13} />
                       </Link>
                     }
                   />
-                  <CardGrid items={items} saved={saved} cols="md:grid-cols-2 3xl:grid-cols-3" />
+                  <CardGrid items={items} saved={saved} className={FULL_ROWS} />
                 </section>
               );
             })}
           </div>
 
-          <aside className="grid content-start gap-4 xl:sticky xl:top-24 xl:self-start">
+          <aside className="grid content-start gap-4 @[40rem]:grid-cols-2 @[66rem]:sticky @[66rem]:top-24 @[66rem]:grid-cols-1 @[66rem]:self-start">
             <div className="rounded-[1.75rem] border border-border bg-surface p-5">
-              <div className="flex items-center justify-between">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <UserAvatar
-                    seed={profile.id}
-                    name={profile.full_name ?? profile.email}
-                    avatarUrl={profile.avatar_url}
-                    preset={profile.avatar_preset}
-                    size={36}
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{profile.full_name ?? "Your profile"}</p>
-                    <p className="text-[11px] capitalize text-fg-subtle">{profile.user_type}</p>
-                  </div>
-                </div>
-                <Link href="/dashboard/profile" className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg" aria-label="Edit profile">
-                  <PencilSimple size={14} />
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <p className="text-sm font-semibold">Your profile</p>
+                <Link
+                  href="/dashboard/profile"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
+                >
+                  <PencilSimple size={13} /> Edit
                 </Link>
               </div>
-              <p className="mt-3 font-semibold leading-snug">{profile.headline || profile.current_level || "Add a headline"}</p>
+              <p className="mt-4 font-semibold leading-snug">{profile.headline || profile.current_level || "Add a headline"}</p>
               {profile.education && <p className="mt-0.5 text-xs text-fg-muted">{profile.education}</p>}
               {ai?.summary && <p className="mt-3 text-[13px] leading-relaxed text-fg-muted">{ai.summary}</p>}
               <div className="mt-4 flex flex-wrap gap-1">
@@ -159,7 +198,7 @@ export default async function DashboardHome() {
             </div>
 
             <div className="rounded-[1.75rem] border border-border bg-surface p-5">
-              <p className="text-sm font-medium">Matches by category</p>
+              <p className="border-b border-border pb-3 text-sm font-semibold">Matches by category</p>
               <ul className="mt-4 grid gap-2.5">
                 {byCat.map(({ c, n }) => (
                   <li key={c}>
@@ -179,17 +218,42 @@ export default async function DashboardHome() {
             </div>
           </aside>
         </div>
+        </div>
       )}
     </div>
   );
 }
 
-function SectionHead({ title, sub, action }: { title: string; sub?: string; action?: React.ReactNode }) {
+function SectionHead({
+  icon,
+  title,
+  count,
+  sub,
+  action,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  count?: number;
+  sub?: string;
+  action?: React.ReactNode;
+}) {
   return (
-    <div className="mb-4 flex items-end justify-between gap-4">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-        {sub && <p className="text-[13px] text-fg-subtle">{sub}</p>}
+    <div className="mb-6 flex items-center justify-between gap-4">
+      <div className="flex min-w-0 items-center gap-3.5">
+        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink ring-1 ring-accent/15">
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
+            {title}
+            {count ? (
+              <span className="rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-fg-muted ring-1 ring-border">
+                {count}
+              </span>
+            ) : null}
+          </h2>
+          {sub && <p className="mt-0.5 text-[13px] text-fg-muted">{sub}</p>}
+        </div>
       </div>
       {action}
     </div>

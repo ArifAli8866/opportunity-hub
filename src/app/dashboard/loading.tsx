@@ -1,3 +1,4 @@
+import { GRID_COLS } from "@/components/dashboard/card-grid";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
@@ -11,8 +12,9 @@ export default function Loading() {
         </div>
       </div>
       <Skeleton className="h-10 w-full rounded-xl" />
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {Array.from({ length: 6 }, (_, i) => (
+      <div className="@container">
+      <div className={GRID_COLS}>
+        {Array.from({ length: 8 }, (_, i) => (
           <div key={i} className="rounded-[1.5rem] border border-border bg-surface p-5">
             <div className="flex gap-3.5">
               <Skeleton className="size-11 rounded-xl" />
@@ -28,6 +30,7 @@ export default function Loading() {
             <Skeleton className="mt-5 h-8 w-full" />
           </div>
         ))}
+      </div>
       </div>
     </div>
   );

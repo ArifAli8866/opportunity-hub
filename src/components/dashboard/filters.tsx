@@ -40,8 +40,10 @@ export function Filters({ total }: { total: number }) {
   const toggle = (k: string) => update({ [k]: params.get(k) ? null : "1" });
 
   return (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-      <label className="flex h-11 w-full shrink-0 items-center gap-2 rounded-xl lg:h-10 lg:w-auto lg:flex-1 lg:shrink border border-border bg-surface px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15">
+    <div className="@container">
+    {/* Search and controls share a row only when the search box keeps a usable width. */}
+    <div className="flex flex-col gap-3 @[56rem]:flex-row @[56rem]:items-center">
+      <label className="flex h-11 w-full shrink-0 items-center gap-2 rounded-xl @[56rem]:h-10 @[56rem]:w-auto @[56rem]:flex-1 @[56rem]:shrink border border-border bg-surface px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15">
         <MagnifyingGlass size={15} className="text-fg-subtle" />
         <input
           value={q}
@@ -86,6 +88,7 @@ export function Filters({ total }: { total: number }) {
         ))}
         <span className="ml-1 font-mono text-xs tabular-nums text-fg-subtle">{total} results</span>
       </div>
+    </div>
     </div>
   );
 }
