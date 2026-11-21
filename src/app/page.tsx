@@ -5,6 +5,7 @@ import { Faq } from "@/components/landing/faq";
 import { FeedPreview } from "@/components/landing/feed-preview";
 import { HowItWorksCanvas } from "@/components/landing/how-it-works-canvas";
 import { Nav } from "@/components/landing/nav";
+import { PricingSection } from "@/components/landing/pricing-section";
 import { Reveal } from "@/components/landing/reveal";
 import { LogoMark } from "@/components/logo";
 import { buttonClass } from "@/components/ui/button";
@@ -212,47 +213,8 @@ export default async function Home() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" className="mx-auto max-w-6xl scroll-mt-24 px-4 py-24 md:py-32">
-        <Reveal className="max-w-xl">
-          <p className="text-sm font-medium text-accent-ink">Pricing</p>
-          <h2 className="mt-3 text-3xl font-semibold tracking-tight md:text-5xl">Free covers almost everything.</h2>
-        </Reveal>
-        <div className="mt-14 grid gap-4 md:grid-cols-[1fr_1.15fr]">
-          <Reveal>
-            <Plan
-              name="Free"
-              price="$0"
-              note="forever"
-              features={[
-                "All seven categories, every source",
-                "Resume analysis with Gemini",
-                "Match scores and in-app notifications",
-                "Save and track applications",
-                "5 AI fit analyses per day",
-              ]}
-              cta={<Link href="/signup" className={buttonClass("outline", "lg", "w-full")}>Start free</Link>}
-            />
-          </Reveal>
-          <Reveal delay={0.08}>
-            <Plan
-              highlight
-              name="Pro"
-              price="$4"
-              note="per month, coming soon"
-              features={[
-                "Everything in Free",
-                "Unlimited AI fit analyses",
-                "Daily email digest of new matches",
-                "Deadline reminders",
-                "Resume feedback per opportunity",
-              ]}
-              cta={<Link href="/signup" className={buttonClass("accent", "lg", "w-full")}>Join and get notified</Link>}
-            />
-          </Reveal>
-        </div>
-      </section>
+      <PricingSection signedIn={signedIn} />
 
-      {/* FAQ */}
       <section id="faq" className="mx-auto grid max-w-6xl scroll-mt-24 gap-10 px-4 pb-24 md:grid-cols-[1fr_2fr] md:pb-32">
         <Reveal>
           <h2 className="text-3xl font-semibold tracking-tight">Questions</h2>
@@ -304,45 +266,3 @@ export default async function Home() {
   );
 }
 
-function Plan({
-  name,
-  price,
-  note,
-  features,
-  cta,
-  highlight,
-}: {
-  name: string;
-  price: string;
-  note: string;
-  features: string[];
-  cta: React.ReactNode;
-  highlight?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex h-full flex-col rounded-[2rem] border p-8",
-        highlight ? "border-accent/40 bg-surface shadow-soft" : "border-border bg-surface/60",
-      )}
-    >
-      <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold">{name}</h3>
-        {highlight && <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent-ink">Coming soon</span>}
-      </div>
-      <p className="mt-4 flex items-baseline gap-2">
-        <span className="text-5xl font-semibold tracking-tight">{price}</span>
-        <span className="text-sm text-fg-subtle">{note}</span>
-      </p>
-      <ul className="mb-8 mt-8 grid gap-3 text-sm">
-        {features.map((f) => (
-          <li key={f} className="flex items-start gap-2.5">
-            <Check size={15} weight="bold" className="mt-0.5 shrink-0 text-accent" />
-            <span className="text-fg-muted">{f}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-auto">{cta}</div>
-    </div>
-  );
-}
