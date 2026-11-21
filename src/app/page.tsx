@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr";
-import { CategoryIcon } from "@/components/category-icon";
 import { FaqSection } from "@/components/landing/faq";
+import { CategoriesSection } from "@/components/landing/categories-section";
 import { Hero } from "@/components/landing/hero";
 import { HowItWorksCanvas } from "@/components/landing/how-it-works-canvas";
 import { Nav } from "@/components/landing/nav";
@@ -10,10 +10,8 @@ import { SiteFooter } from "@/components/landing/site-footer";
 import { Reveal } from "@/components/landing/reveal";
 import { buttonClass } from "@/components/ui/button";
 import { LogoCloud, type Logo } from "@/components/ui/logo-cloud-3";
-import { CATEGORY_META } from "@/lib/categories";
 import { createClient } from "@/lib/supabase/server";
 import { CATEGORIES, type Category } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 async function getLandingData() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return { signedIn: false, counts: null };
@@ -53,16 +51,6 @@ const SOURCE_LOGOS: Logo[] = [
   { name: "ICPC" },
 ];
 
-const BENTO: { cat: Category; span: string }[] = [
-  { cat: "internships", span: "md:col-span-2 md:row-span-2" },
-  { cat: "hackathons", span: "md:col-span-2" },
-  { cat: "scholarships", span: "" },
-  { cat: "research", span: "" },
-  { cat: "courses", span: "md:col-span-2" },
-  { cat: "competitions", span: "" },
-  { cat: "jobs", span: "" },
-];
-
 export default async function Home() {
   const { signedIn, counts } = await getLandingData();
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
@@ -95,55 +83,8 @@ export default async function Home() {
       {/* How it works */}
       <HowItWorksCanvas signedIn={signedIn} />
 
-      {/* Categories bento */}
-      <section id="categories" className="scroll-mt-24 border-t border-border bg-bg-subtle/60">
-        <div className="mx-auto max-w-6xl px-4 py-24 md:py-32">
-          <Reveal className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-            <div className="max-w-xl">
-              <p className="text-sm font-medium text-accent-ink">One feed, seven tabs</p>
-              <h2 className="mt-3 text-3xl font-semibold tracking-tight md:text-5xl">Built for students. Useful for professionals.</h2>
-            </div>
-            <p className="max-w-sm text-sm leading-relaxed text-fg-muted">
-              Students see internships, scholarships and beginner-friendly contests first. Professionals see roles,
-              research and courses for the skills they are missing.
-            </p>
-          </Reveal>
-
-          <div className="mt-14 grid auto-rows-[minmax(150px,auto)] gap-3 md:grid-cols-4">
-            {BENTO.map(({ cat, span }, i) => (
-              <Reveal key={cat} delay={i * 0.05} className={cn(span)}>
-                <div className="group flex h-full flex-col justify-between rounded-[1.75rem] border border-border bg-surface p-6 transition-[border-color,transform] duration-300 ease-out-expo hover:-translate-y-0.5 hover:border-border-strong">
-                  <div className="flex items-start justify-between">
-                    <span className="grid size-11 place-items-center rounded-2xl bg-surface-2 text-fg transition-colors group-hover:bg-accent-soft group-hover:text-accent-ink">
-                      <CategoryIcon category={cat} className="size-5" />
-                    </span>
-                    {counts && (
-                      <span className="font-mono text-xs tabular-nums text-fg-subtle">
-                        {counts[cat].toLocaleString()} open
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-8">
-                    <h3 className={cn("font-semibold tracking-tight", i === 0 ? "text-2xl" : "text-lg")}>
-                      {CATEGORY_META[cat].label}
-                    </h3>
-                    <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">{CATEGORY_META[cat].blurb}</p>
-                    {i === 0 && (
-                      <div className="mt-6 flex flex-wrap gap-1.5">
-                        {["Remote", "Paid", "Summer 2027", "Beginner friendly", "AI / ML"].map((t) => (
-                          <span key={t} className="rounded-lg border border-border px-2 py-1 text-xs text-fg-muted">
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
+      {/* Categories */}
+      <CategoriesSection counts={counts} total={total} signedIn={signedIn} />
 
       {/* Pricing */}
       <PricingSection signedIn={signedIn} />
