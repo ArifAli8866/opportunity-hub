@@ -44,14 +44,31 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
 
   const renderInline = (text: string, keyPrefix: string): React.ReactNode[] => {
     const parts: React.ReactNode[] = [];
-    const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
+    const re = /(\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
     let last = 0;
     let match: RegExpExecArray | null;
     let idx = 0;
     while ((match = re.exec(text)) !== null) {
       if (match.index > last) parts.push(text.slice(last, match.index));
       const token = match[0];
-      if (token.startsWith("**") && token.endsWith("**")) {
+      if (token.startsWith("[")) {
+        const linkMatch = token.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+        if (linkMatch) {
+          parts.push(
+            <a
+              key={`${keyPrefix}-a-${idx++}`}
+              href={linkMatch[2]}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-emerald-700 underline decoration-emerald-500/40 underline-offset-2 transition-colors hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300"
+            >
+              {linkMatch[1]}
+            </a>,
+          );
+        } else {
+          parts.push(token);
+        }
+      } else if (token.startsWith("**") && token.endsWith("**")) {
         parts.push(
           <strong key={`${keyPrefix}-b-${idx++}`} className="font-semibold text-[#0B1220] dark:text-white">
             {token.slice(2, -2)}
