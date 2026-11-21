@@ -19,17 +19,159 @@ const MODELS = [
 const PER_MODEL_MS = 30_000;
 const TOTAL_BUDGET_MS = 100_000;
 const RETRY_DELAY_MS = 1_500;
+/** If the first key hasn't answered by now, fire the same request on a second key; first answer wins. */
+const HEDGE_AFTER_MS = 6_000;
+/** Key hit its rate limit / quota: rest it briefly. */
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
+/** Key rejected (invalid, no access, billing/free-tier issue): rest it for a long time. */
+const REJECTED_COOLDOWN_MS = 30 * 60_000;
 
-function client() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
-  return new GoogleGenAI({ apiKey });
+// ---------------------------------------------------------------------------
+// Key pool: GEMINI_API_KEY plus any extra keys in GEMINI_API_KEYS (comma or
+// whitespace separated). Requests rotate across keys, prefer the least busy one,
+// and skip keys that are cooling down after a 429 or a rejection.
+// ---------------------------------------------------------------------------
+type PooledKey = { id: number; client: GoogleGenAI; until: number; inflight: number };
+
+let pool: PooledKey[] | null = null;
+let cursor = 0;
+
+function keyPool(): PooledKey[] {
+  if (pool) return pool;
+  const keys = [process.env.GEMINI_API_KEY, ...(process.env.GEMINI_API_KEYS ?? "").split(/[\s,]+/)]
+    .map((k) => k?.trim())
+    .filter((k, i, a): k is string => !!k && a.indexOf(k) === i);
+  if (!keys.length) throw new Error("GEMINI_API_KEY is not set");
+  pool = keys.map((apiKey, id) => ({ id: id + 1, client: new GoogleGenAI({ apiKey }), until: 0, inflight: 0 }));
+  return pool;
+}
+
+/** Next usable key: round-robin start, least in-flight wins, cooling keys skipped. */
+function pickKey(exclude: Set<PooledKey>): PooledKey | null {
+  const keys = keyPool();
+  const now = Date.now();
+  const start = cursor++ % keys.length;
+  let best: PooledKey | null = null;
+  for (let n = 0; n < keys.length; n++) {
+    const k = keys[(start + n) % keys.length];
+    if (k.until > now || exclude.has(k)) continue;
+    if (!best || k.inflight < best.inflight) best = k;
+  }
+  return best;
+}
+
+type Failure = "key" | "model" | "fatal";
+
+/** Is this a problem with the key (try another key), the model (try another model), or the request? */
+function classify(err: unknown): Failure {
+  const msg = String(err);
+  if (/permission_denied|unauthenticated|api[_ ]?key|\b40[13]\b|free tier|billing|429|quota|exhausted|rate limit|too many requests/i.test(msg)) {
+    return "key";
+  }
+  if (/not found|404|no longer available|not supported|unavailable|high demand|overloaded|\b50[03]\b|internal|abort|timeout|timed out|empty response|json/i.test(msg)) {
+    return "model";
+  }
+  return "fatal";
+}
+
+function coolDown(key: PooledKey, err: unknown) {
+  const rateLimited = /429|quota|exhausted|rate limit|too many requests/i.test(String(err));
+  key.until = Date.now() + (rateLimited ? RATE_LIMIT_COOLDOWN_MS : REJECTED_COOLDOWN_MS);
+  console.warn(`gemini key #${key.id} ${rateLimited ? "rate-limited" : "rejected"}; resting it`);
+}
+
+type Call<T> = (client: GoogleGenAI, signal: AbortSignal) => Promise<T>;
+
+/**
+ * Run one model on the pool. Starts on one key and, if it is slow, hedges onto a
+ * second key; the first success wins and the loser is aborted. Key-level failures
+ * rest that key and move on to another key; model-level failures are thrown so the
+ * caller can try the next model.
+ */
+async function runOnPool<T>(model: string, call: Call<T>, timeoutMs: number): Promise<T> {
+  const tried = new Set<PooledKey>();
+  let lastErr: unknown;
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline - 1_000) {
+    const first = pickKey(tried);
+    if (!first) break;
+    tried.add(first);
+
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        const controllers: AbortController[] = [];
+        let running = 0;
+        let settled = false;
+        let modelErr: unknown = null;
+        let keyErr: unknown = null;
+
+        const finish = () => {
+          if (settled || running > 0) return;
+          settled = true;
+          clearTimeout(hedgeTimer);
+          reject(modelErr ?? keyErr);
+        };
+
+        const launch = (key: PooledKey) => {
+          const ctrl = new AbortController();
+          controllers.push(ctrl);
+          const timer = setTimeout(() => ctrl.abort(new Error("timeout")), Math.max(1_000, deadline - Date.now()));
+          running++;
+          key.inflight++;
+          call(key.client, ctrl.signal)
+            .then((value) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(hedgeTimer);
+              controllers.forEach((c) => c !== ctrl && c.abort(new Error("hedge lost")));
+              resolve(value);
+            })
+            .catch((err) => {
+              if (settled) return;
+              const kind = classify(err);
+              console.warn(`gemini ${model} on key #${key.id} failed:`, String(err).slice(0, 160));
+              if (kind === "key") {
+                coolDown(key, err);
+                keyErr = err;
+              } else if (kind === "model") {
+                modelErr = err;
+              } else {
+                settled = true;
+                clearTimeout(hedgeTimer);
+                controllers.forEach((c) => c.abort(new Error("cancelled")));
+                reject(err);
+              }
+            })
+            .finally(() => {
+              clearTimeout(timer);
+              key.inflight--;
+              running--;
+              finish();
+            });
+        };
+
+        launch(first);
+        const hedgeTimer = setTimeout(() => {
+          if (settled) return;
+          const second = pickKey(tried);
+          if (!second) return;
+          tried.add(second);
+          launch(second);
+        }, HEDGE_AFTER_MS);
+      });
+    } catch (err) {
+      lastErr = err;
+      // Only a key problem is worth retrying on the same model with a fresh key.
+      if (classify(err) !== "key") throw err;
+    }
+  }
+  throw lastErr ?? new Error("No Gemini API key is available right now");
 }
 
 type Part = { text: string };
 
 async function generateJSON<T>(parts: Part[], schema: object, system: string): Promise<T> {
-  const ai = client();
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastErr: unknown;
 
@@ -43,28 +185,33 @@ async function generateJSON<T>(parts: Part[], schema: object, system: string): P
       const remaining = deadline - Date.now();
       if (remaining < 3_000) break;
       try {
-        const res = await ai.models.generateContent({
+        return await runOnPool(
           model,
-          contents: [{ role: "user", parts }],
-          config: {
-            systemInstruction: system,
-            responseMimeType: "application/json",
-            responseJsonSchema: schema,
-            temperature: 0.2,
-            abortSignal: AbortSignal.timeout(Math.min(PER_MODEL_MS, remaining)),
+          async (ai, signal) => {
+            const res = await ai.models.generateContent({
+              model,
+              contents: [{ role: "user", parts }],
+              config: {
+                systemInstruction: system,
+                responseMimeType: "application/json",
+                responseJsonSchema: schema,
+                temperature: 0.2,
+                abortSignal: signal,
+              },
+            });
+            if (!res.text) throw new Error("Empty response from Gemini");
+            return JSON.parse(res.text) as T;
           },
-        });
-        if (!res.text) throw new Error("Empty response from Gemini");
-        return JSON.parse(res.text) as T;
+          Math.min(PER_MODEL_MS, remaining),
+        );
       } catch (err) {
         lastErr = err;
-        const msg = String(err);
-        console.warn(`gemini ${model} failed:`, msg.slice(0, 200));
-        if (/unavailable|high demand|overloaded|503|429|timeout|timed out|abort/i.test(msg)) {
+        const kind = classify(err);
+        if (kind === "fatal") throw err;
+        if (/unavailable|high demand|overloaded|503|429|timeout|timed out|abort|quota|exhausted/i.test(String(err))) {
           sawTransient = true;
         }
-        // Fall through to the next model when this one is missing, busy, rate-limited or too slow.
-        if (!/not found|404|no longer available|not supported|unavailable|high demand|overloaded|503|429|quota|exhausted|abort|timeout|timed out|empty response|json/i.test(msg)) throw err;
+        // Model missing, busy, slow or every key rate-limited: fall through to the next model.
       }
     }
     if (!sawTransient) break;
