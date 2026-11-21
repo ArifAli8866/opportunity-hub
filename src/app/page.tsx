@@ -169,7 +169,7 @@ export default async function Home() {
           <div className="grid items-center gap-10 md:grid-cols-2">
             <Reveal>
               <Step n="01" icon={<FileText size={18} />} title="Sign up and add your resume">
-                Upload a PDF, Word file or photo of your CV and Gemini fills in your profile: skills, education, level and
+                Upload a PDF or Word (.doc, .docx) file of your CV and Gemini fills in your profile: skills, education, level and
                 interests. No resume? Answer a few questions instead. You can edit everything before saving.
               </Step>
             </Reveal>

@@ -51,7 +51,6 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
           </p>
         )}
         <ResumeUploader
-          userId={profile.id}
           goals={draft.goals}
           onAnalyzed={(a) => {
             set({});

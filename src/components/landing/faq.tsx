@@ -11,7 +11,7 @@ const QA = [
   },
   {
     q: "What happens to my resume?",
-    a: "It is stored in a private bucket only your account can read. Gemini reads it once to fill in your profile (skills, level, education, interests). You can edit everything it extracts, and you can replace or remove the file at any time.",
+    a: "Your resume file is never saved. We extract its plain text in memory from your PDF or Word document (.pdf, .doc, .docx) and send only that text to Gemini once to fill in your profile (skills, level, education, interests). You can edit everything it extracts at any time.",
   },
   {
     q: "How is the match score calculated?",

@@ -3,29 +3,32 @@
 import { CheckCircle, FileArrowUp, WarningCircle } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
-import { createClient } from "@/lib/supabase/client";
 import type { ResumeAnalysis } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const ACCEPT = ".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp";
+const ACCEPT = ".pdf,.doc,.docx";
+const ALLOWED_EXTENSIONS = new Set(["pdf", "doc", "docx"]);
 const MAX = 10 * 1024 * 1024;
 
-type Stage = "idle" | "uploading" | "reading" | "done" | "error";
+type Stage = "idle" | "reading" | "done" | "error";
 
 const STAGE_TEXT: Record<Stage, string> = {
   idle: "",
-  uploading: "Uploading securely…",
-  reading: "Gemini is reading your resume…",
+  reading: "Extracting text and analyzing with Gemini…",
   done: "Profile filled in",
   error: "",
 };
 
+function getExtension(fileName: string): string {
+  const dotIdx = fileName.lastIndexOf(".");
+  if (dotIdx <= 0 || dotIdx === fileName.length - 1) return "";
+  return fileName.slice(dotIdx + 1).toLowerCase();
+}
+
 export function ResumeUploader({
-  userId,
   goals,
   onAnalyzed,
 }: {
-  userId: string;
   goals?: string;
   onAnalyzed: (a: ResumeAnalysis) => void;
 }) {
@@ -37,9 +40,14 @@ export function ResumeUploader({
 
   const handle = async (f: File) => {
     setError(null);
-    const ext = f.name.split(".").pop()?.toLowerCase() ?? "";
-    if (!ACCEPT.includes(`.${ext}`)) {
-      setError(ext === "doc" ? "Old .doc files are not supported. Save as .docx or PDF." : "Use a PDF, Word (.docx), text or image file.");
+    const ext = getExtension(f.name);
+    if (!ALLOWED_EXTENSIONS.has(ext)) {
+      setError("Only PDF (.pdf) and Word (.doc, .docx) files are supported.");
+      setStage("error");
+      return;
+    }
+    if (f.size === 0) {
+      setError("That file is empty.");
       setStage("error");
       return;
     }
@@ -48,32 +56,34 @@ export function ResumeUploader({
       setStage("error");
       return;
     }
+
     setFile(f);
-    setStage("uploading");
-    const path = `${userId}/resume-${Date.now()}.${ext}`;
-    const { error: upErr } = await createClient().storage.from("resumes").upload(path, f, { upsert: true, contentType: f.type || undefined });
-    if (upErr) {
-      setError(upErr.message);
-      setStage("error");
-      return;
-    }
     setStage("reading");
-    const res = await fetch("/api/resume/analyze", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, goals }),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(json.error ?? "Analysis failed");
+
+    const formData = new FormData();
+    formData.append("file", f);
+    if (goals?.trim()) formData.append("goals", goals.trim());
+
+    try {
+      const res = await fetch("/api/resume/analyze", {
+        method: "POST",
+        body: formData,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error ?? "Analysis failed");
+        setStage("error");
+        return;
+      }
+      setStage("done");
+      onAnalyzed(json.analysis as ResumeAnalysis);
+    } catch {
+      setError("Network error while analyzing your resume. Please try again.");
       setStage("error");
-      return;
     }
-    setStage("done");
-    onAnalyzed(json.analysis as ResumeAnalysis);
   };
 
-  const busy = stage === "uploading" || stage === "reading";
+  const busy = stage === "reading";
 
   return (
     <div>
@@ -120,7 +130,7 @@ export function ResumeUploader({
             {stage === "idle" || stage === "error" ? (
               <>
                 <p className="font-medium">Drop your resume here, or click to browse</p>
-                <p className="mt-1 text-[13px] text-fg-subtle">PDF, Word (.docx), TXT or a photo · up to 10 MB</p>
+                <p className="mt-1 text-[13px] text-fg-subtle">PDF or Word (.pdf, .doc, .docx) · up to 10 MB</p>
               </>
             ) : (
               <>

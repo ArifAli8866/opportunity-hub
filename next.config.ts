@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
   images: {
     remotePatterns: [{ protocol: "https", hostname: "**" }],
   },
-  serverExternalPackages: ["mammoth"],
+  serverExternalPackages: ["mupdf", "word-extractor"],
 };
 
 export default nextConfig;

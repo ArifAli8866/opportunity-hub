@@ -23,7 +23,7 @@ export default async function OnboardingPage() {
         </div>
       </header>
       <main className="flex flex-1 justify-center px-4 pb-20 pt-6 sm:pt-12">
-        <OnboardingWizard profile={profile} userId={user.id} />
+        <OnboardingWizard profile={profile} />
       </main>
     </div>
   );

@@ -17,7 +17,7 @@ src/
     auth/callback               OAuth / email-confirm code exchange
     onboarding/                 Resume upload (Gemini autofill) OR manual setup
     dashboard/                  For you · 7 category tabs · Saved · Notifications · Profile
-    api/resume/analyze          Storage file -> Gemini -> structured profile
+    api/resume/analyze          In-memory .pdf/.doc/.docx text extraction -> Gemini -> structured profile (no file saved)
     api/profile                 Save profile + recompute matches + notifications
     api/opportunities/[id]/insight   Gemini "how well do I fit" (cached, 5/day on free plan)
     api/sync                    Cron: fetch all sources -> upsert -> rematch every user

@@ -1,26 +1,38 @@
 import { NextResponse, type NextRequest } from "next/server";
-import mammoth from "mammoth";
-import { z } from "zod";
 import { analyzeResume } from "@/lib/gemini";
+import {
+  extractResumeText,
+  getResumeExtension,
+  UnsupportedResumeFormatError,
+} from "@/lib/resume-extract";
 import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 120;
 
-const Body = z.object({
-  path: z.string().min(1),
-  goals: z.string().optional(),
-  interests: z.array(z.string()).optional(),
-});
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-const INLINE_TYPES: Record<string, string> = {
-  pdf: "application/pdf",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-};
+function parseInterests(formData: FormData): string[] | undefined {
+  const raw = formData.getAll("interests").filter((v): v is string => typeof v === "string");
+  if (!raw.length) return undefined;
+  if (raw.length === 1) {
+    try {
+      const parsed = JSON.parse(raw[0]);
+      if (Array.isArray(parsed)) {
+        const list = parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
+        return list.length ? list : undefined;
+      }
+    } catch {
+      // Treat as single interest string
+    }
+  }
+  const list = raw.map((s) => s.trim()).filter(Boolean);
+  return list.length ? list : undefined;
+}
 
-/** Reads an uploaded resume from Supabase Storage and returns a structured profile from Gemini. */
+/**
+ * Extracts pure text in memory from an uploaded .pdf, .doc, or .docx resume
+ * (without saving the file anywhere) and sends only the extracted text to Gemini.
+ */
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
   const {
@@ -28,37 +40,64 @@ export async function POST(request: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  const parsed = Body.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
-  const { path, goals, interests } = parsed.data;
-  if (!path.startsWith(`${user.id}/`)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const formData = await request.formData().catch(() => null);
+  if (!formData) {
+    return NextResponse.json({ error: "Invalid request. Upload a resume file as multipart/form-data." }, { status: 400 });
+  }
 
-  const { data: blob, error } = await supabase.storage.from("resumes").download(path);
-  if (error || !blob) return NextResponse.json({ error: "Could not read the uploaded file" }, { status: 404 });
+  const file = formData.get("file");
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "Missing resume file" }, { status: 400 });
+  }
 
-  const ext = path.split(".").pop()!.toLowerCase();
-  const buf = Buffer.from(await blob.arrayBuffer());
+  if (!getResumeExtension(file.name)) {
+    return NextResponse.json(
+      { error: "Unsupported file type. Only .pdf, .doc, and .docx files are supported." },
+      { status: 415 },
+    );
+  }
+
+  if (file.size === 0) {
+    return NextResponse.json({ error: "That document is empty." }, { status: 422 });
+  }
+
+  if (file.size > MAX_FILE_BYTES) {
+    return NextResponse.json({ error: "File is over the 10 MB limit." }, { status: 413 });
+  }
+
+  const goalsRaw = formData.get("goals");
+  const goals = typeof goalsRaw === "string" && goalsRaw.trim() ? goalsRaw.trim() : undefined;
+  const interests = parseInterests(formData);
+
+  const buf = Buffer.from(await file.arrayBuffer());
+
+  let extractedText: string;
+  try {
+    extractedText = await extractResumeText(buf, file.name);
+  } catch (err) {
+    if (err instanceof UnsupportedResumeFormatError) {
+      return NextResponse.json({ error: err.message }, { status: 415 });
+    }
+    console.error("resume text extraction failed", err);
+    return NextResponse.json(
+      { error: "Could not extract text from this document. Please check that the file is a valid .pdf, .doc, or .docx." },
+      { status: 422 },
+    );
+  }
+
+  if (!extractedText.trim()) {
+    return NextResponse.json(
+      { error: "That document looks empty or contains no readable text." },
+      { status: 422 },
+    );
+  }
 
   try {
-    let analysis;
-    if (INLINE_TYPES[ext]) {
-      analysis = await analyzeResume(
-        { file: { mimeType: INLINE_TYPES[ext], base64: buf.toString("base64") } },
-        { goals, interests },
-      );
-    } else if (ext === "docx") {
-      const { value } = await mammoth.extractRawText({ buffer: buf });
-      if (!value.trim()) return NextResponse.json({ error: "That document looks empty" }, { status: 422 });
-      analysis = await analyzeResume({ text: value }, { goals, interests });
-    } else if (ext === "txt" || ext === "md") {
-      analysis = await analyzeResume({ text: buf.toString("utf8") }, { goals, interests });
-    } else {
-      return NextResponse.json({ error: "Unsupported file type. Use PDF, DOCX, TXT or an image." }, { status: 415 });
-    }
+    const analysis = await analyzeResume(extractedText, { goals, interests });
 
     await supabase
       .from("profiles")
-      .update({ resume_path: path, resume_summary: analysis.summary, ai_profile: analysis })
+      .update({ resume_path: null, resume_summary: analysis.summary, ai_profile: analysis })
       .eq("id", user.id);
 
     return NextResponse.json({ analysis });
@@ -67,7 +106,7 @@ export async function POST(request: NextRequest) {
     const msg = String(err);
     const status = /API key|GEMINI_API_KEY/i.test(msg) ? 500 : 502;
     return NextResponse.json(
-      { error: status === 500 ? "AI is not configured on the server" : "The AI could not read this resume. Try another format." },
+      { error: status === 500 ? "AI is not configured on the server" : "The AI could not analyze this resume. Please try again." },
       { status },
     );
   }

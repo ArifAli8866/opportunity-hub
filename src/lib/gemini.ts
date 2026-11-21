@@ -6,9 +6,11 @@ import { CATEGORIES, type Opportunity, type Profile, type ResumeAnalysis } from 
 // Each attempt gets its own time limit so one hung model can't eat the whole request.
 const MODELS = [
   process.env.GEMINI_MODEL,
+  "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
-  "gemini-flash-lite-latest",
   "gemini-3.5-flash",
+  "gemini-3.8-flash",
+  "gemini-flash-lite-latest",
   "gemini-flash-latest",
 ].filter(
   (m, i, a): m is string => !!m && a.indexOf(m) === i,
@@ -23,7 +25,7 @@ function client() {
   return new GoogleGenAI({ apiKey });
 }
 
-type Part = { text: string } | { inlineData: { mimeType: string; data: string } };
+type Part = { text: string };
 
 async function generateJSON<T>(parts: Part[], schema: object, system: string): Promise<T> {
   const ai = client();
@@ -91,12 +93,10 @@ const RESUME_SCHEMA = {
 };
 
 export async function analyzeResume(
-  input: { file: { mimeType: string; base64: string } } | { text: string },
+  text: string,
   hints?: { goals?: string | null; interests?: string[] },
 ): Promise<ResumeAnalysis> {
-  const parts: Part[] = [];
-  if ("file" in input) parts.push({ inlineData: { mimeType: input.file.mimeType, data: input.file.base64 } });
-  else parts.push({ text: `RESUME TEXT:\n${input.text.slice(0, 60_000)}` });
+  const parts: Part[] = [{ text: `RESUME TEXT:\n${text.slice(0, 60_000)}` }];
   if (hints?.goals || hints?.interests?.length) {
     parts.push({ text: `User-stated goals: ${hints.goals ?? "-"}\nUser-stated interests: ${hints.interests?.join(", ") ?? "-"}` });
   }

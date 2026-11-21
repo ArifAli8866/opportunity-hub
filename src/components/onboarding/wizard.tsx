@@ -30,7 +30,7 @@ const TITLES: Record<Step, { title: string; sub: string }> = {
   categories: { title: "What should we look for?", sub: "Pick the tabs you care about. They rank higher in your feed." },
 };
 
-export function OnboardingWizard({ profile, userId }: { profile: Profile | null; userId: string }) {
+export function OnboardingWizard({ profile }: { profile: Profile | null }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("method");
   const [dir, setDir] = useState(1);
@@ -101,7 +101,7 @@ export function OnboardingWizard({ profile, userId }: { profile: Profile | null;
                 <MethodCard
                   icon={<FilePdf size={22} weight="duotone" />}
                   title="Upload my resume"
-                  body="PDF, Word or image. We extract skills, education and experience for you."
+                  body="PDF or Word (.pdf, .doc, .docx). We extract skills, education and experience for you."
                   badge="Fastest"
                   onClick={() => go("upload")}
                 />
@@ -117,7 +117,6 @@ export function OnboardingWizard({ profile, userId }: { profile: Profile | null;
             {step === "upload" && (
               <div className="grid gap-6">
                 <ResumeUploader
-                  userId={userId}
                   goals={draft.goals}
                   onAnalyzed={(a) => {
                     setAnalysis(a);
