@@ -55,6 +55,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         .from("opportunities")
         .select("*")
         .or(`deadline.is.null,deadline.gt.${nowIso}`)
+          .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
         .limit(400);
 
       if (category) dbQuery = dbQuery.eq("category", category);
@@ -207,6 +208,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
           .from("opportunities")
           .select("*")
           .or(`deadline.is.null,deadline.gt.${nowIso}`)
+          .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
           .limit(200);
         matches = ((data ?? []) as Opportunity[])
           .map((o) => ({ ...o, ...matcher(o) }))

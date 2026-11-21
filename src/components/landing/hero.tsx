@@ -8,7 +8,7 @@ import { ArrowRight, Sparkle } from "@phosphor-icons/react";
 import { motion, useScroll, useTransform } from "motion/react";
 import Link from "next/link";
 import { useRef } from "react";
-import { FeedPreview } from "@/components/landing/feed-preview";
+import { FeedPreview, type PreviewItem } from "@/components/landing/feed-preview";
 
 const SKY =
   "linear-gradient(to bottom, oklch(0.3 0.07 168) 0%, oklch(0.42 0.11 165) 14%, oklch(0.55 0.13 162) 32%, oklch(0.72 0.12 160) 50%, oklch(0.86 0.08 160) 68%, oklch(0.94 0.04 158) 84%, oklch(0.95 0.03 150) 100%)";
@@ -21,7 +21,7 @@ function rise(delay: number) {
   };
 }
 
-export function Hero({ signedIn, total }: { signedIn: boolean; total: number | null }) {
+export function Hero({ signedIn, total, preview }: { signedIn: boolean; total: number | null; preview: PreviewItem[] | null }) {
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end start"] });
   const mockY = useTransform(scrollYProgress, [0, 1], [90, -60]);
@@ -107,7 +107,7 @@ export function Hero({ signedIn, total }: { signedIn: boolean; total: number | n
           style={{ y: mockY, scale: mockScale }}
           className="absolute inset-x-0 top-0 z-40 mx-auto w-[min(92vw,600px)] md:z-[25] origin-top drop-shadow-[0_30px_60px_oklch(0.3_0.08_160/0.35)]"
         >
-          <FeedPreview />
+          <FeedPreview listings={preview} />
         </motion.div>
 
         <motion.svg

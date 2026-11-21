@@ -1,13 +1,19 @@
 "use client";
 
 import {
+  ArrowsClockwise,
   ArrowSquareOut,
   BookmarkSimple,
-  CalendarBlank,
+  CalendarDots,
   ChatCircleDots,
   CheckCircle,
+  Clock,
   Coins,
+  Infinity as InfinityIcon,
   MapPin,
+  Repeat,
+  Tag,
+  type Icon,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import dynamic from "next/dynamic";
@@ -17,9 +23,10 @@ import { CategoryIcon } from "@/components/category-icon";
 import { Badge } from "@/components/ui/badge";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { CATEGORY_META } from "@/lib/categories";
+import { opportunityChips, opportunityTiming, type DateTile, type StatusTone, type TileIcon } from "@/lib/opportunity-facts";
 import { createClient } from "@/lib/supabase/client";
 import type { Opportunity } from "@/lib/types";
-import { cn, daysUntil, formatDeadline } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { useChatbot } from "./chatbot-provider";
 import { OpportunityLogo } from "./opportunity-logo";
 
@@ -29,6 +36,59 @@ const LocationMapDialog = dynamic(() => import("./location-map-dialog").then((m)
 const NOT_A_PLACE = /^(online|remote|virtual|worldwide|anywhere|global|tba|tbd|hybrid)$/i;
 
 export type CardOpportunity = Opportunity & { score?: number; reasons?: string[] };
+
+const WARN_INK = "text-[color-mix(in_oklch,var(--warn),var(--fg)_35%)]";
+
+/**
+ * Status colours, kept minimal to match the site: neutral by default, the emerald accent for
+ * open/live, amber only when time is running out. Only "Live now" gets a solid pill.
+ */
+const STATUS: Record<StatusTone, { pill: string; countdown: string; bar: string }> = {
+  live: { pill: "bg-accent text-accent-fg", countdown: "text-accent-ink", bar: "bg-accent" },
+  open: { pill: "bg-accent-soft text-accent-ink", countdown: "text-accent-ink", bar: "bg-accent" },
+  soon: { pill: `bg-warn/12 ${WARN_INK}`, countdown: WARN_INK, bar: "bg-warn" },
+  closing: { pill: `bg-warn/12 ${WARN_INK}`, countdown: WARN_INK, bar: "bg-warn" },
+  upcoming: { pill: "bg-surface-2 text-fg-muted", countdown: "text-fg-muted", bar: "bg-accent" },
+  neutral: { pill: "bg-surface-2 text-fg-muted", countdown: "text-fg-muted", bar: "bg-accent" },
+  ended: { pill: "bg-danger/10 text-danger", countdown: "text-danger", bar: "bg-fg-subtle" },
+};
+
+const TILE_ICON: Record<TileIcon, Icon> = {
+  anytime: Clock,
+  open: InfinityIcon,
+  rolling: ArrowsClockwise,
+  yearly: Repeat,
+  tba: CalendarDots,
+};
+
+/**
+ * Minimal calendar tile, identical on every card: white surface, hairline border, month in the
+ * accent and the day in the text colour. Undated listings show a muted label and icon instead.
+ */
+function CalendarTile({ tile }: { tile: DateTile }) {
+  const I = tile.kind === "label" ? TILE_ICON[tile.icon] : null;
+  return (
+    <div
+      aria-hidden
+      className="flex h-[52px] w-12 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-border bg-surface"
+    >
+      <span
+        className={cn(
+          "font-semibold uppercase leading-none",
+          // Month: airy spacing. Labels ("ANYTIME", "ROLLING") are longer, so tighter to fit the tile.
+          tile.kind === "date" ? "text-[9.5px] tracking-[0.1em] text-accent-ink" : "text-[8.5px] tracking-[0.02em] text-fg-subtle",
+        )}
+      >
+        {tile.kind === "date" ? tile.month : tile.label}
+      </span>
+      {tile.kind === "date" ? (
+        <span className="text-[19px] font-semibold leading-none tabular-nums tracking-tight text-fg">{tile.day}</span>
+      ) : (
+        I && <I size={17} className="text-fg-muted" />
+      )}
+    </div>
+  );
+}
 type Status = "saved" | "applied" | null;
 
 export function OpportunityCard({
@@ -52,9 +112,9 @@ export function OpportunityCard({
     !!opp.location &&
     !NOT_A_PLACE.test(opp.location.trim()) &&
     !/\b(online|remote|virtual)\b/i.test(opp.location);
-  const deadline = formatDeadline(opp.deadline);
-  const left = daysUntil(opp.deadline);
-  const soon = left !== null && left < 7;
+  const timing = opportunityTiming(opp);
+  const chips = opportunityChips(opp);
+  const look = STATUS[timing.tone];
 
   const setSaved = async (next: Status) => {
     const prev = status;
@@ -106,7 +166,7 @@ export function OpportunityCard({
             )}
             <span className="truncate">{opp.organization}</span>
           </div>
-          <h3 className="mt-0.5 line-clamp-2 text-[15px] font-semibold leading-snug tracking-tight">
+          <h3 className="mt-0.5 line-clamp-2 min-h-[2.75em] text-[15px] font-semibold leading-snug tracking-tight">
             <button type="button" onClick={openInChatbot} className="text-left after:absolute after:inset-0 after:content-['']">
               {opp.title}
             </button>
@@ -115,7 +175,7 @@ export function OpportunityCard({
         {typeof opp.score === "number" && <ScoreRing score={opp.score} size={42} />}
       </div>
 
-      <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+      <div className="mt-3 flex min-h-6 flex-wrap items-center gap-1.5">
         {opp.location && mappable && (
           <button
             type="button"
@@ -135,18 +195,61 @@ export function OpportunityCard({
           </Badge>
         )}
         {opp.is_remote && !/remote|online/i.test(opp.location ?? "") && <Badge>Remote</Badge>}
-        {deadline && (
-          <Badge tone={soon ? "warn" : "neutral"}>
-            <CalendarBlank size={11} /> {deadline}
-          </Badge>
-        )}
-        {opp.reward && (
-          <Badge tone="accent">
-            <Coins size={11} /> {opp.reward.length > 30 ? opp.reward.slice(0, 29) + "…" : opp.reward}
-          </Badge>
-        )}
-        {!opp.is_free && <Badge tone="outline">Paid</Badge>}
       </div>
+
+      {/* Schedule: calendar tile + three aligned lines (date that matters, times, countdown) */}
+      <div className="mt-3 rounded-xl border border-border bg-surface-2/40 p-3">
+        <div className="flex items-start gap-3">
+          <CalendarTile tile={timing.tile} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <p className="min-w-0 truncate text-[13.5px] font-semibold leading-5 tracking-tight tabular-nums" title={timing.primary}>
+                {timing.primary}
+              </p>
+              {/* Undated tiles already carry the label, so the pill would only repeat it. */}
+              {timing.tile.kind === "date" && (
+                <span
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[10px] font-medium uppercase leading-4 tracking-wide",
+                    look.pill,
+                  )}
+                >
+                  {timing.tone === "live" && <span className="size-1.5 animate-pulse rounded-full bg-current" />}
+                  {timing.status}
+                </span>
+              )}
+            </div>
+            {timing.secondary && <p className="mt-0.5 text-[12px] leading-[18px] text-fg-muted tabular-nums">{timing.secondary}</p>}
+            {timing.countdown && (
+              <p suppressHydrationWarning className={cn("mt-0.5 text-[12px] font-medium leading-[18px] tabular-nums", look.countdown)}>
+                {timing.countdown}
+              </p>
+            )}
+          </div>
+        </div>
+        {timing.progress != null && (
+          <div className="mt-2.5 h-[3px] overflow-hidden rounded-full bg-border" aria-hidden>
+            <div
+              suppressHydrationWarning
+              className={cn("h-full rounded-full", look.bar)}
+              style={{ width: `${Math.max(4, Math.round(timing.progress * 100))}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {chips.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {chips.map((c) => (
+            <Badge key={c.kind} tone={c.tone === "accent" ? "accent" : c.tone === "muted" ? "outline" : "neutral"} className="max-w-full">
+              {c.kind === "reward" ? <Coins size={11} className="shrink-0" /> : <Tag size={11} className="shrink-0" />}
+              <span className="truncate" title={`${c.label}: ${c.text}`}>
+                {c.text}
+              </span>
+            </Badge>
+          ))}
+        </div>
+      )}
 
       {opp.reasons && opp.reasons.length > 0 && (
         <p className="mt-3 line-clamp-1 text-xs text-fg-muted">
@@ -154,7 +257,9 @@ export function OpportunityCard({
         </p>
       )}
 
-      <div className="relative z-10 mt-4 flex items-center gap-1.5 border-t border-border pt-3.5">
+      {/* Spacer: keeps the action bar at the bottom so cards in a row line up */}
+      <div aria-hidden className="min-h-4 flex-1" />
+      <div className="relative z-10 flex items-center gap-1.5 border-t border-border pt-3.5">
         <button
           type="button"
           onClick={() => setSaved(status ? null : "saved")}

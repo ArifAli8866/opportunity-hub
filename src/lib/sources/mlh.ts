@@ -80,6 +80,7 @@ export async function fetchMlh(): Promise<OpportunityInput[]> {
         ]),
       ],
       starts_at: start.toISOString(),
+      ends_at: end.toISOString(),
       // MLH lists event dates, not registration deadlines; the event start is the last useful date.
       deadline: start.toISOString(),
       posted_at: null,

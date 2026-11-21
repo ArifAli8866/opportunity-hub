@@ -34,6 +34,7 @@ export async function listCategory(
     .select("*")
     .eq("category", category)
     .or(`deadline.is.null,deadline.gt.${nowIso}`)
+    .or(`ends_at.is.null,ends_at.gt.${nowIso}`) // events/contests that already finished
     .limit(1500);
 
   if (f.q) {
@@ -86,5 +87,5 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
   return (data ?? [])
     .filter((r) => r.opportunity)
     .map((r) => ({ ...(r.opportunity as unknown as Opportunity), score: r.score, reasons: r.reasons }) as ScoredOpportunity)
-    .filter((o) => !o.deadline || +new Date(o.deadline) > now);
+    .filter((o) => (!o.deadline || +new Date(o.deadline) > now) && (!o.ends_at || +new Date(o.ends_at) > now));
 }

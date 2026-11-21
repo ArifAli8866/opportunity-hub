@@ -40,6 +40,16 @@ function hostedPlatformUrl(opp: Pick<Opportunity, "source" | "url" | "organizati
   return null;
 }
 
+/**
+ * An image that already failed before React hydrated never fires onError, which left a broken
+ * image icon on the card. Check once on mount and report the failure ourselves.
+ */
+function failedBeforeHydration(onFail: () => void) {
+  return (el: HTMLImageElement | null) => {
+    if (el && el.complete && el.naturalWidth === 0) onFail();
+  };
+}
+
 export function OpportunityLogo({
   opp,
   size = "md",
@@ -74,6 +84,7 @@ export function OpportunityLogo({
           className="size-full object-contain"
           loading="lazy"
           onError={() => setBadgeFailed(true)}
+          ref={failedBeforeHydration(() => setBadgeFailed(true))}
         />
       </span>
     ) : null;
@@ -96,6 +107,7 @@ export function OpportunityLogo({
             className={cn("size-full", src === "remotive" ? "object-contain" : "object-cover")}
             loading="lazy"
             onError={() => setDirectFailed(opp.logo_url)}
+            ref={failedBeforeHydration(() => setDirectFailed(opp.logo_url))}
           />
         </span>
         {cornerBadge}
@@ -120,6 +132,7 @@ export function OpportunityLogo({
             className="size-full object-contain"
             loading="lazy"
             onError={() => setResolvedFailed(logoApiUrl)}
+            ref={failedBeforeHydration(() => setResolvedFailed(logoApiUrl))}
           />
         </span>
         {cornerBadge}

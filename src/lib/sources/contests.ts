@@ -44,6 +44,7 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
         reward: "Rating",
         tags: ["algorithms", "c++", "python", "java", ...(div === "3" || div === "4" ? ["beginner friendly"] : [])],
         starts_at: start.toISOString(),
+        ends_at: new Date(start.getTime() + c.durationSeconds * 1000).toISOString(),
         deadline: start.toISOString(),
         posted_at: null,
       } satisfies OpportunityInput;
@@ -63,11 +64,27 @@ type ClistContest = {
   duration: number; // seconds
 };
 
-const CLIST_RESOURCES: Record<string, { org: string; tags: string[] }> = {
-  "leetcode.com": { org: "LeetCode", tags: ["algorithms", "python", "java", "c++", "javascript", "beginner friendly"] },
-  "codechef.com": { org: "CodeChef", tags: ["algorithms", "c++", "python", "java"] },
-  "atcoder.jp": { org: "AtCoder", tags: ["algorithms", "c++", "python"] },
+const CLIST_RESOURCES: Record<string, { org: string; tags: string[]; contests: string }> = {
+  "leetcode.com": { org: "LeetCode", tags: ["algorithms", "python", "java", "c++", "javascript", "beginner friendly"], contests: "https://leetcode.com/contest/" },
+  "codechef.com": { org: "CodeChef", tags: ["algorithms", "c++", "python", "java"], contests: "https://www.codechef.com/contests" },
+  "atcoder.jp": { org: "AtCoder", tags: ["algorithms", "c++", "python"], contests: "https://atcoder.jp/contests/" },
 };
+
+/**
+ * CLIST sometimes serves links with the domain glued to the path
+ * ("https://www.codechef.comSTART266"). Repair those; if a link still does not point at the
+ * platform, use the platform's contests page rather than send students to a broken page.
+ */
+export function clistLink(href: string, host: string, fallback: string): string {
+  const escaped = host.replace(/\./g, "\\.");
+  const fixed = href.trim().replace(new RegExp(`^(https?://(?:www\\.)?${escaped})(?=[^/?#:])`, "i"), "$1/");
+  try {
+    const u = new URL(fixed);
+    return u.hostname === host || u.hostname.endsWith(`.${host}`) ? u.toString() : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const utc = (s: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 
@@ -93,6 +110,7 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
   return data.objects.flatMap((c) => {
     const meta = CLIST_RESOURCES[c.host];
     const start = utc(c.start);
+    const end = utc(c.end);
     if (!meta || isNaN(+start) || start.getTime() < Date.now()) return [];
     return [
       {
@@ -102,7 +120,7 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
         title: c.event.trim(),
         organization: meta.org,
         description: `${hours(c.duration)} contest on ${meta.org}. Schedule via CLIST; register on ${meta.org}.`,
-        url: c.href,
+        url: clistLink(c.href, c.host, meta.contests),
         logo_url: null,
         location: "Online",
         is_remote: true,
@@ -110,6 +128,7 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
         reward: "Rating",
         tags: meta.tags,
         starts_at: start.toISOString(),
+        ends_at: isNaN(+end) ? null : end.toISOString(),
         deadline: start.toISOString(),
         posted_at: null,
       } satisfies OpportunityInput,
@@ -141,9 +160,11 @@ function kaggleAuth(): string | null {
   return user && key ? `Basic ${Buffer.from(`${user}:${key}`).toString("base64")}` : null;
 }
 
-/** "50,000 Usd" -> "$50,000 in prizes"; knowledge/kudos/swag-only rewards are not prizes. */
+/** "50,000 Usd" -> "$50,000 in prizes"; say plainly when Kaggle offers no cash. */
 function kaggleReward(r: string | undefined): string | null {
-  if (!r || /kudos|knowledge|swag|points/i.test(r)) return null;
+  if (!r) return null;
+  if (/knowledge|kudos|points/i.test(r)) return "Knowledge (no cash prize)";
+  if (/swag/i.test(r)) return "Swag (no cash prize)";
   const usd = r.match(/^([\d,]+)\s*usd$/i);
   return usd ? `$${usd[1]} in prizes` : r;
 }
