@@ -66,6 +66,8 @@ export interface HalftoneWordmarkFooterProps {
   /** Root height: a definite length (clamp() is fine), or "auto" to size to the links plus bottom padding. */
   height?: string;
   className?: string;
+  /** Render only the dotted wordmark (no links or rule), as a decorative block inside another footer. */
+  bare?: boolean;
 }
 
 const DEFAULT_PALETTE: HalftonePalette = {
@@ -190,6 +192,7 @@ export default function HalftoneWordmarkFooter({
   monoFamily = MONO_STACK,
   height = "560px",
   className = "",
+  bare = false,
 }: HalftoneWordmarkFooterProps) {
   const colors = { ...DEFAULT_PALETTE, ...palette };
   const dotColor = colors.dot ?? colors.ink;
@@ -443,8 +446,9 @@ export default function HalftoneWordmarkFooter({
 
   const toTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
 
+  const Root = (bare ? "div" : "footer") as "footer";
   return (
-    <footer
+    <Root
       ref={rootRef}
       className={"hwf-root " + className}
       style={
@@ -464,7 +468,8 @@ export default function HalftoneWordmarkFooter({
     >
       <style>{HWF_CSS}</style>
       <canvas ref={canvasRef} aria-hidden="true" />
-      <span className="hwf-sr">{wordmark}</span>
+      {!bare && <span className="hwf-sr">{wordmark}</span>}
+      {!bare && (
       <div className="hwf-top">
         <div className="hwf-brand">
           <strong>{label}</strong>
@@ -488,6 +493,8 @@ export default function HalftoneWordmarkFooter({
           </nav>
         ))}
       </div>
+      )}
+      {!bare && (
       <div className="hwf-rule">
         <span className="hwf-note">{note}</span>
         {backToTop ? (
@@ -496,6 +503,7 @@ export default function HalftoneWordmarkFooter({
           </button>
         ) : null}
       </div>
-    </footer>
+      )}
+    </Root>
   );
 }
