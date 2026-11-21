@@ -20,8 +20,14 @@ export function SmoothScroll() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const lenis = new Lenis({
       autoRaf: true,
-      lerp: 0.1,
-      wheelMultiplier: 1,
+      lerp: 0.075, // lower = longer, silkier glide (Lenis default is 0.1)
+      smoothWheel: true,
+      wheelMultiplier: 0.9,
+      // Touchpads and phones glide too, instead of falling back to native scrolling.
+      syncTouch: true,
+      syncTouchLerp: 0.075,
+      touchInertiaExponent: 1.7,
+      touchMultiplier: 1,
       anchors: true, // sections already carry scroll-margin-top for the fixed nav
     });
     window.__lenis = lenis;
