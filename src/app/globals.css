@@ -116,3 +116,48 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Event location map (src/components/dashboard/location-map-dialog.tsx)
+   --------------------------------------------------------------------------- */
+.leaflet-container.leaflet-container {
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  background: var(--surface-2);
+}
+/* dark mode: darken OSM tiles */
+.dark .leaflet-container.leaflet-container .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88) saturate(0.6);
+}
+.leaflet-container.leaflet-container .leaflet-tile-pane { filter: saturate(0.85); }
+.leaflet-container.leaflet-container .wf-line {
+  stroke: var(--accent);
+  filter: drop-shadow(0 2px 6px color-mix(in oklab, var(--accent) 45%, transparent));
+}
+.leaflet-container.leaflet-container .leaflet-control-attribution {
+  background: color-mix(in oklab, var(--surface) 85%, transparent);
+  color: var(--fg-subtle);
+  border-top-left-radius: 8px;
+  font-size: 10px;
+}
+.leaflet-container.leaflet-container .leaflet-control-attribution a { color: var(--fg-muted); }
+.leaflet-container.leaflet-container .leaflet-bar a {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--border);
+}
+.leaflet-container.leaflet-container .leaflet-tooltip {
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  font-size: 12px;
+}
+.wf-venue { display: block; filter: drop-shadow(0 6px 10px oklch(0.2 0.05 162 / 0.35)); animation: wf-drop 0.6s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.wf-you { position: relative; display: block; width: 18px; height: 18px; }
+.wf-you-dot { position: absolute; inset: 3px; border-radius: 9999px; background: oklch(0.6 0.17 250); box-shadow: 0 0 0 3px var(--surface); }
+.wf-you-ring { position: absolute; inset: -6px; border-radius: 9999px; background: oklch(0.6 0.17 250 / 0.28); animation: wf-pulse 2s ease-out infinite; }
+.wf-you-tag { position: absolute; left: 50%; top: -24px; transform: translateX(-50%); padding: 1px 7px; border-radius: 9999px; background: var(--fg); color: var(--bg); font-size: 10px; font-weight: 700; white-space: nowrap; }
+@keyframes wf-pulse { 0% { transform: scale(0.6); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
+@keyframes wf-drop { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .wf-you-ring, .wf-venue { animation: none; } }

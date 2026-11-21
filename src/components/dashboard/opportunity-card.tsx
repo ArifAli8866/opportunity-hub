@@ -10,6 +10,7 @@ import {
   MapPin,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CategoryIcon } from "@/components/category-icon";
@@ -21,6 +22,11 @@ import type { Opportunity } from "@/lib/types";
 import { cn, daysUntil, formatDeadline } from "@/lib/utils";
 import { useChatbot } from "./chatbot-provider";
 import { OpportunityLogo } from "./opportunity-logo";
+
+// Loaded only when someone opens a map, so Leaflet never weighs down the listing pages.
+const LocationMapDialog = dynamic(() => import("./location-map-dialog").then((m) => m.LocationMapDialog), { ssr: false });
+
+const NOT_A_PLACE = /^(online|remote|virtual|worldwide|anywhere|global|tba|tbd|hybrid)$/i;
 
 export type CardOpportunity = Opportunity & { score?: number; reasons?: string[] };
 type Status = "saved" | "applied" | null;
@@ -38,6 +44,14 @@ export function OpportunityCard({
 }) {
   const { openWithOpportunity } = useChatbot();
   const [status, setStatus] = useState<Status>(initialStatus);
+  const [mapOpen, setMapOpen] = useState(false);
+  // In-person events and hackathons get a clickable location that opens a map with directions.
+  const mappable =
+    (opp.category === "events" || opp.category === "hackathons") &&
+    !opp.is_remote &&
+    !!opp.location &&
+    !NOT_A_PLACE.test(opp.location.trim()) &&
+    !/\b(online|remote|virtual)\b/i.test(opp.location);
   const deadline = formatDeadline(opp.deadline);
   const left = daysUntil(opp.deadline);
   const soon = left !== null && left < 7;
@@ -102,7 +116,20 @@ export function OpportunityCard({
       </div>
 
       <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
-        {opp.location && (
+        {opp.location && mappable && (
+          <button
+            type="button"
+            onClick={() => setMapOpen(true)}
+            title="See where it is and how to get there"
+            className="group/loc relative z-10 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium leading-5 text-accent-ink ring-1 ring-transparent transition-[box-shadow,transform] hover:ring-accent/40 active:scale-[0.97]"
+          >
+            <MapPin size={11} weight="fill" />
+            <span className="underline decoration-accent/40 decoration-dotted underline-offset-2 group-hover/loc:decoration-accent">
+              {opp.location.length > 28 ? opp.location.slice(0, 27) + "…" : opp.location}
+            </span>
+          </button>
+        )}
+        {opp.location && !mappable && (
           <Badge>
             <MapPin size={11} /> {opp.location.length > 28 ? opp.location.slice(0, 27) + "…" : opp.location}
           </Badge>
@@ -174,6 +201,9 @@ export function OpportunityCard({
           <ArrowSquareOut size={13} />
         </a>
       </div>
+      {mapOpen && opp.location && (
+        <LocationMapDialog title={opp.title} location={opp.location} onClose={() => setMapOpen(false)} />
+      )}
     </motion.article>
   );
 }
