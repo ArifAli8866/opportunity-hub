@@ -5,6 +5,7 @@
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import { CategoryIcon } from "@/components/category-icon";
+import { CategoryArt } from "@/components/landing/category-art";
 import { Reveal } from "@/components/landing/reveal";
 import { CATEGORY_META } from "@/lib/categories";
 import type { Category } from "@/lib/types";
@@ -66,8 +67,20 @@ export function CategoriesSection({
           <Reveal key={cat} delay={(i % 3) * 0.06}>
             <Link
               href={`/dashboard/${cat}`}
-              className="group flex h-full flex-col rounded-[2rem] bg-bg-subtle p-8 transition-[background-color,transform] duration-300 ease-out hover:-translate-y-1 hover:bg-surface-2 md:p-10"
+              className="group relative isolate flex h-full flex-col overflow-hidden rounded-[2rem] bg-bg-subtle p-8 transition-[background-color,transform] duration-300 ease-out hover:-translate-y-1 hover:bg-surface-2 md:p-10"
             >
+              {/* Soft mint wash in the corner so the card isn't flat grey; warms up on hover. */}
+              <div
+                aria-hidden
+                className="pointer-events-none absolute -right-20 -top-20 -z-20 size-72 rounded-full bg-accent/10 blur-3xl transition-[background-color] duration-500 group-hover:bg-accent/20 dark:bg-accent/10 dark:group-hover:bg-accent/20"
+              />
+              {/* Themed illustration in brand green: translucent fills + line work, fading out before the text. */}
+              <div
+                aria-hidden
+                className="pointer-events-none absolute right-2 top-3 -z-10 w-[196px] text-accent opacity-45 transition-[opacity,transform] duration-500 ease-out-expo [mask-image:linear-gradient(to_bottom,#000_55%,transparent_92%)] group-hover:opacity-90 motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:scale-[1.03] dark:opacity-55 dark:group-hover:opacity-90 md:w-[220px]"
+              >
+                <CategoryArt category={cat} />
+              </div>
               <div className="flex items-start justify-between">
                 <span className="grid size-16 place-items-center rounded-full bg-surface text-fg shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06)] transition-colors duration-300 group-hover:bg-accent-soft group-hover:text-accent-ink">
                   <CategoryIcon category={cat} className="size-[22px]" />
