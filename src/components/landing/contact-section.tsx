@@ -82,23 +82,21 @@ export function ContactSection() {
     setState("sending");
     setError(null);
     try {
-      const res = await fetch("https://api.web3forms.com/submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({
-          access_key: ACCESS_KEY,
-          subject: `Wayfind · ${topic.label} · ${name}`,
-          from_name: "Wayfind website",
-          replyto: email,
-          name,
-          email,
-          topic: topic.label,
-          link: String(data.get("link") ?? "").trim() || undefined,
-          message,
-          page: typeof window !== "undefined" ? window.location.href : undefined,
-          botcheck: "",
-        }),
-      });
+      // Plain form data (not JSON) keeps this a "simple" CORS request: no preflight,
+      // which Web3Forms' Cloudflare front end can reject.
+      const body = new FormData();
+      body.append("access_key", ACCESS_KEY);
+      body.append("subject", `Wayfind · ${topic.label} · ${name}`);
+      body.append("from_name", "Wayfind website");
+      body.append("replyto", email);
+      body.append("name", name);
+      body.append("email", email);
+      body.append("topic", topic.label);
+      const link = String(data.get("link") ?? "").trim();
+      if (link) body.append("link", link);
+      body.append("message", message);
+      body.append("page", window.location.href);
+      const res = await fetch("https://api.web3forms.com/submit", { method: "POST", body });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.message || "Could not send your message.");
       setState("sent");
