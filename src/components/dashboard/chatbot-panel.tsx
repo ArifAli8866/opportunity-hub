@@ -2,6 +2,8 @@
 
 import {
   ArrowClockwise,
+  ArrowsInSimple,
+  ArrowsOutSimple,
   ArrowSquareOut,
   ArrowUp,
   ChatCircleDots,
@@ -13,7 +15,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { CardOpportunity } from "./opportunity-card";
 
@@ -35,6 +37,166 @@ const OPPORTUNITY_PROMPTS = [
   "Draft a tailored pitch or application note",
   "Give me a step-by-step prep plan",
 ];
+
+// ---------------------------------------------------------------------------
+// Window size (tablet and desktop). The assistant opens as a phone-sized window in the
+// bottom-right corner. Drag the grip on its top-left corner to change width and height
+// together, use the arrow keys on the grip, or the expand/compact button in the header.
+// The chosen size is remembered. Phones always get the full screen.
+type Size = { w: number; h: number };
+const SIZE_KEY = "wf-assistant-size";
+const MIN: Size = { w: 360, h: 440 };
+const GAP = 12; // distance from the screen edges, same as the sidebar and top bar
+const maxSize = (): Size => ({ w: Math.max(MIN.w, window.innerWidth - GAP * 2), h: Math.max(MIN.h, window.innerHeight - GAP * 2) });
+const compactSize = (): Size => clampSize({ w: 400, h: 720 });
+const expandedSize = (): Size => clampSize({ w: Math.min(880, maxSize().w), h: maxSize().h });
+function clampSize(s: Size): Size {
+  const max = maxSize();
+  return { w: Math.round(Math.min(Math.max(s.w, MIN.w), max.w)), h: Math.round(Math.min(Math.max(s.h, MIN.h), max.h)) };
+}
+
+function usePanelSize(open: boolean) {
+  const panelRef = useRef<HTMLElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const [size, setSize] = useState<Size | null>(null); // null until the browser is known
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let saved: Size | null = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null");
+    } catch {}
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only storage, read when the panel opens
+    setSize(clampSize(saved?.w && saved?.h ? saved : compactSize()));
+    const onResize = () => setSize((s) => (s ? clampSize(s) : s));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open]);
+
+  const commit = useCallback((next: Size) => {
+    const s = clampSize(next);
+    setSize(s);
+    try {
+      localStorage.setItem(SIZE_KEY, JSON.stringify(s));
+    } catch {}
+  }, []);
+
+  // Dragging writes straight to the panel's CSS variables once per frame (no React re-render
+  // of the conversation), so resizing stays smooth even with long chats.
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = panelRef.current;
+    if (e.button !== 0 || !el) return;
+    e.preventDefault();
+    const grip = e.currentTarget;
+    grip.setPointerCapture(e.pointerId);
+    const rect = el.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY, w: rect.width, h: rect.height };
+    let next: Size = { w: rect.width, h: rect.height };
+    let frame = 0;
+    setDragging(true);
+    document.body.style.cursor = "nwse-resize";
+    document.body.style.userSelect = "none";
+    const paint = () => {
+      frame = 0;
+      el.style.setProperty("--aw", `${next.w}px`);
+      el.style.setProperty("--ah", `${next.h}px`);
+      if (labelRef.current) labelRef.current.textContent = `${next.w} × ${next.h}`;
+    };
+    const move = (ev: PointerEvent) => {
+      next = clampSize({ w: start.w + (start.x - ev.clientX), h: start.h + (start.y - ev.clientY) });
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    const end = () => {
+      cancelAnimationFrame(frame);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", end);
+      grip.removeEventListener("pointercancel", end);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      setDragging(false);
+      commit(next);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const s = size ?? compactSize();
+    const step = e.shiftKey ? 120 : 40;
+    const delta: Record<string, Partial<Size>> = {
+      ArrowLeft: { w: s.w + step },
+      ArrowRight: { w: s.w - step },
+      ArrowUp: { h: s.h + step },
+      ArrowDown: { h: s.h - step },
+    };
+    if (!delta[e.key]) return;
+    e.preventDefault();
+    commit({ ...s, ...delta[e.key] });
+  };
+
+  const isExpanded = size != null && size.w > compactSize().w + 40;
+  const toggle = () => commit(isExpanded ? compactSize() : expandedSize());
+  const reset = () => commit(compactSize());
+
+  return { panelRef, labelRef, size, dragging, startDrag, onKeyDown, isExpanded, toggle, reset };
+}
+
+/** Corner grip: an arc that follows the panel's rounded corner and lights up green. */
+function ResizeGrip({
+  size,
+  dragging,
+  labelRef,
+  onPointerDown,
+  onKeyDown,
+  onDoubleClick,
+}: {
+  size: Size | null;
+  dragging: boolean;
+  labelRef: React.Ref<HTMLSpanElement>;
+  onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
+  onDoubleClick: () => void;
+}) {
+  return (
+    <>
+      <div
+        role="slider"
+        aria-label="Resize assistant window (arrow keys change width and height)"
+        aria-valuemin={MIN.w}
+        aria-valuenow={size?.w}
+        aria-valuetext={size ? `${size.w} by ${size.h} pixels` : undefined}
+        tabIndex={0}
+        title="Drag to resize · double-click to reset"
+        onPointerDown={onPointerDown}
+        onKeyDown={onKeyDown}
+        onDoubleClick={onDoubleClick}
+        className="wf-grip peer absolute -left-3 -top-3 z-20 hidden size-9 cursor-nwse-resize touch-none rounded-full outline-none sm:block"
+      />
+      <svg
+        aria-hidden
+        width="40"
+        height="40"
+        className={cn(
+          "pointer-events-none absolute left-0 top-0 z-10 hidden overflow-visible text-black/20 transition-colors duration-200 sm:block dark:text-white/25",
+          "peer-hover:text-emerald-500 peer-focus-visible:text-emerald-500 dark:peer-hover:text-emerald-400 dark:peer-focus-visible:text-emerald-400",
+          dragging && "text-emerald-500 dark:text-emerald-400",
+        )}
+      >
+        <path d="M -2.07 17.06 A 32 32 0 0 1 17.06 -2.07" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+      </svg>
+      {dragging && (
+        <span
+          ref={labelRef}
+          className="pointer-events-none absolute -top-3 left-8 z-20 hidden -translate-y-full whitespace-nowrap rounded-lg bg-[#0F172A] px-2 py-1 font-mono text-[11px] font-medium tabular-nums text-white shadow-lg sm:block dark:bg-white dark:text-[#111318]"
+        >
+          {size ? `${size.w} × ${size.h}` : ""}
+        </span>
+      )}
+    </>
+  );
+}
 
 /** Clean, XSS-safe Markdown renderer with sharp bold/heading contrast. */
 function FormattedMessage({ content, streaming }: { content: string; streaming?: boolean }) {
@@ -242,6 +404,8 @@ export function ChatbotPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pinnedBottomRef = useRef(true);
+  const { panelRef, labelRef, size: panelSize, dragging, startDrag, onKeyDown: onGripKey, isExpanded, toggle: toggleSize, reset: resetSize } =
+    usePanelSize(open);
 
   useEffect(() => {
     if (!open) return;
@@ -298,13 +462,34 @@ export function ChatbotPanel({
             exit={{ opacity: 0 }}
             onClick={onClose}
           />
+          {/* Phone: full screen. Larger screens: a phone-sized window in the bottom-right corner
+              that the user can resize from its top-left corner. */}
           <motion.aside
-            initial={{ x: "100%", opacity: 0.6 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: "100%", opacity: 0.6 }}
-            transition={{ type: "spring", stiffness: 300, damping: 32 }}
-            className="absolute inset-y-0 right-0 flex w-full flex-col bg-[#F3F5F8] shadow-[0_24px_70px_-20px_rgba(15,23,42,0.32)] dark:bg-[#111318] dark:shadow-[0_24px_70px_-20px_rgba(0,0,0,0.8)] sm:inset-y-3 sm:right-3 sm:w-[44vw] sm:min-w-[440px] sm:max-w-[760px] sm:rounded-[1.75rem] sm:ring-1 sm:ring-black/[0.06] dark:sm:ring-white/[0.08]"
+            ref={panelRef}
+            initial={{ opacity: 0, y: 24, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 24, scale: 0.97 }}
+            transition={{ type: "spring", stiffness: 340, damping: 32 }}
+            style={
+              panelSize
+                ? ({ "--aw": `${panelSize.w}px`, "--ah": `${panelSize.h}px`, transformOrigin: "bottom right" } as React.CSSProperties)
+                : { transformOrigin: "bottom right" }
+            }
+            className={cn(
+              "absolute inset-0 flex flex-col bg-[#F3F5F8] shadow-[0_24px_70px_-20px_rgba(15,23,42,0.32)] dark:bg-[#111318] dark:shadow-[0_24px_70px_-20px_rgba(0,0,0,0.8)]",
+              "sm:inset-auto sm:bottom-3 sm:right-3 sm:h-[var(--ah,min(720px,calc(100dvh-24px)))] sm:w-[var(--aw,400px)] sm:rounded-[1.75rem] sm:ring-1 sm:ring-black/[0.06] dark:sm:ring-white/[0.08]",
+              // Animate size changes from the button or keys; follow the pointer exactly while dragging.
+              !dragging && "sm:transition-[width,height] sm:duration-300 sm:ease-[cubic-bezier(0.22,1,0.36,1)]",
+            )}
           >
+            <ResizeGrip
+              size={panelSize}
+              dragging={dragging}
+              labelRef={labelRef}
+              onPointerDown={startDrag}
+              onKeyDown={onGripKey}
+              onDoubleClick={resetSize}
+            />
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between px-5 pb-2 pt-4">
               <div className="flex items-center gap-2.5">
@@ -332,6 +517,16 @@ export function ChatbotPanel({
                     <Trash size={14} />
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={toggleSize}
+                  title={isExpanded ? "Back to compact size" : "Expand"}
+                  aria-label={isExpanded ? "Back to compact size" : "Expand assistant window"}
+                  style={{ outline: "none" }}
+                  className="hidden size-8 place-items-center rounded-xl text-[#64748B] transition-colors hover:bg-black/[0.05] hover:text-[#0B1220] dark:text-[#8B95A7] dark:hover:bg-white/[0.07] dark:hover:text-white sm:grid"
+                >
+                  {isExpanded ? <ArrowsInSimple size={15} /> : <ArrowsOutSimple size={15} />}
+                </button>
                 <button
                   type="button"
                   onClick={onClose}
