@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildMatcher, type MatchableOpportunity } from "./matching";
-import { fetchAllSources, SOURCES, type Tier } from "./sources";
+import { fetchAllSources, SOURCES, TIERS, type Tier } from "./sources";
 import type { Profile } from "./types";
 
 const MATCH_MIN = 35;
@@ -14,7 +14,8 @@ export async function syncOpportunities(admin: SupabaseClient, tier: Tier = "all
   const { items, results } = await fetchAllSources(tier);
 
   // de-duplicate within the batch
-  const unique = [...new Map(items.map((i) => [`${i.source}:${i.external_id}`, i])).values()];
+  // ends_at is optional per source; send an explicit null so every row has the same columns.
+  const unique = [...new Map(items.map((i) => [`${i.source}:${i.external_id}`, { ...i, ends_at: i.ends_at ?? null }])).values()];
   let upserted = 0;
   for (let i = 0; i < unique.length; i += 500) {
     const chunk = unique.slice(i, i + 500);
@@ -30,6 +31,22 @@ export async function syncOpportunities(admin: SupabaseClient, tier: Tier = "all
   const curatedIds = unique.filter((i) => i.source === "curated").map((i) => i.external_id);
   if (curatedOk && curatedIds.length) {
     await admin.from("opportunities").delete().eq("source", "curated").not("external_id", "in", `(${curatedIds.join(",")})`);
+  }
+
+  // Drop listings a source stopped returning (cancelled, withdrawn, ended without a date).
+  // Upserts bump updated_at, so a row not seen within the window was not in recent runs.
+  // Windows: 7 h for the 6-hourly tier (gone from two runs in a row), 30 h for the 12-hourly tier
+  // (GDG also rotates chapters across runs). Only sources that succeeded this run are pruned,
+  // so an outage never wipes a source. Curated rows have the exact cleanup above.
+  const now = Date.now();
+  for (const r of results) {
+    if (!r.ok || r.source === "curated") continue;
+    const windowH = (TIERS.slow as readonly string[]).includes(r.source) ? 30 : 7;
+    await admin
+      .from("opportunities")
+      .delete()
+      .eq("source", r.source)
+      .lt("updated_at", new Date(now - windowH * 3_600_000).toISOString());
   }
 
   // Drop stale rows: expired deadlines (> 3 days) and feed jobs older than 60 days.
@@ -58,6 +75,7 @@ async function loadActiveOpportunities(admin: SupabaseClient): Promise<Matchable
       .from("opportunities")
       .select("id, category, title, tags, location, is_remote, deadline, posted_at")
       .or(`deadline.is.null,deadline.gt.${nowIso}`)
+      .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
       .range(from, from + 999);
     if (error) throw error;
     all.push(...(data as MatchableOpportunity[]));

@@ -160,6 +160,7 @@ export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
 
     const start = new Date(ev.start_date);
     if (isNaN(+start) || start.getTime() < Date.now()) continue;
+    const end = ev.end_date ? new Date(ev.end_date) : null;
 
     // audience_type is authoritative: in-person DevFests often also set is_virtual_event
     // (they livestream), e.g. DevFest Peshawar at Convocation Hall.
@@ -206,6 +207,7 @@ export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
         ]),
       ],
       starts_at: start.toISOString(),
+      ends_at: end && !isNaN(+end) && end > start ? end.toISOString() : null,
       deadline: start.toISOString(),
       posted_at: null,
     });

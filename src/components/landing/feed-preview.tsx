@@ -7,8 +7,14 @@ import { CategoryIcon } from "@/components/category-icon";
 import type { Category } from "@/lib/types";
 
 type Item = { id: string; title: string; org: string; cat: Category; where: string; score: number };
+/** A real open listing passed in by the landing page (scores are added here, as examples). */
+export type PreviewItem = Omit<Item, "score">;
 
-const BASE: Item[] = [
+/** Example scores for the preview: visitors have no resume yet, so these are illustrative. */
+const EXAMPLE_SCORES = [91, 84, 78, 72, 69];
+
+/** Shown only when the database is unavailable; labelled as examples. */
+const SAMPLE: Item[] = [
   { id: "a", title: "ML Research Intern, Speech", org: "Halden Labs", cat: "internships", where: "Remote", score: 91 },
   { id: "b", title: "Climate Data Hackathon", org: "Devpost", cat: "hackathons", where: "Online · $12k", score: 84 },
   { id: "c", title: "Mitacs Globalink Research", org: "Mitacs", cat: "research", where: "Canada", score: 78 },
@@ -22,8 +28,12 @@ function jitter(items: Item[]): Item[] {
     .sort((a, b) => b.score - a.score);
 }
 
-export const FeedPreview = memo(function FeedPreview() {
-  const [items, setItems] = useState(BASE);
+export const FeedPreview = memo(function FeedPreview({ listings }: { listings?: PreviewItem[] | null }) {
+  const real = Boolean(listings?.length);
+  const [items, setItems] = useState<Item[]>(() =>
+    real ? listings!.slice(0, 5).map((l, i) => ({ ...l, score: EXAMPLE_SCORES[i] ?? 65 })) : SAMPLE,
+  );
+  const toastItem = items.find((i) => i.cat === "internships" || i.cat === "hackathons") ?? items[0];
   const [toast, setToast] = useState(false);
 
   useEffect(() => {
@@ -50,15 +60,21 @@ export const FeedPreview = memo(function FeedPreview() {
           <div className="mb-3.5 flex items-center justify-between gap-3 sm:mb-4">
             <div>
               <p className="text-[13px] font-medium">For you</p>
-              <p className="text-xs text-fg-subtle">Ranked against your resume</p>
+              <p className="text-xs text-fg-subtle">
+                {real ? "Open listings right now · example match scores" : "Example listings and scores"}
+              </p>
             </div>
-            <span className="flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent-ink">
-              <span className="relative flex size-1.5">
-                <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-                <span className="relative inline-flex size-1.5 rounded-full bg-accent" />
+            {real ? (
+              <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent-ink">
+                <span className="relative flex size-1.5">
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
+                  <span className="relative inline-flex size-1.5 rounded-full bg-accent" />
+                </span>
+                Live
               </span>
-              Live
-            </span>
+            ) : (
+              <span className="shrink-0 rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-fg-muted">Example</span>
+            )}
           </div>
           <ul className="grid grid-cols-1 gap-2">
             {items.map((i) => (
@@ -109,8 +125,10 @@ export const FeedPreview = memo(function FeedPreview() {
               <Bell size={14} weight="fill" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-medium">New 91% match</p>
-              <p className="truncate text-[11px] text-fg-subtle">ML Research Intern fits your PyTorch work</p>
+              <p className="text-xs font-medium">{real ? "New listing for you" : "New match"}</p>
+              <p className="truncate text-[11px] text-fg-subtle">
+                {toastItem ? `${toastItem.title}${toastItem.org ? ` · ${toastItem.org}` : ""}` : ""}
+              </p>
             </div>
           </motion.div>
         )}

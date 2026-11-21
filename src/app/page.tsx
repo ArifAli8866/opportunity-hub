@@ -12,29 +12,72 @@ import { SiteFooter } from "@/components/landing/site-footer";
 import { Reveal } from "@/components/landing/reveal";
 import { buttonClass } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
+import type { PreviewItem } from "@/components/landing/feed-preview";
 import { CATEGORIES, type Category } from "@/lib/types";
 
+/**
+ * Categories shown in the hero's live preview, one real open listing each. Internships are left
+ * out: today's internship feed (Arbeitnow) is mostly German-language ads, a poor first example
+ * for students in Pakistan, while Events has real Pakistani university events.
+ */
+const PREVIEW_CATEGORIES: Category[] = ["hackathons", "events", "research", "competitions", "scholarships"];
+
 async function getLandingData() {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return { signedIn: false, counts: null };
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return { signedIn: false, counts: null, preview: null };
   try {
     const supabase = await createClient();
     const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000));
-    const [{ data: auth }, ...counts] = await Promise.race([timeout, Promise.all([
+    // "Open" means still open: deadline not passed and not already finished.
+    const nowIso = new Date().toISOString();
+    const open = <T extends { or: (f: string) => T }>(q: T) =>
+      q.or(`deadline.is.null,deadline.gt.${nowIso}`).or(`ends_at.is.null,ends_at.gt.${nowIso}`);
+    const [{ data: auth }, previewRows, ...counts] = await Promise.race([timeout, Promise.all([
       supabase.auth.getUser(),
+      Promise.all(
+        PREVIEW_CATEGORIES.map((c) =>
+          open(
+            supabase
+              .from("opportunities")
+              .select("id, title, organization, category, location, is_remote, tags")
+              .eq("category", c)
+              // At least two days left, so the preview never advertises something about to close.
+              .or(`deadline.is.null,deadline.gt.${new Date(Date.now() + 2 * 86_400_000).toISOString()}`),
+          )
+            .order("deadline", { ascending: true, nullsFirst: false })
+            .limit(15),
+        ),
+      ),
       ...CATEGORIES.map((c) =>
-        supabase.from("opportunities").select("id", { count: "exact", head: true }).eq("category", c),
+        open(supabase.from("opportunities").select("id", { count: "exact", head: true }).eq("category", c)),
       ),
     ])]);
     const map = Object.fromEntries(CATEGORIES.map((c, i) => [c, counts[i]?.count ?? 0])) as Record<Category, number>;
     const total = Object.values(map).reduce((a, b) => a + b, 0);
-    return { signedIn: !!auth.user, counts: total > 0 ? map : null };
+    // Per category: prefer a listing in Pakistan, then a remote one; skip India-only; else the soonest.
+    const preview: PreviewItem[] = previewRows
+      .flatMap((r) => {
+        const rows = (r.data ?? []).filter((o) => !/\bindia\b/i.test(o.title));
+        const pick =
+          rows.find((o) => (o.tags as string[] | null)?.includes("pakistan")) ??
+          rows.find((o) => o.is_remote) ?? // open to anyone, wherever they are
+          rows[0];
+        return pick ? [pick] : [];
+      })
+      .map((o) => ({
+        id: o.id,
+        title: o.title,
+        org: o.organization ?? "",
+        cat: o.category,
+        where: o.is_remote && !/online|remote/i.test(o.location ?? "") ? "Remote" : (o.location ?? "Online").split(",").slice(-2).join(",").trim(),
+      }));
+    return { signedIn: !!auth.user, counts: total > 0 ? map : null, preview: preview.length >= 3 ? preview : null };
   } catch {
-    return { signedIn: false, counts: null };
+    return { signedIn: false, counts: null, preview: null };
   }
 }
 
 export default async function Home() {
-  const { signedIn, counts } = await getLandingData();
+  const { signedIn, counts, preview } = await getLandingData();
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
 
   return (
@@ -42,7 +85,7 @@ export default async function Home() {
       <Nav signedIn={signedIn} />
 
       {/* Hero */}
-      <Hero signedIn={signedIn} total={total} />
+      <Hero signedIn={signedIn} total={total} preview={preview} />
 
       {/* Sources */}
       <SourcesSection />

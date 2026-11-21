@@ -83,6 +83,8 @@ function toInput(h: DevpostHackathon, pkPlace: string | null): OpportunityInput 
       ]),
     ],
     starts_at: start?.toISOString() ?? null,
+    // The submission period ends at the deadline.
+    ends_at: end?.toISOString() ?? null,
     deadline: end?.toISOString() ?? null,
     posted_at: null,
   };

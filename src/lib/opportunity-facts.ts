@@ -1,0 +1,320 @@
+import type { Category, Opportunity } from "./types";
+
+/**
+ * What an opportunity card says about timing, reward and cost.
+ *
+ * Timing is a structured schedule, laid out the same way on every card:
+ *   tile       calendar tile with the key date (month + day), or "anytime"/"open" when undated
+ *   primary    the date that matters        "Sun, 22 Nov" · "Closes Fri, 27 Nov" · "27 – 29 Nov"
+ *   secondary  the times / window + length  "7:30 AM – 9:00 AM PKT · 1h 30m"
+ *   countdown  live, coloured               "Starts in 2h 10m" · "Ends in 1h" · "6 days left"
+ *   status     a short pill                 "Today" · "Live now" · "Open now" · "Last day"
+ * plus a progress bar while something is running or open.
+ *
+ * Never invents data: a time of day only appears when the source gives a real one, and
+ * missing dates say so. Times are Pakistan time (PKT, UTC+5), the product's audience and a
+ * fixed zone, so server and browser format identically. Countdown and progress depend on the
+ * clock and are rendered with suppressHydrationWarning by the card.
+ */
+
+const TZ = "Asia/Karachi";
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+type Opp = Pick<Opportunity, "category" | "starts_at" | "ends_at" | "deadline" | "reward" | "is_free" | "source" | "posted_at">;
+
+export type StatusTone = "live" | "soon" | "upcoming" | "open" | "closing" | "neutral" | "ended";
+/** Undated listings still get a calendar tile: a short label on top and an icon below. */
+export type TileIcon = "anytime" | "open" | "rolling" | "yearly" | "tba";
+export type DateTile = { kind: "date"; month: string; day: string } | { kind: "label"; label: string; icon: TileIcon };
+export type Timing = {
+  status: string;
+  tone: StatusTone;
+  tile: DateTile;
+  primary: string;
+  secondary: string | null;
+  countdown: string | null;
+  progress: number | null; // 0..1 while running/open
+};
+export type Chip = { kind: "reward" | "cost"; label: string; text: string; tone: "accent" | "muted" | "neutral" };
+
+// ---------------------------------------------------------------------------
+// Formatting helpers (PKT)
+// ---------------------------------------------------------------------------
+
+/** Sources whose 23:59 times are our own placeholder for "end of that date" (Devpost periods). */
+const DATE_ONLY_END = new Set(["devpost"]);
+/** Source of the listing being formatted; opportunityTiming is synchronous, so this is safe. */
+let currentSource: string | undefined;
+
+/**
+ * Whether a stored time is a real time of day. Placeholders get no time: 00:00 UTC (date-only
+ * starts), 01:11:11 (MLH's "time not set"), and 23:59 UTC for Devpost periods. Kaggle's 23:59
+ * UTC deadlines are real (4:59 AM PKT the next day) and are shown as such.
+ */
+export function hasRealTime(iso: string | null | undefined, source = currentSource): boolean {
+  if (!iso) return false;
+  const t = iso.slice(11, 19);
+  if (t === "00:00:00" || t === "01:11:11") return false;
+  if ((t === "23:59:00" || t === "23:59:59") && (!source || DATE_ONLY_END.has(source))) return false;
+  return true;
+}
+
+const zoneFor = (iso: string) => (hasRealTime(iso) ? TZ : "UTC"); // date-only values are UTC calendar dates
+
+function part(iso: string, opts: Intl.DateTimeFormatOptions): string {
+  return new Date(iso).toLocaleDateString("en-GB", { ...opts, timeZone: zoneFor(iso) });
+}
+
+/** Calendar key "2026-11-22" in a zone, for day comparisons. */
+function dayKey(iso: string | Date, timeZone: string): string {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone });
+}
+
+function yearSuffix(iso: string, now: Date): string {
+  const z = zoneFor(iso);
+  return dayKey(iso, z).slice(0, 4) === dayKey(now, z).slice(0, 4) ? "" : ` ${dayKey(iso, z).slice(0, 4)}`;
+}
+
+/** "Sun, 22 Nov" (+ year when not this year) */
+function fmtDate(iso: string, now: Date): string {
+  return `${part(iso, { weekday: "short" })}, ${part(iso, { day: "numeric", month: "short" })}${yearSuffix(iso, now)}`;
+}
+
+/** "7:30 AM" — always with minutes so times line up across cards. */
+function fmtTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+}
+
+function tileFor(iso: string): DateTile {
+  return { kind: "date", month: part(iso, { month: "short" }).toUpperCase(), day: part(iso, { day: "numeric" }) };
+}
+
+/** "27 – 29 Nov" · "30 Nov – 4 Dec" */
+function dateRange(a: string, b: string, now: Date): string {
+  // One-day window: "21 Nov", not "21 – 21 Nov"
+  if (part(a, { day: "numeric", month: "short" }) === part(b, { day: "numeric", month: "short" })) {
+    return `${part(b, { day: "numeric", month: "short" })}${yearSuffix(b, now)}`;
+  }
+  const sameMonth = part(a, { month: "short" }) === part(b, { month: "short" });
+  const left = sameMonth ? part(a, { day: "numeric" }) : part(a, { day: "numeric", month: "short" });
+  return `${left} – ${part(b, { day: "numeric", month: "short" })}${yearSuffix(b, now)}`;
+}
+
+function daysAway(iso: string, now: Date): number {
+  const z = zoneFor(iso);
+  return Math.round((Date.parse(dayKey(iso, z)) - Date.parse(dayKey(now, z))) / DAY);
+}
+
+/** Time remaining: "45 min", "3h 10m", "5 days", "3 weeks" */
+function span(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 && h < 6 ? `${h}h ${m % 60}m` : `${h}h`;
+  const d = Math.round(ms / DAY);
+  if (d < 14) return d === 1 ? "1 day" : `${d} days`;
+  const w = Math.round(d / 7);
+  return w < 9 ? `${w} weeks` : `${Math.round(d / 30)} months`;
+}
+
+/** Event length: "45 min", "1h 30m", "2 hours", "48 hours", "5 days" */
+function duration(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m} min`;
+  const h = m / 60;
+  if (h <= 72 && Number.isInteger(h)) return h === 1 ? "1 hour" : `${h} hours`;
+  if (h < 24) return `${Math.floor(h)}h ${m % 60}m`;
+  const d = Math.round(ms / DAY);
+  return d === 1 ? "1 day" : `${d} days`;
+}
+
+/** Countdown to a start: "Starts in 45 min" · "Starts today" · "Starts tomorrow" · "Starts in 5 days" */
+function startsIn(iso: string, now: Date): string {
+  const ms = Date.parse(iso) - now.getTime();
+  if (ms < 6 * HOUR) return `Starts in ${span(ms)}`;
+  const n = daysAway(iso, now);
+  if (n === 0) return "Starts today";
+  if (n === 1) return "Starts tomorrow";
+  return `Starts in ${span(Math.max(ms, 2 * DAY))}`;
+}
+
+const left = (ms: number) => `${span(ms)} left`;
+
+// ---------------------------------------------------------------------------
+// Timing
+// ---------------------------------------------------------------------------
+
+export function opportunityTiming(o: Opp, now = new Date()): Timing {
+  currentSource = o.source;
+  try {
+    return timing(o, now);
+  } finally {
+    currentSource = undefined;
+  }
+}
+
+function timing(o: Opp, now: Date): Timing {
+  const t = now.getTime();
+  const { starts_at: start, ends_at: end, deadline } = o;
+  const s = start ? Date.parse(start) : null;
+  const e = end ? Date.parse(end) : null;
+  const d = deadline ? Date.parse(deadline) : null;
+
+  // 1) A scheduled event/contest with a real start time (and maybe an end).
+  if (start && s != null && hasRealTime(start)) {
+    const hasEnd = !!end && e != null && e > s;
+    const sameDay = hasEnd && dayKey(start, TZ) === dayKey(end!, TZ);
+    const primary = hasEnd && !sameDay ? `${dateRange(start, end!, now)}` : fmtDate(start, now);
+    const times = !hasEnd
+      ? `${fmtTime(start)} PKT`
+      : sameDay
+        ? `${fmtTime(start)} – ${fmtTime(end!)} PKT`
+        : `${part(start, { weekday: "short" })} ${fmtTime(start)} → ${part(end!, { weekday: "short" })} ${fmtTime(end!)} PKT`;
+    const secondary = hasEnd ? `${times} · ${duration(e! - s)}` : times;
+    const base = { tile: tileFor(start), primary, secondary };
+    if (hasEnd && t >= s && t < e!) {
+      return { ...base, status: "Live now", tone: "live", countdown: `Ends in ${span(e! - t)}`, progress: (t - s) / (e! - s) };
+    }
+    if (t >= s) return { ...base, status: "Started", tone: "ended", countdown: "Already under way", progress: null };
+    const n = daysAway(start, now);
+    return {
+      ...base,
+      status: s - t < 2 * HOUR ? "Starting soon" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : "Upcoming",
+      tone: s - t < DAY ? "soon" : "upcoming",
+      countdown: startsIn(start, now),
+      progress: null,
+    };
+  }
+
+  // 2) A window with dates only, e.g. a Devpost submission period (stored from 00:00 UTC).
+  //    MLH's "01:11:11" means "time not set" on an event, not a window: that goes to case 4.
+  if (start && end && s != null && e != null && e > s && start.slice(11, 19) === "00:00:00") {
+    const days = Math.max(1, Math.round((e - s) / DAY));
+    const what = o.category === "hackathons" ? "Submissions" : "Open";
+    const secondary = `${what} ${dateRange(start, end, now)} · ${days === 1 ? "1 day" : `${days} days`}`;
+    if (t < s) {
+      return {
+        status: "Upcoming",
+        tone: "upcoming",
+        tile: tileFor(start),
+        primary: `Opens ${fmtDate(start, now)}`,
+        secondary,
+        countdown: `Opens in ${span(Math.max(s - t, HOUR))}`,
+        progress: null,
+      };
+    }
+    const remaining = e - t;
+    return {
+      status: remaining <= 0 ? "Closed" : remaining < DAY ? "Last day" : remaining < 3 * DAY ? "Closing soon" : "Open now",
+      tone: remaining <= 0 ? "ended" : remaining < 3 * DAY ? "closing" : "open",
+      tile: tileFor(end),
+      primary: `Closes ${fmtDate(end, now)}`,
+      secondary,
+      countdown: remaining <= 0 ? "Submissions closed" : left(remaining),
+      progress: Math.min(1, Math.max(0, (t - s) / (e - s))),
+    };
+  }
+
+  // 3) Only a deadline (registration/application closes). Some sources store the event start
+  //    as the deadline (MLH, GDG); that is a start date, handled by case 4.
+  if (deadline && d != null && d !== s) {
+    const remaining = d - t;
+    return {
+      status: remaining <= 0 ? "Closed" : remaining < DAY ? "Last day" : remaining < 3 * DAY ? "Closing soon" : "Open",
+      tone: remaining <= 0 ? "ended" : remaining < 3 * DAY ? "closing" : "open",
+      tile: tileFor(deadline),
+      primary: `Deadline ${fmtDate(deadline, now)}`,
+      secondary: hasRealTime(deadline) ? `Closes at ${fmtTime(deadline)} PKT` : "Closes at the end of the day",
+      countdown: remaining <= 0 ? "Closed" : left(remaining),
+      progress: null,
+    };
+  }
+
+  // 4) Only a start date with no time yet (e.g. an MLH event whose time is not set).
+  if (start && s != null) {
+    const hasEnd = !!end && e != null && e > s;
+    const multi = hasEnd && dayKey(start, zoneFor(start)) !== dayKey(end!, zoneFor(end!));
+    return {
+      status: daysAway(start, now) <= 1 ? "Soon" : "Upcoming",
+      tone: "upcoming",
+      tile: tileFor(start),
+      primary: multi ? dateRange(start, end!, now) : fmtDate(start, now),
+      secondary: "Time to be announced",
+      countdown: startsIn(start, now),
+      progress: null,
+    };
+  }
+
+  // 5) No dates at all: say what that means for this kind of listing.
+  if (o.category === "courses") {
+    return { status: "Self-paced", tone: "neutral", tile: { kind: "label", label: "Anytime", icon: "anytime" }, primary: "Start anytime", secondary: "Self-paced · no fixed dates", countdown: null, progress: null };
+  }
+  if (/practice/i.test(o.reward ?? "")) {
+    return { status: "Always open", tone: "open", tile: { kind: "label", label: "Open", icon: "open" }, primary: "No deadline", secondary: "Practice anytime · a good first project", countdown: null, progress: null };
+  }
+  if (o.category === "jobs" || o.category === "internships" || JOB_FEEDS.has(o.source)) {
+    const posted = o.posted_at ? Date.parse(o.posted_at) : null;
+    return {
+      status: "Rolling",
+      tone: "neutral",
+      tile: { kind: "label", label: "Rolling", icon: "rolling" },
+      primary: "No deadline listed",
+      secondary: posted ? `Posted ${span(t - posted)} ago · apply while open` : "Apply while the listing is open",
+      countdown: null,
+      progress: null,
+    };
+  }
+  // Hand-checked recurring programmes (scholarships, fellowships, annual fests) have no fixed
+  // dates on purpose. Anything scraped without dates is just "not listed", never "annual".
+  if (o.source === "curated") {
+    return { status: "Annual", tone: "neutral", tile: { kind: "label", label: "Yearly", icon: "yearly" }, primary: "Dates change every year", secondary: "Check the official page for this year's deadline", countdown: null, progress: null };
+  }
+  return { status: "No dates", tone: "neutral", tile: { kind: "label", label: "TBA", icon: "tba" }, primary: "Dates not listed", secondary: "The source did not publish dates · check the official page", countdown: null, progress: null };
+}
+
+// ---------------------------------------------------------------------------
+// Reward and cost chips
+// ---------------------------------------------------------------------------
+
+const REWARD_LABEL: Record<Category, string> = {
+  hackathons: "Prize",
+  competitions: "Prize",
+  events: "Prize",
+  internships: "Pay",
+  jobs: "Pay",
+  scholarships: "Funding",
+  research: "Funding",
+  courses: "Includes",
+};
+const SAY_NOT_STATED = new Set<Category>(["hackathons", "competitions", "scholarships", "research", "internships", "jobs"]);
+/** Job feeds also publish research roles; those are jobs, not research programmes. */
+const JOB_FEEDS = new Set(["remotive", "arbeitnow"]);
+
+export function opportunityChips(o: Opp): Chip[] {
+  const category: Category = JOB_FEEDS.has(o.source) && o.category === "research" ? "jobs" : o.category;
+  const chips: Chip[] = [];
+  const reward = o.reward?.trim();
+  const label = REWARD_LABEL[category];
+  const practice = /practice/i.test(reward ?? "");
+
+  // The cost chip already says "Free", so drop a leading "Free · " ("Free · Microsoft Learn badge").
+  const shown = !o.is_free ? reward : reward?.replace(/^free\s*(·|-|,)\s*/i, "");
+  if (reward && shown && !/^free$/i.test(shown) && !practice) {
+    const rated = /^rating$/i.test(reward);
+    chips.push({
+      kind: "reward",
+      label,
+      text: rated ? "Rated · no cash prize" : shown,
+      tone: rated || /no cash prize/i.test(reward) ? "muted" : "accent",
+    });
+  } else if (!reward && SAY_NOT_STATED.has(category)) {
+    chips.push({ kind: "reward", label, text: `${label} not stated`, tone: "muted" });
+  }
+
+  if (category !== "jobs" && category !== "internships") {
+    const free = category === "scholarships" || category === "research" ? "Free to apply" : "Free";
+    chips.push({ kind: "cost", label: "Cost", text: o.is_free ? free : "Paid", tone: o.is_free ? "accent" : "neutral" });
+  }
+  return chips;
+}

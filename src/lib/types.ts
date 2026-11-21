@@ -27,13 +27,15 @@ export type Opportunity = {
   reward: string | null;
   tags: string[];
   starts_at: string | null;
+  /** When the event/contest finishes, when the source states it. */
+  ends_at: string | null;
   deadline: string | null;
   posted_at: string | null;
   created_at: string;
 };
 
 /** Shape produced by source fetchers before it hits the DB. */
-export type OpportunityInput = Omit<Opportunity, "id" | "created_at">;
+export type OpportunityInput = Omit<Opportunity, "id" | "created_at" | "ends_at"> & { ends_at?: string | null };
 
 export type Profile = {
   id: string;
