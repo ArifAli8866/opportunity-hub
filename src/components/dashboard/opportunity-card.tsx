@@ -17,8 +17,9 @@ import { ScoreRing } from "@/components/ui/score-ring";
 import { CATEGORY_META } from "@/lib/categories";
 import { createClient } from "@/lib/supabase/client";
 import type { Opportunity } from "@/lib/types";
-import { cn, daysUntil, formatDeadline, initials } from "@/lib/utils";
+import { cn, daysUntil, formatDeadline } from "@/lib/utils";
 import { InsightSheet } from "./insight-sheet";
+import { OpportunityLogo } from "./opportunity-logo";
 
 export type CardOpportunity = Opportunity & { score?: number; reasons?: string[] };
 type Status = "saved" | "applied" | null;
@@ -39,7 +40,6 @@ export function OpportunityCard({
   const deadline = formatDeadline(opp.deadline);
   const left = daysUntil(opp.deadline);
   const soon = left !== null && left < 7;
-  const [logoOk, setLogoOk] = useState(!!opp.logo_url);
 
   const setSaved = async (next: Status) => {
     const prev = status;
@@ -70,14 +70,7 @@ export function OpportunityCard({
         className="group relative flex flex-col rounded-[1.5rem] border border-border bg-surface p-5 transition-[border-color,box-shadow] duration-300 hover:border-border-strong hover:shadow-soft"
       >
         <div className="flex items-start gap-3.5">
-          <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-border bg-surface-2 font-mono text-xs font-semibold text-fg-muted">
-            {opp.logo_url && logoOk ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={opp.logo_url} alt="" className="size-full object-cover" loading="lazy" onError={() => setLogoOk(false)} />
-            ) : (
-              initials(opp.organization ?? opp.title)
-            )}
-          </span>
+          <OpportunityLogo opp={opp} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 text-xs text-fg-subtle">
               {showCategory && (
