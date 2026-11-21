@@ -291,8 +291,13 @@ const SAY_NOT_STATED = new Set<Category>(["hackathons", "competitions", "scholar
 /** Job feeds also publish research roles; those are jobs, not research programmes. */
 const JOB_FEEDS = new Set(["remotive", "arbeitnow"]);
 
+/** The kind of opportunity a listing really is (a research role from a job board is a job). */
+export function displayCategory(o: Pick<Opportunity, "category" | "source">): Category {
+  return JOB_FEEDS.has(o.source) && o.category === "research" ? "jobs" : o.category;
+}
+
 export function opportunityChips(o: Opp): Chip[] {
-  const category: Category = JOB_FEEDS.has(o.source) && o.category === "research" ? "jobs" : o.category;
+  const category = displayCategory(o);
   const chips: Chip[] = [];
   const reward = o.reward?.trim();
   const label = REWARD_LABEL[category];

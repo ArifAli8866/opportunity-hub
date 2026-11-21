@@ -1,4 +1,4 @@
-// Line-art backdrops for the landing category cards. Stroke-only drawings in
+// Line-art backdrops for category cards (landing page + dashboard opportunity cards). Stroke-only drawings in
 // `currentColor`, so they pick up the theme (fg at rest, accent on hover) in
 // both light and dark mode, cost no network requests and stay crisp at any size.
 
@@ -21,26 +21,23 @@ const ART: Record<Category, React.ReactNode> = {
       </g>
     </>
   ),
-  // Terminal window, circuit traces and a lightning bolt
+  // Laptop with a rocket launching from the screen: building and shipping a project
   hackathons: (
     <>
-      <rect x="34" y="46" width="160" height="112" rx="12" className="fill-current/15" />
-      <path d="M34 58 C34 51.4 39.4 46 46 46 H182 C188.6 46 194 51.4 194 58 V70 H34 Z" className="fill-current/20" />
-      <circle cx="49" cy="58" r="3" />
-      <circle cx="61" cy="58" r="3" />
-      <circle cx="73" cy="58" r="3" />
-      <path d="M54 92 L64 100 L54 108" />
-      <path d="M72 108 H92" />
-      <path d="M54 126 H122 M54 140 H98 M106 140 H146" />
-      <path d="M194 90 H216 V58 H244" />
-      <circle cx="216" cy="58" r="3.5" className="fill-current/40" />
-      <path d="M194 114 H226 V140" />
-      <circle cx="226" cy="144" r="3.5" className="fill-current/40" />
-      <path d="M110 158 V190 H62 V214" />
-      <circle cx="62" cy="218" r="3.5" className="fill-current/40" />
-      <path d="M150 158 V176" />
-      <circle cx="150" cy="180" r="3.5" className="fill-current/40" />
-      <path d="M190 160 L170 200 H188 L178 236 L216 184 H196 L208 160 Z" className="fill-current/30" />
+      <rect x="44" y="96" width="136" height="88" rx="9" className="fill-current/15" />
+      <path d="M44 108 C44 101.4 49.4 96 56 96 H168 C174.6 96 180 101.4 180 108 V110 H44 Z" className="fill-current/30" />
+      <path d="M62 128 L72 136 L62 144 M80 144 H100 M62 160 H118" />
+      <path d="M28 184 H196 L188 200 C186.5 203 183.5 204 180 204 H44 C40.5 204 37.5 203 36 200 Z" className="fill-current/25" />
+      <path d="M100 192 H124" />
+      <path d="M128 150 C136 136 146 124 156 114" strokeDasharray="3 6" />
+      <g transform="translate(176 88) rotate(42)">
+        <path d="M0 -38 C13 -26 15 -4 11 18 H-11 C-15 -4 -13 -26 0 -38 Z" className="fill-current/15" />
+        <circle cx="0" cy="-12" r="6" className="fill-current/40" />
+        <path d="M-11 6 L-22 22 L-11 18 Z M11 6 L22 22 L11 18 Z" className="fill-current/30" />
+        <path d="M-6 18 C-5 28 0 34 0 34 C0 34 5 28 6 18" className="fill-current/30" />
+      </g>
+      <path d="M206 34 L209 42 L217 45 L209 48 L206 56 L203 48 L195 45 L203 42 Z" className="fill-current/40" />
+      <path d="M118 58 L120 63 L125 65 L120 67 L118 72 L116 67 L111 65 L116 63 Z" />
     </>
   ),
   // Graduation cap and a ribboned diploma

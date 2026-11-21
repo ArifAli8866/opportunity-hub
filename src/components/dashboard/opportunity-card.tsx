@@ -19,11 +19,19 @@ import { motion } from "motion/react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CategoryArt } from "@/components/category-art";
 import { CategoryIcon } from "@/components/category-icon";
 import { Badge } from "@/components/ui/badge";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { CATEGORY_META } from "@/lib/categories";
-import { opportunityChips, opportunityTiming, type DateTile, type StatusTone, type TileIcon } from "@/lib/opportunity-facts";
+import {
+  displayCategory,
+  opportunityChips,
+  opportunityTiming,
+  type DateTile,
+  type StatusTone,
+  type TileIcon,
+} from "@/lib/opportunity-facts";
 import { createClient } from "@/lib/supabase/client";
 import type { Opportunity } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -94,11 +102,11 @@ type Status = "saved" | "applied" | null;
 export function OpportunityCard({
   opp,
   initialStatus = null,
-  showCategory = false,
   index = 0,
 }: {
   opp: CardOpportunity;
   initialStatus?: Status;
+  /** No longer needed: every card shows its category in the corner tag. Kept so callers still compile. */
   showCategory?: boolean;
   index?: number;
 }) {
@@ -112,6 +120,7 @@ export function OpportunityCard({
     !!opp.location &&
     !NOT_A_PLACE.test(opp.location.trim()) &&
     !/\b(online|remote|virtual)\b/i.test(opp.location);
+  const kind = displayCategory(opp);
   const timing = opportunityTiming(opp);
   const chips = opportunityChips(opp);
   const look = STATUS[timing.tone];
@@ -151,19 +160,53 @@ export function OpportunityCard({
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 140, damping: 20, delay: Math.min(index, 12) * 0.035 }}
-      className="group relative flex flex-col rounded-[1.5rem] border border-border bg-surface p-5 transition-[border-color,box-shadow] duration-300 hover:border-border-strong hover:shadow-soft"
+      className="group relative isolate flex flex-col overflow-hidden rounded-[1.5rem] border border-border bg-surface px-5 pb-5 pt-11 shadow-[0_1px_2px_oklch(0.2_0.01_260/0.05),0_10px_24px_-18px_oklch(0.2_0.01_260/0.22)] transition-[border-color,box-shadow] duration-300 hover:border-border-strong hover:shadow-[0_2px_4px_oklch(0.2_0.01_260/0.06),0_18px_36px_-18px_oklch(0.2_0.01_260/0.3)] dark:shadow-[0_1px_2px_oklch(0_0_0/0.35),0_12px_28px_-18px_oklch(0_0_0/0.7)] dark:hover:shadow-[0_2px_4px_oklch(0_0_0/0.4),0_20px_40px_-18px_oklch(0_0_0/0.8)]"
     >
+      {/*
+        Card shading: a faint wash of the theme's accent green from the top-right corner and a
+        very light, transparent dark shade deepening toward the bottom. Both sit under all
+        content and are barely there, so the card keeps the site's clean surface.
+      */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 -z-20 bg-[radial-gradient(130%_85%_at_100%_0%,color-mix(in_oklch,var(--accent)_9%,transparent),transparent_62%)] opacity-90 transition-opacity duration-500 group-hover:opacity-100 dark:bg-[radial-gradient(130%_85%_at_100%_0%,color-mix(in_oklch,var(--accent)_12%,transparent),transparent_62%)]"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 -z-20 bg-[linear-gradient(to_bottom,transparent_35%,oklch(0.15_0.01_260/0.035))] dark:bg-[linear-gradient(to_bottom,transparent_35%,oklch(0_0_0/0.22))]"
+      />
+      {/*
+        Faint watermark of the opportunity's kind (graduation cap for scholarships, books for
+        courses, trophy for contests, ...), chosen from its category so every new listing gets
+        the right one. Drawn in the text colour at low opacity so it follows light/dark mode,
+        fades out before the text, and warms to the accent on hover like the landing cards.
+      */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-8 top-4 -z-10 w-[200px] text-fg opacity-[0.09] transition-[color,opacity] duration-500 ease-out [mask-image:radial-gradient(circle_at_85%_25%,#000_40%,transparent_78%)] group-hover:text-accent group-hover:opacity-[0.2] dark:opacity-[0.12] dark:group-hover:opacity-[0.26]"
+      >
+        <CategoryArt category={kind} />
+      </div>
+      {/*
+        Corner tag: what kind of opportunity this is, from its category (hover for the full
+        description). A translucent frosted shade, the icon in a soft accent chip, and the
+        name in the theme's deeper green.
+      */}
+      <span
+        title={CATEGORY_META[kind].blurb}
+        className="absolute right-0 top-0 z-10 inline-flex max-w-[78%] items-center gap-2 rounded-bl-2xl border-b border-l border-border/80 bg-surface/70 py-1 pl-1.5 pr-4 text-[11px] leading-none text-fg-muted shadow-[0_6px_16px_-12px_oklch(0.15_0.01_260/0.45)] backdrop-blur-md"
+      >
+        <span className="grid size-[22px] shrink-0 place-items-center rounded-lg bg-accent-soft">
+          <CategoryIcon category={kind} weight="bold" className="size-3 text-accent-ink" />
+        </span>
+        <span className="font-semibold text-accent-ink">{CATEGORY_META[kind].short}</span>
+        <span aria-hidden className="text-fg-subtle">·</span>
+        <span className="truncate">{CATEGORY_META[kind].tagline}</span>
+      </span>
       <div className="flex items-start gap-3.5">
         <OpportunityLogo opp={opp} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-xs text-fg-subtle">
-            {showCategory && (
-              <span className="flex items-center gap-1">
-                <CategoryIcon category={opp.category} className="size-3.5" />
-                {CATEGORY_META[opp.category].singular}
-                <span aria-hidden>·</span>
-              </span>
-            )}
             <span className="truncate">{opp.organization}</span>
           </div>
           <h3 className="mt-0.5 line-clamp-2 min-h-[2.75em] text-[15px] font-semibold leading-snug tracking-tight">
@@ -198,7 +241,7 @@ export function OpportunityCard({
       </div>
 
       {/* Schedule: calendar tile + three aligned lines (date that matters, times, countdown) */}
-      <div className="mt-3 rounded-xl border border-border bg-surface-2/40 p-3">
+      <div className="mt-3 rounded-xl border border-border bg-[color-mix(in_oklch,var(--surface-2)_40%,var(--surface))] p-3">
         <div className="flex items-start gap-3">
           <CalendarTile tile={timing.tile} />
           <div className="min-w-0 flex-1">
