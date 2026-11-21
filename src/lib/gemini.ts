@@ -9,15 +9,16 @@ const MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
   "gemini-3.5-flash",
+  "gemini-3.6-flash",
+  "gemini-3.7-flash",
   "gemini-3.8-flash",
-  "gemini-flash-lite-latest",
-  "gemini-flash-latest",
 ].filter(
   (m, i, a): m is string => !!m && a.indexOf(m) === i,
 );
 
-const PER_MODEL_MS = 35_000;
+const PER_MODEL_MS = 30_000;
 const TOTAL_BUDGET_MS = 100_000;
+const RETRY_DELAY_MS = 1_500;
 
 function client() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -31,29 +32,42 @@ async function generateJSON<T>(parts: Part[], schema: object, system: string): P
   const ai = client();
   const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastErr: unknown;
-  for (const model of MODELS) {
-    const remaining = deadline - Date.now();
-    if (remaining < 3_000) break;
-    try {
-      const res = await ai.models.generateContent({
-        model,
-        contents: [{ role: "user", parts }],
-        config: {
-          systemInstruction: system,
-          responseMimeType: "application/json",
-          responseJsonSchema: schema,
-          temperature: 0.2,
-          abortSignal: AbortSignal.timeout(Math.min(PER_MODEL_MS, remaining)),
-        },
-      });
-      if (!res.text) throw new Error("Empty response from Gemini");
-      return JSON.parse(res.text) as T;
-    } catch (err) {
-      lastErr = err;
-      console.warn(`gemini ${model} failed:`, String(err).slice(0, 200));
-      // Fall through to the next model when this one is missing, busy, rate-limited or too slow.
-      if (!/not found|404|no longer available|not supported|unavailable|high demand|overloaded|503|429|quota|exhausted|abort|timeout|timed out|empty response|json/i.test(String(err))) throw err;
+
+  for (let pass = 0; pass < 2; pass++) {
+    if (pass > 0) {
+      if (deadline - Date.now() < RETRY_DELAY_MS + 3_000) break;
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
     }
+    let sawTransient = false;
+    for (const model of MODELS) {
+      const remaining = deadline - Date.now();
+      if (remaining < 3_000) break;
+      try {
+        const res = await ai.models.generateContent({
+          model,
+          contents: [{ role: "user", parts }],
+          config: {
+            systemInstruction: system,
+            responseMimeType: "application/json",
+            responseJsonSchema: schema,
+            temperature: 0.2,
+            abortSignal: AbortSignal.timeout(Math.min(PER_MODEL_MS, remaining)),
+          },
+        });
+        if (!res.text) throw new Error("Empty response from Gemini");
+        return JSON.parse(res.text) as T;
+      } catch (err) {
+        lastErr = err;
+        const msg = String(err);
+        console.warn(`gemini ${model} failed:`, msg.slice(0, 200));
+        if (/unavailable|high demand|overloaded|503|429|timeout|timed out|abort/i.test(msg)) {
+          sawTransient = true;
+        }
+        // Fall through to the next model when this one is missing, busy, rate-limited or too slow.
+        if (!/not found|404|no longer available|not supported|unavailable|high demand|overloaded|503|429|quota|exhausted|abort|timeout|timed out|empty response|json/i.test(msg)) throw err;
+      }
+    }
+    if (!sawTransient) break;
   }
   throw lastErr ?? new Error("Gemini did not respond in time");
 }
@@ -72,8 +86,15 @@ const RESUME_SCHEMA = {
     location: { type: "string", description: "City, Country if present, else empty" },
     country: { type: "string" },
     summary: { type: "string", description: "2-3 sentence profile summary in second person" },
-    skills: { ...strArr, description: "Concrete technical and domain skills, lowercase, max 25" },
-    interests: { ...strArr, description: "Fields/domains the person is drawn to, lowercase, max 10" },
+    skills: {
+      ...strArr,
+      description:
+        "All concrete technical and domain skills evidenced across the entire resume (skills section, projects, experience, education, certifications), lowercase, max 25",
+    },
+    interests: {
+      ...strArr,
+      description: "Genuine fields/domains clearly evidenced in the resume (not assumptions), lowercase, max 10",
+    },
     experience: {
       type: "array",
       items: {
@@ -82,7 +103,12 @@ const RESUME_SCHEMA = {
         required: ["title", "organization"],
       },
     },
-    suggested_categories: { type: "array", items: { type: "string", enum: [...CATEGORIES] } },
+    suggested_categories: {
+      type: "array",
+      items: { type: "string", enum: [...CATEGORIES] },
+      description:
+        "Most relevant opportunity categories for this person (students: internships, scholarships, courses, hackathons, competitions; professionals: jobs, courses, research)",
+    },
     strengths: { ...strArr, description: "3 short strengths" },
     gaps: { ...strArr, description: "3 short, actionable skill gaps for their goals" },
   },
@@ -105,7 +131,14 @@ export async function analyzeResume(
   return generateJSON<ResumeAnalysis>(
     parts,
     RESUME_SCHEMA,
-    `You are a careful career analyst for an opportunity-matching platform. Extract only facts present in the resume; use empty strings or empty arrays for missing fields. Never invent employers, dates or degrees. "suggested_categories" must reflect what would help this person most (students: internships, scholarships, courses, hackathons; professionals: jobs, courses, research). If the document is not a resume, return empty fields with headline "Not a resume".`,
+    [
+      "You are an expert CV analyst for an opportunity-matching platform.",
+      "Analyze the entire resume—including profile summaries, projects, experience, education, and certifications—to extract all concrete skills and genuine interests backed by clear evidence, not assumptions.",
+      "Extract only supported facts; never invent or hallucinate employers, dates, degrees, or other information.",
+      'Choose "suggested_categories" based on what best fits the person (students: internships, scholarships, courses, hackathons, competitions; professionals: jobs, courses, research).',
+      "Use empty strings or empty arrays for unknown or missing fields and return only the required structured JSON.",
+      'If the document is not a resume, return empty strings/arrays for all other fields and set "headline" to "Not a resume".',
+    ].join(" "),
   );
 }
 
