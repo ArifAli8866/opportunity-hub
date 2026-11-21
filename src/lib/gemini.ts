@@ -302,6 +302,189 @@ const INSIGHT_SCHEMA = {
   required: ["fit_summary", "strengths", "gaps", "tips"],
 };
 
+export type ChatMessage = { role: "user" | "assistant"; content: string };
+
+type ContentTurn = { role: "user" | "model"; parts: Part[] };
+
+function buildChatPrompt({
+  profile,
+  opportunity,
+  topMatches,
+  messages,
+}: {
+  profile: Profile;
+  opportunity?: (Opportunity & { score?: number; reasons?: string[] }) | null;
+  topMatches?: Array<
+    Pick<Opportunity, "title" | "organization" | "category" | "location" | "is_remote" | "reward" | "deadline" | "tags"> & {
+      score: number;
+    }
+  >;
+  messages: ChatMessage[];
+}) {
+  const userProfile = {
+    full_name: profile.full_name,
+    user_type: profile.user_type,
+    headline: profile.headline,
+    current_level: profile.current_level,
+    education: profile.education,
+    location: profile.location,
+    country: profile.country,
+    open_to_remote: profile.open_to_remote,
+    goals: profile.goals,
+    skills: profile.skills,
+    interests: profile.interests,
+    preferred_categories: profile.preferred_categories,
+    experience: profile.experience,
+    resume_summary: profile.resume_summary,
+    ai_strengths: profile.ai_profile?.strengths ?? [],
+    ai_gaps: profile.ai_profile?.gaps ?? [],
+  };
+
+  const contextBlocks = [`USER PROFILE:\n${JSON.stringify(userProfile)}`];
+
+  if (opportunity) {
+    const oppDetails = {
+      category: opportunity.category,
+      title: opportunity.title,
+      organization: opportunity.organization,
+      location: opportunity.location,
+      is_remote: opportunity.is_remote,
+      is_free: opportunity.is_free,
+      reward: opportunity.reward,
+      starts_at: opportunity.starts_at,
+      deadline: opportunity.deadline,
+      tags: opportunity.tags,
+      url: opportunity.url,
+      match_score: opportunity.score ?? null,
+      match_reasons: opportunity.reasons ?? [],
+      description: opportunity.description?.slice(0, 4000) ?? "",
+    };
+    contextBlocks.push(`SELECTED OPPORTUNITY (FULL DETAILS):\n${JSON.stringify(oppDetails)}`);
+  } else if (topMatches?.length) {
+    const compact = topMatches.slice(0, 12).map((m) => ({
+      category: m.category,
+      title: m.title,
+      organization: m.organization,
+      score: m.score,
+      location: m.location,
+      remote: m.is_remote,
+      reward: m.reward,
+      deadline: m.deadline,
+      tags: m.tags.slice(0, 8),
+    }));
+    contextBlocks.push(`USER'S TOP MATCHED OPPORTUNITIES:\n${JSON.stringify(compact)}`);
+  }
+
+  const systemInstruction = [
+    "You are **Wayfind Assistant**, a professional, personalized opportunity advisor. Understand the user's queries and use their profile, conversation history, and available opportunity data to provide relevant guidance. Help them explore opportunities, evaluate their skills and eligibility, identify gaps, and suggest improvements when asked. Answer only what the user asks—be concise, accurate, and never invent information. Don't overwhelm them with unsolicited details. End with one natural, relevant follow-up question to guide their next step.",
+    "",
+    ...contextBlocks,
+  ].join("\n\n");
+
+  const recent = messages.slice(-20);
+  const contents: ContentTurn[] = recent.map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts: [{ text: m.content }],
+  }));
+
+  return { contents, systemInstruction };
+}
+
+/**
+ * Streams Gemini chat tokens live as they are generated, rotating across the
+ * multi-key pool and falling back across models if a failure happens before
+ * the first chunk is emitted.
+ */
+export async function* streamChatWithAssistant(
+  params: {
+    profile: Profile;
+    opportunity?: (Opportunity & { score?: number; reasons?: string[] }) | null;
+    topMatches?: Array<
+      Pick<Opportunity, "title" | "organization" | "category" | "location" | "is_remote" | "reward" | "deadline" | "tags"> & {
+        score: number;
+      }
+    >;
+    messages: ChatMessage[];
+  },
+  signal?: AbortSignal,
+): AsyncGenerator<string> {
+  const { contents, systemInstruction } = buildChatPrompt(params);
+  keyPool(); // Validate at least one API key is configured upfront
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
+  let lastErr: unknown;
+
+  for (let pass = 0; pass < 2; pass++) {
+    if (signal?.aborted) return;
+    if (pass > 0) {
+      if (deadline - Date.now() < RETRY_DELAY_MS + 3_000) break;
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    }
+    let sawTransient = false;
+
+    for (const model of MODELS) {
+      if (signal?.aborted) return;
+      const modelDeadline = Math.min(deadline, Date.now() + PER_MODEL_MS);
+      if (modelDeadline - Date.now() < 3_000) break;
+
+      const triedKeys = new Set<PooledKey>();
+      while (Date.now() < modelDeadline - 1_000) {
+        if (signal?.aborted) return;
+        const key = pickKey(triedKeys);
+        if (!key) break;
+        triedKeys.add(key);
+
+        let emitted = false;
+        key.inflight++;
+        try {
+          const timeoutSignal = AbortSignal.timeout(Math.max(1_000, modelDeadline - Date.now()));
+          const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+
+          const stream = await key.client.models.generateContentStream({
+            model,
+            contents,
+            config: {
+              systemInstruction,
+              temperature: 0.35,
+              abortSignal: combinedSignal,
+            },
+          });
+
+          for await (const chunk of stream) {
+            if (signal?.aborted) return;
+            const delta = chunk.text ?? "";
+            if (delta) {
+              emitted = true;
+              yield delta;
+            }
+          }
+          if (emitted) return;
+          throw new Error("Empty response from Gemini");
+        } catch (err) {
+          if (signal?.aborted) return;
+          if (emitted) throw err;
+          lastErr = err;
+          const kind = classify(err);
+          console.warn(`gemini stream ${model} on key #${key.id} failed:`, String(err).slice(0, 160));
+          if (kind === "fatal") throw err;
+          if (kind === "key") {
+            coolDown(key, err);
+            sawTransient = true;
+            continue; // Try next key on same model
+          }
+          if (/unavailable|high demand|overloaded|503|429|timeout|timed out|abort|quota|exhausted/i.test(String(err))) {
+            sawTransient = true;
+          }
+          break; // Model failure: move to next model
+        } finally {
+          key.inflight--;
+        }
+      }
+    }
+    if (!sawTransient) break;
+  }
+  throw lastErr ?? new Error("Gemini did not respond in time");
+}
+
 export async function generateInsight(profile: Profile, opp: Opportunity): Promise<Insight> {
   const p = {
     type: profile.user_type,
