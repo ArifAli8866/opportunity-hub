@@ -318,8 +318,12 @@ export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
             </div>
           </div>
 
-          {/* Tabs */}
-          <div className="mt-3 flex shrink-0 justify-center gap-1.5 sm:gap-2" role="tablist" aria-label="Steps">
+          {/* Tabs: a four-part segmented control on phones, separate pills from sm up */}
+          <div
+            className="mx-auto mt-2.5 grid w-full max-w-md shrink-0 grid-cols-4 gap-1 rounded-2xl border border-border bg-surface/80 p-1 shadow-[var(--shadow)] backdrop-blur sm:mt-3 sm:flex sm:max-w-none sm:justify-center sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none"
+            role="tablist"
+            aria-label="Steps"
+          >
             {NODES.map((node, i) => {
               const f = clamp((p - stepStart(i)) / STEP);
               const on = (inStep && active === i) || (p >= OUTRO && i === NODES.length - 1);
@@ -331,13 +335,16 @@ export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
                   aria-selected={on}
                   onClick={() => goTo(i)}
                   className={cn(
-                    "relative flex items-center gap-1.5 overflow-hidden rounded-full border px-3 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm",
-                    on ? "border-border-strong bg-surface text-fg" : "border-border bg-surface/60 text-fg-muted hover:text-fg",
+                    "relative flex min-w-0 flex-col items-center gap-0.5 overflow-hidden rounded-xl px-1 pb-2 pt-1.5 text-[12px] font-medium leading-tight transition-colors",
+                    "sm:flex-row sm:gap-1.5 sm:rounded-full sm:border sm:px-4 sm:py-2 sm:text-sm",
+                    on
+                      ? "bg-accent-soft/70 text-fg sm:border-border-strong sm:bg-surface"
+                      : "text-fg-muted hover:text-fg sm:border-border sm:bg-surface/60",
                   )}
                 >
-                  <b className={cn("font-mono text-[11px]", on ? "text-accent-ink" : "text-fg-subtle")}>{node.n}</b>
-                  {node.tab}
-                  <i className="absolute inset-x-3 bottom-0 h-[2px] origin-left bg-accent" style={{ transform: `scaleX(${f})` }} />
+                  <b className={cn("font-mono text-[10px] sm:text-[11px]", on ? "text-accent-ink" : "text-fg-subtle")}>{node.n}</b>
+                  <span className="truncate">{node.tab}</span>
+                  <i className="absolute inset-x-3 bottom-0 h-[2px] origin-left rounded-full bg-accent" style={{ transform: `scaleX(${f})` }} />
                 </button>
               );
             })}
