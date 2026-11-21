@@ -86,7 +86,7 @@ export function Hero({ signedIn, total }: { signedIn: boolean; total: number | n
       </motion.div>
 
       {/* Hills + rising preview */}
-      <div className="relative mt-16 h-[560px] md:mt-20 md:h-[680px]">
+      <div className="relative mt-10 h-[560px] md:mt-20 md:h-[680px]">
         <motion.svg
           aria-hidden="true"
           style={{ y: hillsBackY }}
@@ -105,7 +105,7 @@ export function Hero({ signedIn, total }: { signedIn: boolean; total: number | n
 
         <motion.div
           style={{ y: mockY, scale: mockScale }}
-          className="absolute inset-x-0 top-0 z-[25] mx-auto w-[min(92vw,600px)] origin-top drop-shadow-[0_30px_60px_oklch(0.3_0.08_160/0.35)]"
+          className="absolute inset-x-0 top-0 z-40 mx-auto w-[min(92vw,600px)] md:z-[25] origin-top drop-shadow-[0_30px_60px_oklch(0.3_0.08_160/0.35)]"
         >
           <FeedPreview />
         </motion.div>

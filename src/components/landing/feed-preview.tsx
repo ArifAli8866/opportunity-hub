@@ -46,8 +46,8 @@ export const FeedPreview = memo(function FeedPreview() {
   return (
     <div className="relative">
       <div className="rounded-[2rem] border border-border bg-surface/80 p-2 shadow-soft backdrop-blur">
-        <div className="rounded-[1.6rem] border border-border bg-bg p-4 sm:p-5">
-          <div className="mb-4 flex items-center justify-between">
+        <div className="rounded-[1.6rem] border border-border bg-bg p-3.5 sm:p-5">
+          <div className="mb-3.5 flex items-center justify-between gap-3 sm:mb-4">
             <div>
               <p className="text-[13px] font-medium">For you</p>
               <p className="text-xs text-fg-subtle">Ranked against your resume</p>
@@ -60,28 +60,31 @@ export const FeedPreview = memo(function FeedPreview() {
               Live
             </span>
           </div>
-          <ul className="grid gap-2">
+          <ul className="grid grid-cols-1 gap-2">
             {items.map((i) => (
               <motion.li
                 layout
                 key={i.id}
                 transition={{ type: "spring", stiffness: 100, damping: 20 }}
-                className="flex items-center gap-3 rounded-2xl border border-border bg-surface px-3 py-2.5"
+                className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-border bg-surface px-2.5 py-2.5 sm:gap-3 sm:px-3"
               >
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-fg-muted">
+                <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-surface-2 text-fg-muted sm:size-9">
                   <CategoryIcon category={i.cat} className="size-[18px]" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium">{i.title}</p>
-                  <p className="flex items-center gap-1 truncate text-[11.5px] text-fg-subtle">
-                    {i.org} <span aria-hidden>·</span> <MapPin size={11} /> {i.where}
+                  <p className="flex min-w-0 items-center gap-1 text-[11.5px] text-fg-subtle">
+                    <span className="shrink-0">{i.org}</span>
+                    <span aria-hidden className="shrink-0">·</span>
+                    <MapPin size={11} className="shrink-0" />
+                    <span className="truncate">{i.where}</span>
                   </p>
                 </div>
                 <motion.span
                   key={i.score}
                   initial={{ opacity: 0.4, y: -3 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="font-mono text-xs font-semibold tabular-nums text-accent-ink"
+                  className="shrink-0 font-mono text-xs font-semibold tabular-nums text-accent-ink"
                 >
                   {i.score}%
                 </motion.span>
@@ -91,6 +94,8 @@ export const FeedPreview = memo(function FeedPreview() {
         </div>
       </div>
 
+      {/* Phones: centred under the card and fully on screen. sm+: tucked off the bottom-left corner. */}
+      <div className="pointer-events-none absolute inset-x-3 -bottom-8 flex justify-center sm:inset-x-auto sm:-bottom-6 sm:-left-10 sm:justify-start">
       <AnimatePresence>
         {toast && (
           <motion.div
@@ -98,7 +103,7 @@ export const FeedPreview = memo(function FeedPreview() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.96 }}
             transition={{ type: "spring", stiffness: 380, damping: 18 }}
-            className="absolute -bottom-6 -left-4 flex max-w-[260px] items-center gap-3 rounded-2xl border border-border bg-surface p-3 shadow-soft sm:-left-10"
+            className="pointer-events-auto flex w-full max-w-[300px] items-center gap-3 rounded-2xl border border-border bg-surface p-3 shadow-soft sm:w-auto sm:max-w-[260px]"
           >
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-fg text-bg">
               <Bell size={14} weight="fill" />
@@ -110,6 +115,7 @@ export const FeedPreview = memo(function FeedPreview() {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 });
