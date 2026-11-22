@@ -1,226 +1,286 @@
 "use client";
 
-// Pricing: one centred card over a tall accent gradient. A notch tab hangs from the
-// card's top edge, a segmented switch slides a dark pill between plans, and the price,
-// quota bar and checklist blur-swap when the plan changes.
+// Pricing (after the 21st.dev "pricing" block): three cards with the popular one in the
+// middle, lifted and outlined; on desktop the side cards settle in slightly smaller,
+// tilted toward the centre. A Monthly / Annual switch rolls the prices (NumberFlow) and
+// bursts emerald confetti when annual is turned on. Built on the project's own pieces
+// (motion, phosphor icons, theme tokens) rather than shadcn/radix/lucide.
 
-import { ArrowRight, Check } from "@phosphor-icons/react";
-import { AnimatePresence, motion } from "motion/react";
+import { ArrowRight, Check, Star } from "@phosphor-icons/react";
+import NumberFlow from "@number-flow/react";
+import confetti from "canvas-confetti";
+import { motion } from "motion/react";
 import Link from "next/link";
-import { useState } from "react";
-import { LogoMark } from "@/components/logo";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { SectionHeading } from "@/components/landing/section-heading";
 import { cn } from "@/lib/utils";
 
 type Plan = {
   id: string;
-  label: string;
-  price: string;
-  per: string;
-  quotaLabel: string;
-  quotaValue: string;
-  quota: number;
+  name: string;
+  /** Monthly price in USD; null = custom. */
+  monthly: number | null;
+  /** Per-month price when billed annually. */
+  yearly: number | null;
+  note: { monthly: string; yearly: string };
   features: string[];
+  description: string;
   cta: string;
+  href: string;
+  popular?: boolean;
+  badge?: string;
 };
 
 const PLANS: Plan[] = [
   {
     id: "free",
-    label: "Free",
-    price: "$0",
-    per: "forever",
-    quotaLabel: "AI fit analyses",
-    quotaValue: "5 per day",
-    quota: 0.18,
+    name: "Free",
+    monthly: 0,
+    yearly: 0,
+    note: { monthly: "free forever", yearly: "free forever" },
     features: [
       "All eight categories, every source",
       "Resume analysis with Gemini",
       "Match scores for every listing",
       "In-app notifications for new matches",
       "Save and track applications",
+      "5 AI fit analyses a day",
     ],
+    description: "For every student getting started.",
     cta: "Start free",
+    href: "/signup",
   },
   {
     id: "pro",
-    label: "Pro",
-    price: "$4",
-    per: "per month",
-    quotaLabel: "AI fit analyses",
-    quotaValue: "Unlimited",
-    quota: 1,
+    name: "Pro",
+    monthly: 4,
+    yearly: 3,
+    note: { monthly: "billed monthly", yearly: "$36 billed yearly" },
     features: [
       "Everything in Free",
       "Unlimited AI fit analyses",
       "Daily email digest of new matches",
       "Deadline reminders",
       "Resume feedback per opportunity",
+      "Early access to new features",
     ],
+    description: "For students applying seriously this season.",
     cta: "Join and get notified",
+    href: "/signup",
+    popular: true,
+    badge: "Coming soon",
+  },
+  {
+    id: "campus",
+    name: "Campus & partners",
+    monthly: null,
+    yearly: null,
+    note: { monthly: "tailored to you", yearly: "tailored to you" },
+    features: [
+      "We list your events, hackathons and programmes",
+      "Shown to students whose profile matches",
+      "Reach students across Pakistan and beyond",
+      "A direct line to the Wayfind team",
+    ],
+    description: "For universities, societies and organisers.",
+    cta: "Contact us",
+    href: "#contact",
   },
 ];
 
-const spring = { type: "spring", stiffness: 380, damping: 32 } as const;
-const blurSwap = {
-  initial: { opacity: 0, filter: "blur(8px)", y: 6 },
-  animate: { opacity: 1, filter: "blur(0px)", y: 0 },
-  exit: { opacity: 0, filter: "blur(8px)", y: -6 },
-};
+const EMERALD = ["#10b981", "#34d399", "#6ee7b7", "#a7f3d0", "#047857"];
 
-function Rise({ children, delay = 0, className }: { children: React.ReactNode; delay?: number; className?: string }) {
-  return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, y: 24, filter: "blur(10px)" }}
-      whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      viewport={{ once: true, margin: "-12% 0px" }}
-      transition={{ type: "spring", stiffness: 90, damping: 20, delay }}
-    >
-      {children}
-    </motion.div>
+const noop = () => () => {};
+function useIsDesktop() {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia("(min-width: 768px)");
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia("(min-width: 768px)").matches,
+    () => false,
   );
 }
 
 export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
-  const [planId, setPlanId] = useState("free");
-  const plan = PLANS.find((p) => p.id === planId) ?? PLANS[0];
+  const [annual, setAnnual] = useState(false);
+  const isDesktop = useIsDesktop();
+  const switchRef = useRef<HTMLButtonElement>(null);
+  const reduced = useSyncExternalStore(noop, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
+
+  const toggle = () => {
+    const next = !annual;
+    setAnnual(next);
+    if (next && switchRef.current && !reduced) {
+      const r = switchRef.current.getBoundingClientRect();
+      confetti({
+        particleCount: 50,
+        spread: 60,
+        origin: { x: (r.left + r.width / 2) / window.innerWidth, y: (r.top + r.height / 2) / window.innerHeight },
+        colors: EMERALD,
+        ticks: 200,
+        gravity: 1.2,
+        decay: 0.94,
+        startVelocity: 30,
+        shapes: ["circle"],
+        disableForReducedMotion: true,
+      });
+    }
+  };
 
   return (
-    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden pt-8 md:pt-10">
-      {/* Tall accent wash behind the card */}
+    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+      {/* soft accent wash behind the cards */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 top-[22%] -z-10 [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]"
+        className="pointer-events-none absolute inset-x-0 bottom-0 top-[30%] -z-10 [mask-image:linear-gradient(to_right,transparent,black_15%,black_85%,transparent)]"
         style={{
           background:
-            "linear-gradient(to bottom, var(--bg) 0%, color-mix(in oklab, var(--accent) 22%, var(--bg)) 18%, color-mix(in oklab, var(--accent) 70%, var(--bg)) 40%, var(--accent) 56%, var(--accent-ink) 70%, color-mix(in oklab, var(--accent) 30%, var(--bg)) 86%, var(--bg) 100%)",
+            "radial-gradient(60% 55% at 50% 45%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 70%)",
         }}
       />
 
-      <div className="px-4">
-        <SectionHeading
-          id="pricing-title"
-          eyebrow="Pricing"
-          title={
-            <>
-              One feed.
-              <br />
-              Free to start.
-            </>
-          }
-          subtitle={
-            <>
-              Every category and every source, no card needed. Pro adds unlimited AI and email alerts.
-              <span className="mt-3 block text-xs text-fg-subtle">Pro is coming soon. Join free now and we’ll let you know the day it’s ready.</span>
-            </>
-          }
-        />
+      <SectionHeading
+        id="pricing-title"
+        eyebrow="Pricing"
+        title={
+          <>
+            Simple pricing.
+            <br />
+            Free to start.
+          </>
+        }
+        subtitle="Every category and every source is free, no card needed. Pro adds unlimited AI and email alerts when it launches."
+      />
+
+      {/* Billing switch */}
+      <div className="mt-10 flex items-center justify-center gap-3 text-sm font-medium">
+        <span className={cn("transition-colors", annual ? "text-fg-muted" : "text-fg")}>Monthly</span>
+        <button
+          ref={switchRef}
+          type="button"
+          role="switch"
+          aria-checked={annual}
+          aria-label="Annual billing"
+          onClick={toggle}
+          className={cn(
+            "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25",
+            annual ? "bg-accent" : "bg-border-strong",
+          )}
+        >
+          <motion.span
+            layout
+            transition={{ type: "spring", stiffness: 500, damping: 32 }}
+            className={cn("block size-6 rounded-full bg-surface shadow-[0_1px_3px_oklch(0.2_0.02_260/0.3)]", annual && "ml-auto")}
+          />
+        </button>
+        <span className={cn("transition-colors", annual ? "text-fg" : "text-fg-muted")}>
+          Annual billing <span className="text-accent-ink">(Save 25%)</span>
+        </span>
       </div>
 
-      <Rise delay={0.2} className="relative mx-auto mt-20 w-full max-w-[420px] px-4 md:mt-28">
-        <div className="relative rounded-[2.5rem] bg-surface px-6 pb-8 pt-16 shadow-[0_30px_80px_-30px_oklch(0.2_0.05_162/0.45)] sm:px-10 sm:pb-10">
-          {/* Notch */}
-          <div className="absolute left-1/2 top-0 flex h-12 -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-b-[1.25rem] bg-fg pl-2 pr-5 text-sm font-medium text-bg">
-            <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-bg/15" />
-            Wayfind for students
-          </div>
+      {/* Cards */}
+      <div className="mx-auto mt-12 grid max-w-6xl grid-cols-1 gap-5 [perspective:1400px] md:grid-cols-3 md:items-center md:gap-4">
+        {PLANS.map((plan, index) => {
+          const side = index !== 1;
+          const price = annual ? plan.yearly : plan.monthly;
+          return (
+            <motion.div
+              key={plan.id}
+              initial={{ y: 50, opacity: 1 }}
+              whileInView={
+                isDesktop
+                  ? {
+                      y: plan.popular ? -20 : 0,
+                      opacity: 1,
+                      x: index === 2 ? -30 : index === 0 ? 30 : 0,
+                      scale: side ? 0.94 : 1,
+                      rotateY: index === 0 ? 10 : index === 2 ? -10 : 0,
+                    }
+                  : { y: 0 }
+              }
+              viewport={{ once: true, margin: "-10% 0px" }}
+              transition={{ type: "spring", stiffness: 100, damping: 30, delay: 0.25, opacity: { duration: 0.5 } }}
+              className={cn(
+                "relative flex flex-col rounded-[1.75rem] bg-surface p-7 text-center shadow-[var(--shadow)]",
+                plan.popular ? "z-10 ring-2 ring-accent" : "z-0 ring-1 ring-border md:mt-5",
+                index === 0 && "origin-right",
+                index === 2 && "origin-left",
+              )}
+            >
+              {plan.popular && (
+                <div className="absolute right-0 top-0 flex items-center gap-1 rounded-bl-2xl rounded-tr-[1.6rem] bg-accent px-3 py-1 text-xs font-semibold text-accent-fg">
+                  <Star size={13} weight="fill" /> Popular
+                </div>
+              )}
 
-          {/* Plan switch */}
-          <div role="tablist" aria-label="Plan" className="grid grid-cols-2 rounded-xl bg-bg-subtle p-1">
-            {PLANS.map((p) => {
-              const on = p.id === planId;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setPlanId(p.id)}
+              <div className="flex flex-1 flex-col">
+                <p className="flex items-center justify-center gap-2 text-sm font-semibold uppercase tracking-[0.14em] text-fg-muted">
+                  {plan.name}
+                  {plan.badge && (
+                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-accent-ink">
+                      {plan.badge}
+                    </span>
+                  )}
+                </p>
+
+                <div className="mt-6 flex items-center justify-center gap-x-2">
+                  <span className="text-5xl font-bold tracking-tight">
+                    {price === null ? (
+                      "Custom"
+                    ) : (
+                      <NumberFlow
+                        value={price}
+                        format={{ style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 0 }}
+                        transformTiming={{ duration: 500, easing: "ease-out" }}
+                        willChange
+                        className="tabular-nums"
+                      />
+                    )}
+                  </span>
+                  {price !== null && price > 0 && (
+                    <span className="text-sm font-semibold leading-6 tracking-wide text-fg-muted">/ month</span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs leading-5 text-fg-subtle">{annual ? plan.note.yearly : plan.note.monthly}</p>
+
+                <ul className="mt-6 flex flex-col gap-2.5 text-left">
+                  {plan.features.map((f) => (
+                    <li key={f} className="flex items-start gap-2.5 text-[15px]">
+                      <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-ink">
+                        <Check size={11} weight="bold" />
+                      </span>
+                      <span className="text-fg-muted">{f}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <hr className="my-6 w-full border-border" />
+
+                <Link
+                  href={plan.id === "free" && signedIn ? "/dashboard" : plan.href}
                   className={cn(
-                    "relative h-9 rounded-[0.6rem] text-sm font-medium transition-colors duration-200",
-                    on ? "text-bg" : "text-fg-muted hover:text-fg",
+                    "group mt-auto inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-base font-semibold tracking-tight transition-all duration-300",
+                    "hover:ring-2 hover:ring-accent hover:ring-offset-2 hover:ring-offset-surface",
+                    plan.popular
+                      ? "bg-accent text-accent-fg"
+                      : "bg-surface text-fg ring-1 ring-border hover:bg-accent hover:text-accent-fg",
                   )}
                 >
-                  {on && <motion.span layoutId="plan-pill" transition={spring} className="absolute inset-0 rounded-[0.6rem] bg-fg" />}
-                  <span className="relative">{p.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Price */}
-          <div className="relative mt-6 flex h-[88px] items-center justify-center">
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.p key={plan.id} {...blurSwap} transition={{ duration: 0.28 }} className="flex items-baseline gap-2">
-                <span className="text-7xl font-semibold tracking-tighter">{plan.price}</span>
-                <span className="text-base font-medium text-fg-subtle">{plan.per}</span>
-              </motion.p>
-            </AnimatePresence>
-          </div>
-
-          {/* Quota box */}
-          <div className="mt-5 rounded-2xl bg-bg-subtle px-4 py-3.5 text-left">
-            <div className="flex items-center justify-between text-sm font-medium">
-              <span>{plan.quotaLabel}</span>
-              {plan.id === "pro" && (
-                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent-ink">Coming soon</span>
-              )}
-            </div>
-            <div className="mt-2 flex items-center gap-3">
-              <div className="h-2 flex-1 overflow-hidden rounded-full bg-border">
-                <motion.div
-                  className="h-full rounded-full bg-gradient-to-r from-accent/70 to-accent"
-                  initial={false}
-                  animate={{ width: `${plan.quota * 100}%` }}
-                  transition={{ type: "spring", stiffness: 120, damping: 22 }}
-                />
+                  {plan.id === "free" && signedIn ? "Open your dashboard" : plan.cta}
+                  <ArrowRight size={16} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
+                </Link>
+                <p className="mt-5 text-xs leading-5 text-fg-subtle">{plan.description}</p>
               </div>
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.span key={plan.id} {...blurSwap} transition={{ duration: 0.22 }} className="text-xs text-fg-subtle">
-                  {plan.quotaValue}
-                </motion.span>
-              </AnimatePresence>
-            </div>
-          </div>
+            </motion.div>
+          );
+        })}
+      </div>
 
-          {/* Features */}
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.ul key={plan.id} className="mt-6 grid gap-3.5 text-left" initial="initial" animate="animate" exit="exit">
-              {plan.features.map((f, i) => (
-                <motion.li
-                  key={f}
-                  variants={blurSwap}
-                  transition={{ duration: 0.26, delay: i * 0.035 }}
-                  className="flex items-center gap-3 text-[15px]"
-                >
-                  <span className="grid size-5 shrink-0 place-items-center rounded-full border border-border-strong text-fg-subtle">
-                    <Check size={10} weight="bold" />
-                  </span>
-                  {f}
-                </motion.li>
-              ))}
-            </motion.ul>
-          </AnimatePresence>
-
-          {/* CTA */}
-          <Link
-            href={signedIn ? "/dashboard" : "/signup"}
-            className="group mt-8 flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-fg text-[15px] font-semibold text-bg transition-transform active:scale-[0.98]"
-          >
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span key={signedIn ? "dash" : plan.id} {...blurSwap} transition={{ duration: 0.22 }}>
-                {signedIn ? "Open your dashboard" : plan.cta}
-              </motion.span>
-            </AnimatePresence>
-            <ArrowRight size={16} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
-          </Link>
-        </div>
-
-        <p className="mx-auto mt-8 max-w-sm pb-24 text-center text-sm leading-relaxed text-fg-muted md:pb-32">
-          Prices in USD. Pro billing isn’t live yet, so nobody is charged today.
-        </p>
-      </Rise>
+      <p className="mx-auto mt-10 max-w-md text-center text-sm leading-relaxed text-fg-muted">
+        Prices in USD. Pro billing isn’t live yet, so nobody is charged today.
+      </p>
     </section>
   );
 }
