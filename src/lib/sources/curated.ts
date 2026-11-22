@@ -1,4 +1,5 @@
 import type { Category, OpportunityInput } from "../types";
+import { proseDetails } from "../details";
 import { extractTags } from "../skills";
 
 /**
@@ -84,6 +85,26 @@ const ITEMS: Curated[] = [
   { id: "picoctf", category: "competitions", title: "picoCTF", organization: "Carnegie Mellon University", description: "Free capture-the-flag cybersecurity competition and practice platform for students.", url: "https://picoctf.org/", location: "Online", remote: true, reward: "Prizes", extraTags: ["security", "beginner friendly"] },
 ];
 
+function curatedDetails(i: Curated) {
+  const d = proseDetails(i.description);
+  // Money first: the entry's own reward text ("Fully funded", "Paid certificate · free audit"),
+  // else what the description says (funding), else the cost.
+  const money = i.reward ?? d.funding ?? (i.free === false ? "Paid" : "Free");
+  const where = /online|remote/i.test(i.location) ? "Online" : i.location;
+  const lines = [
+    [money, i.category === "courses" ? null : where].filter(Boolean).join(" · "),
+    [d.level, d.duration].filter(Boolean).join(" · "),
+    d.eligibility ? `For ${d.eligibility.replace(/[,\s]+$/, "")}` : null,
+    // Sentences from the entry, skipping any that only repeat who it is for.
+    ...i.description
+      .split(/(?<=[.!?])\s+/)
+      .map((x) => x.trim().replace(/\.$/, ""))
+      .filter((x) => !d.eligibility || !x.toLowerCase().includes(d.eligibility.toLowerCase().slice(0, 40))),
+  ];
+  const points = [...new Set(lines.filter((x): x is string => !!x && x.length > 2))].slice(0, 3);
+  return { ...d, points: points.map((p) => (p.length > 100 ? `${p.slice(0, 99).trimEnd()}…` : p)) };
+}
+
 export function getCurated(): OpportunityInput[] {
   return ITEMS.map((i) => ({
     source: "curated",
@@ -99,6 +120,8 @@ export function getCurated(): OpportunityInput[] {
     is_free: i.free ?? true,
     reward: i.reward ?? null,
     tags: [...new Set([...extractTags(i.title, i.description), ...(i.extraTags ?? [])])],
+    // Facts read from the entry's own text and fields (level, funding, who it is for, cost).
+    details: curatedDetails(i),
     starts_at: null,
     deadline: null,
     posted_at: null,

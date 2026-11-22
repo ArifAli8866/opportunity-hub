@@ -1,3 +1,5 @@
+import type { OpportunityDetails } from "./details";
+
 export const CATEGORIES = [
   "internships",
   "jobs",
@@ -35,7 +37,14 @@ export type Opportunity = {
 };
 
 /** Shape produced by source fetchers before it hits the DB. */
-export type OpportunityInput = Omit<Opportunity, "id" | "created_at" | "ends_at"> & { ends_at?: string | null };
+export type OpportunityInput = Omit<Opportunity, "id" | "created_at" | "ends_at"> & {
+  ends_at?: string | null;
+  /**
+   * Facts a fetcher read from the source (src/lib/details.ts). Not a column: the sync writes
+   * `details.points` as the first lines of `description`, where the card reads them back.
+   */
+  details?: OpportunityDetails;
+};
 
 export type Profile = {
   id: string;

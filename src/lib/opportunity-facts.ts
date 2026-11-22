@@ -1,3 +1,4 @@
+import { readFacts } from "./details";
 import type { Category, Opportunity } from "./types";
 
 /**
@@ -322,4 +323,24 @@ export function opportunityChips(o: Opp): Chip[] {
     chips.push({ kind: "cost", label: "Cost", text: o.is_free ? free : "Paid", tone: o.is_free ? "accent" : "neutral" });
   }
   return chips;
+}
+
+/**
+ * The 2-4 short "what is this about" lines on a card. The sync stores them as the first "• "
+ * lines of the description (facts read from the source, see src/lib/details.ts). Rows saved
+ * before that fall back to the prize/cost facts and the first sentence of the description,
+ * so no card is ever empty.
+ */
+export function cardPoints(o: Opp & { description?: string | null }): string[] {
+  const { points: stored, body } = readFacts(o.description);
+  const points = stored.slice(0, 4);
+  if (points.length >= 2) return points;
+  const chips = opportunityChips(o).map((c) => (c.kind === "cost" ? c.text : `${c.label}: ${c.text}`));
+  const first = body
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((x) => x.replace(/^•\s*/, "").trim())
+    .find((x) => x.length > 20);
+  const out = [...points];
+  for (const p of [...chips, first]) if (p && !out.some((q) => q.toLowerCase() === p.toLowerCase())) out.push(p.length > 100 ? `${p.slice(0, 99).trimEnd()}…` : p);
+  return out.slice(0, 3);
 }

@@ -1,4 +1,5 @@
 import type { OpportunityInput } from "../types";
+import { factDetails, htmlToText } from "../details";
 import { extractTags } from "../skills";
 import { politeJSON } from "./polite";
 
@@ -11,6 +12,7 @@ import { politeJSON } from "./polite";
 type LearningPath = {
   uid: string;
   title: string;
+  summary?: string;
   url: string;
   duration_in_minutes: number;
   levels: string[];
@@ -56,7 +58,13 @@ export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
         category: "courses",
         title: p.title,
         organization: "Microsoft Learn",
-        description: `Free, self-paced learning path · ${p.number_of_children} modules · ${length} · ${level}${products.length ? ` · ${products.slice(0, 3).join(", ")}` : ""}.`,
+        // Microsoft's own one-paragraph summary of the path, then the facts.
+        description: [
+          htmlToText(p.summary, 600),
+          `Free, self-paced learning path · ${p.number_of_children} modules · ${length} · ${level}${products.length ? ` · ${products.slice(0, 3).join(", ")}` : ""}. Earn a Microsoft Learn badge on completion.`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
         url: p.url.replace(/\?WT\.mc_id=api_CatalogApi$/, ""),
         logo_url: null,
         location: "Online",
@@ -69,6 +77,15 @@ export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
             ...(level === "Beginner" ? ["beginner friendly"] : []),
           ]),
         ],
+        details: factDetails(
+          [
+            `Free · self-paced · ${level}`,
+            `${p.number_of_children} module${p.number_of_children === 1 ? "" : "s"} · ${length}`,
+            products.length ? `Covers: ${products.slice(0, 3).join(", ")}` : null,
+            "Microsoft Learn badge on completion",
+          ],
+          { format: "Self-paced", level, duration: length },
+        ),
         starts_at: null,
         deadline: null,
         posted_at: null,

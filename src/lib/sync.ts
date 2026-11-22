@@ -2,9 +2,14 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildMatcher, type MatchableOpportunity } from "./matching";
 import { fetchAllSources, SOURCES, TIERS, type Tier } from "./sources";
+import { withFacts } from "./details";
+import { verifiedCategory } from "./source-categories";
+import { isTechRole } from "./tech";
 import type { Profile } from "./types";
 
 const MATCH_MIN = 35;
+/** Sources whose every listing is a job; their titles must be tech roles. */
+const JOB_BOARDS = new Set(["arbeitnow", "remotive"]);
 const NOTIFY_MIN = 70;
 const MAX_MATCHES = 300;
 
@@ -13,15 +18,42 @@ export async function syncOpportunities(admin: SupabaseClient, tier: Tier = "all
   const { data: run } = await admin.from("sync_runs").insert({}).select("id").single();
   const { items, results } = await fetchAllSources(tier);
 
+  // Check each listing's category against what its source may publish (see source-categories.ts).
+  const fixed: string[] = [];
+  const checked = items.flatMap((i) => {
+    // Tech only (fetchers already filter; this is the safety net for every job board).
+    if (JOB_BOARDS.has(i.source) && !isTechRole(i.title)) return [];
+    const category = verifiedCategory(i.source, i.category);
+    if (category !== i.category) fixed.push(`${i.source}:${i.external_id} ${i.category} -> ${category ?? "dropped"}`);
+    return category ? [{ ...i, category }] : [];
+  });
+  if (fixed.length) console.warn(`sync: corrected ${fixed.length} categories`, fixed.slice(0, 20));
+
   // de-duplicate within the batch
   // ends_at is optional per source; send an explicit null so every row has the same columns.
-  const unique = [...new Map(items.map((i) => [`${i.source}:${i.external_id}`, { ...i, ends_at: i.ends_at ?? null }])).values()];
+  const unique = [
+    ...new Map(
+      checked.map(({ details, ...i }) => [
+        `${i.source}:${i.external_id}`,
+        // The card points are stored as the first lines of the description (see details.ts).
+        { ...i, description: withFacts(i.description, details?.points), ends_at: i.ends_at ?? null },
+      ]),
+    ).values(),
+  ];
   let upserted = 0;
   for (let i = 0; i < unique.length; i += 500) {
     const chunk = unique.slice(i, i + 500);
     const { error } = await admin.from("opportunities").upsert(chunk, { onConflict: "source,external_id" });
     if (error) throw new Error(`Upsert failed: ${error.message}`);
     upserted += chunk.length;
+  }
+
+  // Tech only: remove job-board listings saved earlier that do not pass the tech check
+  // (src/lib/tech.ts), so tightening the rule takes effect on the next run, not hours later.
+  const { data: jobRows } = await admin.from("opportunities").select("id, title").in("source", [...JOB_BOARDS]);
+  const nonTech = (jobRows ?? []).filter((r) => !isTechRole(r.title)).map((r) => r.id as string);
+  for (let i = 0; i < nonTech.length; i += 200) {
+    await admin.from("opportunities").delete().in("id", nonTech.slice(i, i + 200));
   }
 
   // Drop rows from sources we no longer pull (e.g. LeetCode, CodeChef, Coursera were removed
