@@ -1,6 +1,6 @@
 import type { OpportunityInput } from "../types";
 import { extractTags } from "../skills";
-import { htmlToText, jobDetails } from "../details";
+import { buildJobDescription, decodeEntities, htmlToText, jobDetails } from "../details";
 import { isTechRole } from "../tech";
 import { getJSON } from "./http";
 
@@ -37,22 +37,27 @@ export async function fetchArbeitnow(pages = 4): Promise<OpportunityInput[]> {
       const isIntern = /\bintern(ship)?\b|praktik|werkstudent|working student|trainee|ausbildung|student college/i.test(`${j.title} ${types}`);
       // Lever's public demo company posts fake "testing jobs"; never show them.
       if (/lever implementation training|these jobs are testing jobs/i.test(`${j.company_name} ${j.description}`)) continue;
-      const description = htmlToText(j.description, 3000);
+      const title = decodeEntities(j.title).trim();
+      const org = decodeEntities(j.company_name).trim();
+      const location = j.location || (j.remote ? "Remote" : null);
+      const details = jobDetails({ title, html: j.description, types: j.job_types });
+      const fullPlain = htmlToText(j.description, 12_000);
+      const description = buildJobDescription({ html: j.description, details, location, isRemote: j.remote });
       out.push({
         source: "arbeitnow",
         external_id: j.slug,
         category: isIntern ? "internships" : "jobs",
-        title: j.title,
-        organization: j.company_name,
+        title,
+        organization: org,
         description,
         url: j.url,
         logo_url: null,
-        location: j.location || (j.remote ? "Remote" : null),
+        location,
         is_remote: j.remote,
         is_free: true,
-        reward: null,
-        tags: extractTags(j.title, j.tags.join(" "), description),
-        details: jobDetails({ title: j.title, html: j.description, types: j.job_types }),
+        reward: details.salary ?? null,
+        tags: extractTags(title, j.tags.join(" "), fullPlain),
+        details,
         starts_at: null,
         deadline: null,
         posted_at: new Date(j.created_at * 1000).toISOString(),

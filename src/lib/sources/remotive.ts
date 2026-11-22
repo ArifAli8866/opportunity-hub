@@ -1,6 +1,6 @@
 import type { OpportunityInput } from "../types";
 import { extractTags } from "../skills";
-import { htmlToText, jobDetails } from "../details";
+import { buildJobDescription, decodeEntities, htmlToText, jobDetails } from "../details";
 import { isTechRole } from "../tech";
 import { getJSON } from "./http";
 
@@ -25,27 +25,32 @@ export async function fetchRemotive(): Promise<OpportunityInput[]> {
   // Tech roles only, judged by the title like every job board (see src/lib/tech.ts).
   const techJobs = data.jobs.filter((j) => isTechRole(j.title));
   return techJobs.map((j) => {
-    const isIntern = /intern(ship)?\b|trainee|apprentice/i.test(j.title) || j.job_type === "internship";
+    const title = decodeEntities(j.title).trim();
+    const org = decodeEntities(j.company_name).trim();
+    const isIntern = /intern(ship)?\b|trainee|apprentice/i.test(title) || j.job_type === "internship";
     // Company jobs are jobs even when the title says "Research"; see arbeitnow.ts.
-    const description = htmlToText(j.description, 3000);
+    const location = j.candidate_required_location || "Remote";
+    const details = jobDetails({ title, html: j.description, types: [j.job_type], salary: j.salary });
+    const fullPlain = htmlToText(j.description, 12_000);
+    const description = buildJobDescription({ html: j.description, details, location, isRemote: true });
     return {
       source: "remotive",
       external_id: String(j.id),
       category: isIntern ? "internships" : "jobs",
-      title: j.title,
-      organization: j.company_name,
+      title,
+      organization: org,
       description,
       url: j.url,
       logo_url: j.company_logo ?? null,
-      location: j.candidate_required_location || "Remote",
+      location,
       is_remote: true,
       is_free: true,
-      reward: j.salary || null,
-      tags: [...new Set([...extractTags(j.title, j.category, j.tags.join(" "), description), ...(j.job_type ? [j.job_type.replace("_", " ")] : [])])],
+      reward: j.salary || details.salary || null,
+      tags: [...new Set([...extractTags(title, j.category, j.tags.join(" "), fullPlain), ...(j.job_type ? [j.job_type.replace("_", " ")] : [])])],
       starts_at: null,
       deadline: null,
       posted_at: new Date(j.publication_date + "Z").toISOString(),
-      details: jobDetails({ title: j.title, html: j.description, types: [j.job_type], salary: j.salary }),
+      details,
     } satisfies OpportunityInput;
   });
 }

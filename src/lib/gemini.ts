@@ -511,7 +511,7 @@ export async function generateInsight(profile: Profile, opp: Opportunity): Promi
     remote: opp.is_remote,
     reward: opp.reward,
     tags: opp.tags,
-    description: opp.description?.slice(0, 2000),
+    description: opp.description?.slice(0, 3500),
   };
   return generateJSON<Insight>(
     [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nOPPORTUNITY:\n${JSON.stringify(o)}` }],

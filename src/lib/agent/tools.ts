@@ -94,7 +94,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
               o.location ?? "",
               o.category,
               o.tags.join(" "),
-              o.description?.slice(0, 1200) ?? "",
+              o.description?.slice(0, 2500) ?? "",
             ]
               .join(" ")
               .toLowerCase();
@@ -180,7 +180,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         match_score: m.score,
         match_reasons: m.reasons,
         saved_status: (savedRow as { status?: string } | null)?.status ?? null,
-        description: opp.description?.slice(0, 3000) ?? "",
+        description: opp.description?.slice(0, 4500) ?? "",
       });
     },
     {

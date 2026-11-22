@@ -1,5 +1,5 @@
 import type { Category, OpportunityInput } from "../types";
-import { factDetails, sectionBullets } from "../details";
+import { composeDescription, factDetails, htmlToText, sectionBullets } from "../details";
 import { isTechTopic } from "../tech";
 import { extractTags } from "../skills";
 import { stripHtml } from "../utils";
@@ -30,9 +30,16 @@ type UnstopItem = {
   details: string | null;
   isPaid: boolean;
   organisation?: { name?: string } | null;
+  filters?: Array<{ name?: string; type?: string }> | null;
   required_skills?: Array<{ skill?: string; skill_name?: string }> | null;
   prizes?: Array<{ cash?: number; currencyCode?: string; rank?: string }> | null;
-  regnRequirements?: { start_regn_dt?: string; end_regn_dt?: string; min_team_size?: number; max_team_size?: number } | null;
+  regnRequirements?: {
+    start_regn_dt?: string;
+    end_regn_dt?: string;
+    min_team_size?: number;
+    max_team_size?: number;
+    eligibility?: string | null;
+  } | null;
   address_with_country_logo?: { city?: string; state?: string; address?: string; country?: { name?: string } | null } | null;
 };
 type Page = { data: { data: UnstopItem[]; total: number; last_page: number } };
@@ -93,6 +100,59 @@ function prizeText(i: UnstopItem): string | null {
   return cash > 0 ? `${cur} ${cash.toLocaleString("en-US")} in prizes`.trim() : null;
 }
 
+type UnstopEligJson = {
+  sector?: string[];
+  studentPassoutYearsSelected?: string[];
+  experience?: string[];
+  minMarks?: { high_school_perc?: number; high_school_cgpa?: number };
+};
+
+/** Extract structured eligibility audience & rules from Unstop's filters, regnRequirements.eligibility JSON and details HTML. */
+function unstopEligibility(i: UnstopItem, place: string | null, teamText: string | null): { lines: string[]; cardLine: string | null } {
+  const lines: string[] = [];
+  lines.push(place ? `Location: In-person in ${place === "Pakistan" ? "Pakistan" : `${place}, Pakistan`}` : "Location: Online, open to participants worldwide");
+  if (teamText) lines.push(`Team size: ${teamText}`);
+  lines.push(i.isPaid ? "Registration: Paid registration fee" : "Registration: Free to register");
+
+  const filterNames = [
+    ...new Set(
+      (i.filters ?? [])
+        .filter((f) => f.type === "eligible" && f.name)
+        .map((f) => f.name!.trim())
+        .filter(Boolean),
+    ),
+  ];
+  const specificFilters = filterNames.filter((n) => !/^all$/i.test(n));
+  if (specificFilters.length) lines.push(`Eligible groups: ${specificFilters.join(", ")}`);
+  else if (filterNames.length) lines.push("Eligible groups: Open to all participant categories (students & professionals)");
+
+  if (i.regnRequirements?.eligibility) {
+    try {
+      const parsed = JSON.parse(i.regnRequirements.eligibility) as UnstopEligJson;
+      const sectors = (parsed.sector ?? []).filter(Boolean);
+      if (sectors.length && !specificFilters.length) lines.push(`Audience: ${sectors.join(", ")}`);
+      const years = (parsed.studentPassoutYearsSelected ?? []).filter((y) => y && y.toLowerCase() !== "all");
+      if (years.length) lines.push(`Graduation years: ${years.join(", ")}`);
+      const exp = (parsed.experience ?? []).filter((e) => e && e.toLowerCase() !== "all");
+      if (exp.length) lines.push(`Experience: ${exp.join(", ")}`);
+      if (parsed.minMarks?.high_school_perc) lines.push(`Minimum marks: ${parsed.minMarks.high_school_perc}%`);
+      else if (parsed.minMarks?.high_school_cgpa) lines.push(`Minimum CGPA: ${parsed.minMarks.high_school_cgpa}`);
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  const htmlElig = sectionBullets(i.details, /eligib|who can (participate|apply|join)|participation criteria/i, 5);
+  for (const b of htmlElig) lines.push(b);
+
+  const cardLine = htmlElig[0]
+    ? `Eligibility: ${htmlElig[0]}`
+    : specificFilters.length
+      ? `Eligibility: ${specificFilters.slice(0, 3).join(", ")}`
+      : null;
+  return { lines, cardLine };
+}
+
 async function pull(
   kind: "hackathons" | "competitions",
   maxPages: number,
@@ -125,8 +185,20 @@ async function pull(
             : `teams of ${team.min_team_size}–${team.max_team_size}`
           : null;
       const org = i.organisation?.name?.trim() || "Unstop";
-      // The listing's own eligibility lines ("Who can participate"), when it has that section.
-      const eligibility = sectionBullets(i.details, /eligib|who can (participate|apply|join)|participation criteria/i, 2);
+      const { lines: eligLines, cardLine: eligCard } = unstopEligibility(i, place, teamText);
+      const reqRules = sectionBullets(
+        i.details,
+        /rule|guideline|require|submission|format|round|stage|deliverable|problem statement|judg/i,
+        6,
+      );
+      const cleanDetails = htmlToText(i.details, 2600);
+      const summaryLine = [
+        `${place ? "In-person in Pakistan" : "Online, open to participants worldwide"} · hosted on Unstop by ${org}${teamText ? ` · ${teamText}` : ""}${i.isPaid ? " · registration fee" : " · free to register"}.`,
+        prizeText(i) ? `Prizes: ${prizeText(i)}.` : "",
+        skills.length ? `Skills: ${skills.slice(0, 8).join(", ")}.` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
 
       seen.add(String(i.id));
       out.push({
@@ -135,31 +207,30 @@ async function pull(
         category,
         title: i.title.trim(),
         organization: org,
-        description: [
-          `${place ? "In-person in Pakistan" : "Online, open to participants worldwide"} · hosted on Unstop by ${org}${teamText ? ` · ${teamText}` : ""}${i.isPaid ? " · registration fee" : " · free to register"}.`,
-          prizeText(i) ? `Prizes: ${prizeText(i)}.` : "",
-          skills.length ? `Skills: ${skills.slice(0, 6).join(", ")}.` : "",
-          eligibility.length ? `Eligibility: ${eligibility.join("; ")}.` : "",
-          "Confirm eligibility on the official page.",
-        ]
-          .filter(Boolean)
-          .join(" "),
+        description: composeDescription(
+          [
+            { heading: "Eligibility", body: eligLines },
+            { heading: "Requirements & Rules", body: reqRules },
+            { heading: "Overview", body: [summaryLine, cleanDetails].filter(Boolean).join("\n\n") },
+          ],
+          4500,
+        ),
         url: i.seo_url,
         logo_url: null,
         location: place ? `${place === "Pakistan" ? "" : `${place}, `}Pakistan` : "Online",
         is_remote: !place,
         is_free: !i.isPaid,
         reward: prizeText(i),
-        tags: [...new Set([...extractTags(i.title, skills.join(" ")), ...skills, ...(place ? pakistanTags(place) : ["open worldwide"])])],
+        tags: [...new Set([...extractTags(i.title, skills.join(" "), cleanDetails.slice(0, 1200)), ...skills, ...(place ? pakistanTags(place) : ["open worldwide"])])],
         details: factDetails(
           [
             `${place ? `In-person · ${place === "Pakistan" ? "Pakistan" : `${place}, Pakistan`}` : "Online · open worldwide"}${teamText ? ` · ${teamText}` : ""}`,
+            eligCard,
             prizeText(i) ?? "Prize not stated",
             i.isPaid ? "Registration fee" : "Free to register",
             skills.length ? `Skills: ${skills.slice(0, 3).join(", ")}` : null,
-            eligibility[0] ? `Eligibility: ${eligibility[0]}` : null,
           ],
-          { format: place ? "In-person" : "Online", eligibility: eligibility[0] },
+          { format: place ? "In-person" : "Online", eligibility: eligCard ?? undefined },
         ),
         // The API gives registration open/close, not the event start; never guess one.
         starts_at: null,

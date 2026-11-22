@@ -1,5 +1,5 @@
 import type { OpportunityInput } from "../types";
-import { factDetails } from "../details";
+import { composeDescription, factDetails } from "../details";
 import { politeJSON } from "./polite";
 
 /*
@@ -30,13 +30,37 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
     .map((c) => {
       const start = new Date(c.startTimeSeconds! * 1000);
       const div = c.name.match(/Div\. ?(\d)/)?.[1];
+      const divEligibility =
+        div === "1"
+          ? "Rated for Division 1 (high-rated contestants, rating 1900+); lower-rated users can usually join Div. 2 instead."
+          : div === "2"
+            ? "Open to intermediate contestants (typically rating below 1900–2100 for rated participation)."
+            : div === "3" || div === "4"
+              ? `Beginner-friendly (rated for Division ${div} / newer and lower-rated contestants).`
+              : "Open to all registered Codeforces participants worldwide.";
       return {
         source: "codeforces",
         external_id: String(c.id),
         category: "competitions",
         title: c.name,
         organization: "Codeforces",
-        description: `${c.type} format · ${hours(c.durationSeconds)}${div ? ` · Division ${div}` : ""}. Rated competitive programming contest on Codeforces: solve algorithmic problems in C++, Python, Java or other languages. Free; register on Codeforces before it starts.${div === "3" || div === "4" ? " Aimed at newer contestants." : div === "1" ? " For high-rated contestants." : ""}`,
+        description: composeDescription([
+          {
+            heading: "Eligibility",
+            body: [
+              "Online · Free · Open worldwide (free Codeforces account required)",
+              divEligibility,
+            ],
+          },
+          {
+            heading: "Format & Requirements",
+            body: [
+              `${c.type} scoring format · Duration: ${hours(c.durationSeconds)}${div ? ` · Division ${div}` : ""}`,
+              "Individual competitive programming round — register on Codeforces before the contest starts.",
+              "Supported languages include C++, Python, Java, Rust, Go and more.",
+            ],
+          },
+        ]),
         url: `https://codeforces.com/contests/${c.id}`,
         logo_url: null,
         location: "Online",
@@ -122,6 +146,13 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
     const start = utc(c.start);
     const end = utc(c.end);
     if (!meta || isNaN(+start) || start.getTime() < Date.now()) return [];
+    const levelNote = /beginner|\babc\b/i.test(c.event)
+      ? "Beginner-friendly round (great for students and newer competitive programmers)."
+      : /\barc\b|regular/i.test(c.event)
+        ? "Intermediate / regular rated round."
+        : /\bagc\b|grand/i.test(c.event)
+          ? "Advanced / high-difficulty rated round."
+          : "Open to all skill levels.";
     return [
       {
         source: "clist",
@@ -129,7 +160,22 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
         category: "competitions",
         title: c.event.trim(),
         organization: meta.org,
-        description: `${hours(c.duration)} rated programming contest on ${meta.org}. Free to join online; register on ${meta.org}. Schedule via the CLIST API.`,
+        description: composeDescription([
+          {
+            heading: "Eligibility",
+            body: [
+              `Online · Free · Open worldwide (requires a free ${meta.org} account)`,
+              levelNote,
+            ],
+          },
+          {
+            heading: "Format & Requirements",
+            body: [
+              `${hours(c.duration)} rated algorithmic programming contest on ${meta.org}.`,
+              `Register on ${meta.org} before the start time. Schedule via CLIST API.`,
+            ],
+          },
+        ]),
         url: clistLink(c.href, c.host, meta.contests),
         logo_url: null,
         location: "Online",
@@ -220,17 +266,29 @@ export async function fetchKaggle(): Promise<OpportunityInput[]> {
         category: "competitions",
         title: c.title.trim(),
         organization: c.organizationName?.trim() || "Kaggle",
-        description: [
-          c.description?.trim() ?? "",
-          practice
-            ? "Always-open practice competition on Kaggle. A good first machine learning project, with public notebooks to learn from."
-            : `${c.category ? `${c.category} ` : ""}machine learning competition on Kaggle. Team up, submit predictions and climb the leaderboard before the deadline.`,
-          c.evaluationMetric ? `Scored by ${c.evaluationMetric}.` : "",
-          c.maxTeamSize ? `Teams of up to ${c.maxTeamSize}.` : "",
-          c.teamCount ? `${c.teamCount.toLocaleString()} teams competing.` : "",
-        ]
-          .filter(Boolean)
-          .join(" "),
+        description: composeDescription([
+          {
+            heading: "Eligibility & Format",
+            body: [
+              `Online · Free · ${practice ? "Always-open practice competition (no deadline, beginner friendly)" : `${c.category ?? "Kaggle"} machine learning competition`}`,
+              "Open to registered Kaggle users worldwide subject to each competition's official rules and age/country terms.",
+              c.maxTeamSize ? `Maximum team size: up to ${c.maxTeamSize} members` : null,
+              c.evaluationMetric ? `Evaluation metric: ${c.evaluationMetric}` : null,
+              c.teamCount ? `Active participation: ${c.teamCount.toLocaleString()} teams competing` : null,
+            ].filter((x): x is string => !!x),
+          },
+          {
+            heading: "Overview",
+            body: [
+              c.description?.trim() ?? "",
+              practice
+                ? "A good first machine learning project with public notebooks and datasets to learn from."
+                : "Build models, submit predictions and climb the leaderboard before the submission deadline.",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          },
+        ]),
         url: c.url ?? `https://www.kaggle.com/competitions/${slug}`,
         logo_url: null,
         location: "Online",

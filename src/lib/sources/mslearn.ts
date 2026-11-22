@@ -1,5 +1,5 @@
 import type { OpportunityInput } from "../types";
-import { factDetails, htmlToText } from "../details";
+import { composeDescription, factDetails, htmlToText } from "../details";
 import { extractTags } from "../skills";
 import { politeJSON } from "./polite";
 
@@ -52,19 +52,42 @@ export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
       const length = hours >= 1 ? `about ${Math.round(hours)} hour${Math.round(hours) === 1 ? "" : "s"}` : `${p.duration_in_minutes} minutes`;
       const level = p.levels.includes("beginner") ? "Beginner" : "Intermediate";
       const products = p.products.map((x) => x.replace(/-/g, " "));
+      const roleLabels = p.roles
+        .filter((r) => ROLES.has(r))
+        .map((r) =>
+          r
+            .split("-")
+            .map((w) => (w === "ai" ? "AI" : w === "devops" ? "DevOps" : w[0]!.toUpperCase() + w.slice(1)))
+            .join(" "),
+        );
+      const cleanSummary = htmlToText(p.summary, 1200);
+      const extractedTags = extractTags(p.title, products.join(" "), p.roles.join(" "), cleanSummary);
+      const fallbackProducts = extractedTags.length ? [] : products.slice(0, 3).map((x) => x.toLowerCase());
       return {
         source: "mslearn",
         external_id: p.uid,
         category: "courses",
         title: p.title,
         organization: "Microsoft Learn",
-        // Microsoft's own one-paragraph summary of the path, then the facts.
-        description: [
-          htmlToText(p.summary, 600),
-          `Free, self-paced learning path · ${p.number_of_children} modules · ${length} · ${level}${products.length ? ` · ${products.slice(0, 3).join(", ")}` : ""}. Earn a Microsoft Learn badge on completion.`,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        description: composeDescription([
+          {
+            heading: "Eligibility & Audience",
+            body: [
+              `Level: ${level}${level === "Beginner" ? " (no advanced prerequisites)" : " (foundational knowledge recommended)"}`,
+              roleLabels.length ? `Target roles: ${roleLabels.join(", ")}` : null,
+              "Free, self-paced online learning path open to learners worldwide.",
+            ].filter((x): x is string => !!x),
+          },
+          {
+            heading: "Course Details",
+            body: [
+              `Structure: ${p.number_of_children} module${p.number_of_children === 1 ? "" : "s"} · ${length}`,
+              products.length ? `Technologies covered: ${products.slice(0, 6).join(", ")}` : null,
+              "Completion reward: Microsoft Learn XP & badge.",
+            ].filter((x): x is string => !!x),
+          },
+          { heading: "Overview", body: cleanSummary },
+        ]),
         url: p.url.replace(/\?WT\.mc_id=api_CatalogApi$/, ""),
         logo_url: null,
         location: "Online",
@@ -73,7 +96,8 @@ export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
         reward: "Free · Microsoft Learn badge",
         tags: [
           ...new Set([
-            ...extractTags(p.title, products.join(" "), p.roles.join(" ")),
+            ...extractedTags,
+            ...fallbackProducts,
             ...(level === "Beginner" ? ["beginner friendly"] : []),
           ]),
         ],
