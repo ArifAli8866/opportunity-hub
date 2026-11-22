@@ -50,7 +50,7 @@ function buildCompactContext(profile: Profile, attachedOpportunity?: AttachedOpp
         url: attachedOpportunity.url,
         match_score: attachedOpportunity.score ?? null,
         match_reasons: attachedOpportunity.reasons ?? [],
-        description: attachedOpportunity.description?.slice(0, 2500) ?? "",
+        description: attachedOpportunity.description?.slice(0, 3500) ?? "",
       })}`,
     );
   }

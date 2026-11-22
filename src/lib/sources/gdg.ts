@@ -1,5 +1,5 @@
 import type { Category, OpportunityInput } from "../types";
-import { factDetails } from "../details";
+import { composeDescription, eligibilityLinesFrom, factDetails, htmlToText } from "../details";
 import { extractTags } from "../skills";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
 import { jsonLd, nextData, politeText, sitemapLocs } from "./polite";
@@ -51,6 +51,11 @@ type EventData = {
   completed?: boolean;
   hide_location?: boolean;
   event_type_title?: string | null;
+  description?: string | null;
+  description_short?: string | null;
+  agenda?: string | null;
+  total_capacity?: number | null;
+  registration_required?: boolean;
   tags?: string[];
   url: string;
 };
@@ -117,8 +122,36 @@ async function eventDetails(url: string): Promise<EventData | null> {
     venue_name: loc?.name ?? null,
     venue_address: loc?.address?.streetAddress ?? null,
     venue_city: loc?.address?.addressLocality ?? null,
+    description: typeof ld.description === "string" ? ld.description : null,
     url,
   };
+}
+
+type GdgAgenda = {
+  empty?: boolean;
+  days?: Array<{
+    title?: string;
+    agenda?: Array<{ time?: string; activity?: string; description?: string }>;
+  }>;
+};
+
+function parseAgenda(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const data = JSON.parse(raw) as GdgAgenda;
+    if (data.empty || !Array.isArray(data.days)) return [];
+    const lines: string[] = [];
+    for (const day of data.days) {
+      for (const item of day.agenda ?? []) {
+        const label = [item.time?.trim(), item.activity?.trim()].filter(Boolean).join(" — ");
+        if (label) lines.push(label);
+        if (lines.length >= 8) return lines;
+      }
+    }
+    return lines;
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
@@ -182,6 +215,24 @@ export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
     const organizer = chapterName(ev.chapter_title, slug);
     const mode = virtual ? "Online" : hybrid ? "Hybrid" : "In-person";
     const when = start.toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const isCampus = slug.includes("on-campus");
+    const regNote = /paid|ticket/i.test(ev.event_type_title ?? "")
+      ? "Ticketed"
+      : /external/i.test(ev.event_type_title ?? "")
+        ? "External registration (see organiser's site)"
+        : "Free registration";
+    const cleanBody = htmlToText(ev.description, 2200) || (ev.description_short?.trim() ?? "");
+    const eligFromBody = eligibilityLinesFrom(ev.description, 4);
+    const agendaLines = parseAgenda(ev.agenda);
+    const eventInfoLines = [
+      `Format: ${mode} · ${regNote}${ev.total_capacity ? ` · Capacity: ${ev.total_capacity}` : ""}`,
+      `Host: ${organizer}${isCampus ? " (University campus chapter)" : ""}`,
+      venue ? `Venue: ${venue}` : virtual ? "Online event (join link provided after RSVP)" : null,
+      `Schedule: ${when} PKT`,
+      ...eligFromBody,
+    ].filter((x): x is string => !!x);
+
+    const summaryLine = `${mode} ${category === "hackathons" ? "hackathon" : category === "competitions" ? "competition" : "event"} by ${organizer}${venue ? ` at ${venue}` : ""}, ${when} PKT.`;
 
     out.push({
       source: "gdg",
@@ -189,8 +240,14 @@ export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
       category,
       title: ev.title.trim(),
       organization: organizer,
-      // Our own factual summary (not a copy of the organiser's description).
-      description: `${mode} ${category === "hackathons" ? "hackathon" : category === "competitions" ? "competition" : "event"} by ${organizer}${venue ? ` at ${venue}` : ""}, ${when} PKT.${ev.event_type_title ? ` ${ev.event_type_title}.` : ""} See the official page for agenda and registration.`,
+      description: composeDescription(
+        [
+          { heading: "Eligibility & Event Details", body: eventInfoLines },
+          { heading: "About", body: cleanBody || summaryLine },
+          { heading: "Agenda", body: agendaLines },
+        ],
+        4000,
+      ),
       url: ev.url || summary.url,
       logo_url: null,
       location,
@@ -199,10 +256,10 @@ export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
       reward: null,
       tags: [
         ...new Set([
-          ...extractTags(ev.title, tags.join(" ")),
+          ...extractTags(ev.title, tags.join(" "), cleanBody.slice(0, 1200)),
           ...tags.map((t) => t.toLowerCase()),
           "gdg",
-          ...(slug.includes("on-campus") ? ["university", "gdg on campus"] : []),
+          ...(isCampus ? ["university", "gdg on campus"] : []),
           // Every chapter here is Pakistani, so online events are tagged too (no city for those).
           ...(virtual ? ["pakistan"] : pakistanTags(place)),
         ]),

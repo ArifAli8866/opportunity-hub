@@ -18,6 +18,7 @@ export type OpportunityDetails = {
   skills?: string[]; // display names: ["Python", "SQL", "AWS"]
   salary?: string;
   perks?: string[]; // ["Visa sponsorship", "Relocation support"]
+  workAuth?: string; // "US work authorization required", "EU/EEA work permit required"
   /** The posting's own requirement bullets (first few), when it lists them. */
   requirements?: string[];
   format?: string; // "Online", "In-person", "Hybrid", "Self-paced"
@@ -40,25 +41,29 @@ export function decodeEntities(s: string): string {
 
 const clean = (s: string) => decodeEntities(s.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 
-/** Some feeds send HTML with its tags entity-encoded ("&lt;p&gt;"); turn that back into HTML. */
+/** Some feeds (e.g. Greenhouse via Arbeitnow) send HTML with tags entity-encoded ("&lt;div class=&quot;...&quot;&gt;"); unwrap them cleanly. */
 export function normalizeHtml(html: string | null | undefined): string {
   if (!html) return "";
-  return /&lt;\/?[a-z][a-z0-9]*[\s&]/i.test(html) ? html.replace(/&lt;(\/?[a-z][^&]*?)&gt;/gi, (_, t) => `<${decodeEntities(t)}>`) : html;
+  let s = html;
+  for (let pass = 0; pass < 2; pass++) {
+    if (!/&lt;\/?[a-z]|&amp;(?:lt|gt|nbsp|amp|quot);/i.test(s)) break;
+    s = decodeEntities(s);
+  }
+  return s;
 }
 
 /** HTML to readable plain text that keeps paragraphs and bullet points. */
 export function htmlToText(input: string | null | undefined, max = 3000): string {
   const html = normalizeHtml(input);
   if (!html) return "";
-  const text = decodeEntities(
-    html
-      .replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<li[^>]*>/gi, "\n• ")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(p|div|h[1-6]|ul|ol|li)>/gi, "\n")
-      .replace(/<[^>]+>/g, " "),
-  )
-    .replace(/[ \t ]+/g, " ")
+  const stripped = html
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<li[^>]*>/gi, "\n• ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|ul|ol|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ");
+  const text = decodeEntities(decodeEntities(stripped))
+    .replace(/[ \t\u00a0]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -223,6 +228,75 @@ export function perksFrom(text: string): string[] {
   return out;
 }
 
+/** Explicit work-authorization, residency, or sponsorship restriction stated in a job posting. */
+export function workAuthFrom(text: string): string | undefined {
+  const parts: string[] = [];
+  if (/\b(no|not|unable to|cannot|can't|don't|do not|without)\b[^.\n]{0,35}\b(visa|sponsor)/i.test(text)) {
+    parts.push("No visa sponsorship");
+  }
+  if (/\b(us|u\.s\.|united states)\s+(work authorization|citizen(ship)?|permanent resident|green card)\b|\bauthorized to work in the (us|u\.s\.|united states)\b/i.test(text)) {
+    parts.push("US work authorization required");
+  } else if (/\b(eu|eea|european union)\s+(work permit|work authorization|citizen(ship)?|residency)\b|\b(valid )?(work permit|arbeitserlaubnis)\b[^.\n]{0,30}\b(germany|deutschland|eu|eea|switzerland|austria)\b/i.test(text)) {
+    parts.push("EU/local work permit required");
+  } else if (/\b(uk|united kingdom)\s+(right to work|work authorization|visa)\b|\bright to work in the uk\b/i.test(text)) {
+    parts.push("UK right to work required");
+  } else if (/\bsecurity clearance\b|\b(ts\/sci|secret clearance|public trust)\b/i.test(text)) {
+    parts.push("Security clearance required");
+  }
+  const reside = text.match(
+    /\b(?:[Mm]ust (?:be )?(?:based|located|reside|living)|[Cc]andidates? must be (?:based|located|in)|[Oo]pen only to residents of)\s+(?:in\s+)?([A-Z][A-Za-z ,/()-]{2,45})(?=[.;,\n]|$)/,
+  );
+  if (reside?.[1] && !/^(a|an|the|our|this|one)\b/i.test(reside[1].trim())) {
+    parts.push(`Must be based in ${reside[1].trim()}`);
+  }
+  return parts.length ? uniq(parts).join(" · ") : undefined;
+}
+
+/** Extract explicit eligibility / prerequisite / target-audience bullets or lines from HTML/text. */
+export function eligibilityLinesFrom(htmlOrText: string | null | undefined, max = 4): string[] {
+  if (!htmlOrText) return [];
+  const heading = /eligib|who (can|should) (attend|apply|join|participate)|prereq|requirements?|target audience|audience|participants/i;
+  const bullets = sectionBullets(htmlOrText, heading, max);
+  if (bullets.length) return bullets;
+  const text = htmlToText(htmlOrText, 8_000);
+  const sentences = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.replace(/^•\s*/, "").trim())
+    .filter((s) => s.length >= 15 && s.length <= 220);
+  const cue =
+    /\b(eligib\w*|open to|only for|exclusively for|designed for|intended for|must be (a |an )?(student|enrolled|undergraduate|graduate|phd|18|13|citizen|resident)|prerequisite|required to bring|bring your (own )?laptop|prior (knowledge|experience) (of|in|with))\b/i;
+  return uniq(sentences.filter((s) => cue.test(s))).slice(0, max).map((s) => cap(s, 180));
+}
+
+export type DescriptionSection = {
+  heading?: string;
+  body?: string | string[] | null | undefined;
+};
+
+/**
+ * Assemble a clean, structured plain-text description body (stored after the top "• " card
+ * points) with high-signal sections like Eligibility and Requirements first so downstream
+ * matchers and AI advisors never lose them to truncation.
+ */
+export function composeDescription(sections: DescriptionSection[], max = 4500): string {
+  const blocks: string[] = [];
+  for (const sec of sections) {
+    if (!sec.body) continue;
+    let content: string;
+    if (Array.isArray(sec.body)) {
+      const items = uniq(sec.body.map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean));
+      if (!items.length) continue;
+      content = items.map((x) => (x.startsWith("- ") ? x : `- ${x}`)).join("\n");
+    } else {
+      content = sec.body.trim();
+      if (!content) continue;
+    }
+    blocks.push(sec.heading ? `${sec.heading}:\n${content}` : content);
+  }
+  const full = blocks.join("\n\n").trim();
+  return full.length > max ? full.slice(0, max - 1).trimEnd() + "…" : full;
+}
+
 const NICE: Record<string, string> = {
   javascript: "JavaScript", typescript: "TypeScript", python: "Python", java: "Java", "c++": "C++", "c#": "C#/.NET", go: "Go",
   rust: "Rust", kotlin: "Kotlin", swift: "Swift", php: "PHP", ruby: "Ruby", react: "React", vue: "Vue", angular: "Angular",
@@ -290,7 +364,7 @@ export function jobDetails(input: {
   const types = (input.types ?? []).join(" ");
   const employment = EMPLOYMENT.find(([re]) => re.test(`${types} ${title}`))?.[1];
   const seniority = SENIORITY.find(([re]) => re.test(title))?.[1] ?? SENIORITY.find(([re]) => re.test(types))?.[1];
-  const requirements = requirementBullets(html);
+  const requirements = requirementBullets(html, 6);
   // Facts are read from the requirements first (most precise), then from the whole posting.
   const reqText = [requirements.join(". "), needSentences(text)].filter(Boolean).join(". ");
   const education = educationFrom(reqText);
@@ -302,6 +376,7 @@ export function jobDetails(input: {
   const skills = skillsFrom(title, reqText);
   const salary = input.salary?.trim() || salaryFrom(text);
   const perks = perksFrom(text);
+  const workAuth = workAuthFrom(text);
 
   const points: string[] = [];
   const kind = [employment, seniority].filter(Boolean).join(" · ");
@@ -329,26 +404,84 @@ export function jobDetails(input: {
     skills: skills.length ? skills : undefined,
     salary,
     perks: perks.length ? perks : undefined,
+    workAuth,
     requirements: requirements.length ? requirements : undefined,
   };
+}
+
+/**
+ * Structured job/internship description: places extracted eligibility & requirements (parsed
+ * from the full posting) at the top so long company intros never push qualifications past the
+ * truncation limit, followed by the cleaned posting text.
+ */
+export function buildJobDescription(input: {
+  html: string;
+  details: OpportunityDetails;
+  location?: string | null;
+  isRemote?: boolean;
+  max?: number;
+}): string {
+  const { html, details, location, isRemote, max = 4500 } = input;
+  const eligLines: string[] = [];
+  const roleType = [details.employment, details.seniority].filter(Boolean).join(" · ");
+  if (roleType) eligLines.push(`Role & Level: ${roleType}`);
+  if (details.education) eligLines.push(`Education: ${details.education}`);
+  if (details.experience) eligLines.push(`Experience: ${details.experience}`);
+  if (details.languages?.length) eligLines.push(`Languages: ${details.languages.join(", ")}`);
+  if (details.workAuth) eligLines.push(`Work Authorization / Location: ${details.workAuth}`);
+  else if (location) eligLines.push(`Location: ${location}${isRemote && !/remote/i.test(location) ? " (Remote)" : ""}`);
+  if (details.skills?.length) eligLines.push(`Key Skills: ${details.skills.join(", ")}`);
+  if (details.salary) eligLines.push(`Compensation: ${details.salary}`);
+  if (details.perks?.length) eligLines.push(`Perks: ${details.perks.join(", ")}`);
+
+  const header = composeDescription(
+    [
+      { heading: "Eligibility & Qualifications", body: eligLines },
+      { heading: "Key Requirements", body: details.requirements },
+    ],
+    2000,
+  );
+  const remaining = Math.max(1200, max - header.length - 30);
+  const fullText = htmlToText(html, remaining);
+  return composeDescription(
+    [
+      ...(header ? [{ body: header }] : []),
+      { heading: "About the Role", body: fullText },
+    ],
+    max,
+  );
 }
 
 // ---------------------------------------------------------------------------
 // Programmes written as prose (curated scholarships, research, courses)
 
 export function proseDetails(text: string, extra: Partial<OpportunityDetails> = {}): OpportunityDetails {
+  // Strip negative exclusions ("Not for PhD students"), mentor references ("working with PhD
+  // students"), and prerequisite phrases ("requires a bachelor's degree") before inferring the
+  // target study level so cards never mislabel an undergraduate or graduate programme.
+  const positiveText = text
+    .replace(/\b(?:not (?:open )?(?:for|to)|rarely open to|working with|paired with|mentored by|alongside)[^.;\n]*/gi, " ")
+    .replace(/\b(?:requir(?:es?|ing)|hold(?:ing)?|completed|earning|with)\s+(?:a\s+|an\s+)?(?:completed\s+)?(?:undergraduate|bachelor'?s?|first)\s+degree\b/gi, " ")
+    .replace(/\bin (?:their|your) final undergraduate year\b/gi, " ");
+  const hasUndergrad = /\b(undergraduate|bachelor'?s?|b\.?sc\.?|\bbs\b)\b/i.test(positiveText);
+  const hasMasters = /\b(master'?s?|m\.?sc\.?|\bms\b|\bma\b|\bmba\b|graduate (?:study|degree|student|programme|program|applicant)s?|postgraduate)\b/i.test(positiveText);
+  const hasPhd = /\b(ph\.?d\.?|doctoral)\b/i.test(positiveText);
   const level =
-    /\b(master'?s?\b[^.]{0,20}\b(and|or|&)\s*(phd|doctoral))|\b(master'?s and doctoral|graduate study)/i.test(text)
-      ? "Master's & PhD"
-      : /\b(phd|doctoral)\b/i.test(text)
-        ? "PhD"
-        : /\bmaster'?s?\b/i.test(text)
-          ? "Master's"
-          : /\b(undergraduate|bachelor'?s?)\b/i.test(text)
-            ? "Undergraduate"
-            : /\bbeginner|no prior|from scratch|introduct/i.test(text)
-              ? "Beginner friendly"
-              : undefined;
+    hasUndergrad && hasMasters && hasPhd
+      ? "Undergraduate, Master's & PhD"
+      : hasUndergrad && hasMasters
+        ? "Undergraduate & Master's"
+        : hasMasters && hasPhd
+          ? "Master's & PhD"
+          : hasPhd
+            ? "PhD"
+            : hasMasters
+              ? "Master's"
+              : hasUndergrad
+                ? "Undergraduate"
+                : /\bbeginner|no prior|from scratch|introduct/i.test(positiveText)
+                  ? "Beginner friendly"
+                  : undefined;
   const funding = /\bfully[- ]funded|full[- ]cost|covers? (tuition|fees)[^.]*(stipend|living|travel)|full tuition/i.test(text)
     ? "Fully funded"
     : /\b(stipend|paid|salary|allowance)\b/i.test(text)

@@ -1,5 +1,5 @@
 import type { OpportunityInput } from "../types";
-import { factDetails } from "../details";
+import { composeDescription, factDetails } from "../details";
 import { extractTags } from "../skills";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
 import { inertiaPage, politeText } from "./polite";
@@ -27,7 +27,8 @@ type MlhEvent = {
   url: string | null;
   logoUrl: string | null;
   region: string | null;
-  customFields?: { hackathon_focus?: string[] };
+  organizationName?: string | null;
+  customFields?: { hackathon_focus?: string[]; underserved_types?: string[] };
   venueAddress?: { city?: string; state?: string; country?: string } | null;
 };
 
@@ -52,19 +53,51 @@ export async function fetchMlh(): Promise<OpportunityInput[]> {
     if (isNaN(+start) || isNaN(+end) || start.getTime() < Date.now()) continue;
 
     const online = e.formatType === "digital";
+    const mode = e.formatType === "hybrid" ? "Hybrid" : online ? "Online" : "In-person";
     const country = e.venueAddress?.country ?? null;
     const location = online ? "Online" : [e.location?.trim(), country].filter(Boolean).join(", ") || "In person";
     const pk = online ? null : pakistanPlace(location, country === "PK" ? "Pakistan" : null);
     const focus = e.customFields?.hackathon_focus ?? [];
+    const audienceRestrictions = (e.customFields?.underserved_types ?? []).map((x) => x.trim()).filter(Boolean);
+    const durationHrs = Math.max(1, Math.round((end.getTime() - start.getTime()) / 3_600_000));
     const link = e.websiteUrl || (e.url ? `https://www.mlh.com${e.url}` : `https://www.mlh.com/events/${e.slug}`);
+    const isHighSchoolOnly = audienceRestrictions.some((r) => /high school/i.test(r));
+
+    const eligLines = [
+      ...(audienceRestrictions.length
+        ? [`Restricted / Focus audience: ${audienceRestrictions.join(", ")}`]
+        : ["MLH student hackathon: typically open to current university/college students and recent graduates (within 12 months); check the official event site for exact age, school and travel-reimbursement rules."]),
+      `Format & Venue: ${mode}${online ? "" : ` · ${location}`}${e.region ? ` (${e.region} region)` : ""}`,
+      `Duration: ${durationHrs} hours · Free to attend`,
+    ];
+
+    const reqLines = [
+      focus.length ? `Tracks / Focus: ${focus.join(", ")}` : null,
+      "Follow the MLH Code of Conduct and build a new project during the hackathon window.",
+      online ? null : "Requires physical attendance at the listed venue.",
+    ].filter((x): x is string => !!x);
+
+    const cardElig = audienceRestrictions.length
+      ? `Eligibility: ${audienceRestrictions.slice(0, 2).join(" · ")}`
+      : null;
 
     out.push({
       source: "mlh",
       external_id: e.id,
       category: "hackathons",
       title: e.name.trim(),
-      organization: "Major League Hacking",
-      description: `${e.formatType === "hybrid" ? "Hybrid" : online ? "Online" : "In-person"} student hackathon in the MLH ${season} season${focus.length ? ` · Focus: ${focus.join(", ")}` : ""}. Check the event site for eligibility and travel support.`,
+      organization: e.organizationName?.trim() || "Major League Hacking",
+      description: composeDescription(
+        [
+          { heading: "Eligibility", body: eligLines },
+          { heading: "Requirements", body: reqLines },
+          {
+            heading: "Overview",
+            body: `${mode} student hackathon in the MLH ${season} season${focus.length ? ` focusing on ${focus.join(", ")}` : ""}. Check the event website for registration, team size limits, and travel support.`,
+          },
+        ],
+        2500,
+      ),
       url: link,
       logo_url: e.logoUrl,
       location,
@@ -76,18 +109,19 @@ export async function fetchMlh(): Promise<OpportunityInput[]> {
           ...extractTags(e.name, focus.join(" ")),
           ...focus.map((f) => f.toLowerCase()),
           "student hackathon",
-          "university",
+          ...(isHighSchoolOnly ? ["high school"] : ["university"]),
           ...(pk ? pakistanTags(pk) : []),
         ]),
       ],
       details: factDetails(
         [
-          `${e.formatType === "hybrid" ? "Hybrid" : online ? "Online" : "In-person"} student hackathon · free`,
-          `${Math.max(1, Math.round((end.getTime() - start.getTime()) / 3_600_000))} hours · MLH ${season} season`,
+          `${mode} student hackathon · free`,
+          cardElig,
+          `${durationHrs} hours · MLH ${season} season`,
           focus.length ? `Focus: ${focus.slice(0, 3).join(", ")}` : null,
           online ? null : `Venue: ${location}`,
         ],
-        { format: e.formatType === "hybrid" ? "Hybrid" : online ? "Online" : "In-person", eligibility: "Students (check the event site)" },
+        { format: mode, eligibility: cardElig ?? "Students (check the event site)" },
       ),
       starts_at: start.toISOString(),
       ends_at: end.toISOString(),
