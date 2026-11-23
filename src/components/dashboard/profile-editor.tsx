@@ -1,10 +1,11 @@
 "use client";
 
-// Profile editor, laid out to use the full dashboard width:
-// - left (lg+): a pinned card with profile strength (what's still missing) and a
-//   section menu that tracks where you are and jumps to each section;
-// - right: section cards with icons; compact ones pair up on wide screens.
-// A save bar stays pinned to the bottom of the content column.
+// Profile editor:
+// - Desktop (lg+): pinned left rail with live profile strength & section nav.
+// - Mobile/tablet (< lg): compact profile strength card + sticky horizontally scrollable
+//   section bar so users can jump to any section without scrolling the entire page.
+// - Profile strength reflects current draft & newly analyzed resume state in real time.
+// - Sticky save bar respects mobile safe-area insets and never covers form controls.
 
 import { Bell, Camera, CheckCircle, Circle, FileText, ListChecks, Sparkle, SquaresFour, UserCircle } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
@@ -12,6 +13,7 @@ import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { AvatarPicker } from "@/components/avatar-picker";
 import {
   AboutSection,
   CategoriesSection,
@@ -23,32 +25,30 @@ import {
   type ProfileDraft,
 } from "@/components/onboarding/profile-sections";
 import { ResumeUploader } from "@/components/onboarding/resume-uploader";
-import { AvatarPicker } from "@/components/avatar-picker";
 import { Button } from "@/components/ui/button";
-import type { Profile } from "@/lib/types";
+import type { Profile, ResumeAnalysis } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const SECTIONS: { id: string; label: string; icon: Icon }[] = [
-  { id: "picture", label: "Picture", icon: Camera },
-  { id: "resume", label: "Resume", icon: FileText },
-  { id: "about", label: "About you", icon: UserCircle },
-  { id: "skills", label: "Skills & goals", icon: ListChecks },
-  { id: "categories", label: "Categories", icon: SquaresFour },
-  { id: "notifications", label: "Notifications", icon: Bell },
+const SECTIONS: { id: string; label: string; short: string; icon: Icon }[] = [
+  { id: "picture", label: "Picture", short: "Picture", icon: Camera },
+  { id: "resume", label: "Resume", short: "Resume", icon: FileText },
+  { id: "about", label: "About you", short: "About", icon: UserCircle },
+  { id: "skills", label: "Skills & goals", short: "Skills", icon: ListChecks },
+  { id: "categories", label: "Categories", short: "Categories", icon: SquaresFour },
+  { id: "notifications", label: "Notifications", short: "Alerts", icon: Bell },
 ];
 
-function strength(draft: ProfileDraft, profile: Profile) {
+function computeStrength(draft: ProfileDraft, resumePath: string | null, analysis: ResumeAnalysis | null) {
   const checks = [
-    { label: "Add your name", done: !!draft.full_name.trim() },
-    // Resumes are read in memory (no stored file), so an AI analysis also counts.
-    { label: "Upload a resume", done: !!profile.resume_path || !!profile.ai_profile },
-    { label: "Set your current level", done: !!draft.current_level.trim() },
-    { label: "Add your education", done: !!draft.education.trim() },
-    { label: "Add your city", done: !!draft.location.trim() },
-    { label: "List at least 3 skills", done: draft.skills.length >= 3 },
-    { label: "Add an interest", done: draft.interests.length >= 1 },
-    { label: "Write your goals", done: !!draft.goals.trim() },
-    { label: "Follow a category", done: draft.preferred_categories.length >= 1 },
+    { label: "Add your name", section: "about", done: !!draft.full_name.trim() },
+    { label: "Upload a resume", section: "resume", done: !!resumePath || (!!analysis && analysis.headline !== "Not a resume") },
+    { label: "Set your current level", section: "about", done: !!draft.current_level.trim() },
+    { label: "Add your education", section: "about", done: !!draft.education.trim() },
+    { label: "Add your city", section: "about", done: !!draft.location.trim() },
+    { label: "List at least 3 skills", section: "skills", done: draft.skills.length >= 3 },
+    { label: "Add an interest", section: "skills", done: draft.interests.length >= 1 },
+    { label: "Write your goals", section: "skills", done: !!draft.goals.trim() },
+    { label: "Follow a category", section: "categories", done: draft.preferred_categories.length >= 1 },
   ];
   const done = checks.filter((c) => c.done).length;
   return { pct: Math.round((done / checks.length) * 100), missing: checks.filter((c) => !c.done) };
@@ -57,14 +57,19 @@ function strength(draft: ProfileDraft, profile: Profile) {
 export function ProfileEditor({ profile }: { profile: Profile }) {
   const router = useRouter();
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(profile));
+  const [analysis, setAnalysis] = useState<ResumeAnalysis | null>(profile.ai_profile ?? null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [active, setActive] = useState(SECTIONS[0].id);
+  const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [active, setActive] = useState(SECTIONS[0]!.id);
+
   const set = (patch: Partial<ProfileDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setDirty(true);
+    setFeedback(null);
   };
-  const { pct, missing } = strength(draft, profile);
+
+  const { pct, missing } = computeStrength(draft, profile.resume_path, analysis);
 
   // Highlight the section currently in view.
   useEffect(() => {
@@ -74,7 +79,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
         const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible[0]) setActive(visible[0].target.id);
       },
-      { rootMargin: "-96px 0px -55% 0px" },
+      { rootMargin: "-136px 0px -55% 0px" },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
@@ -82,18 +87,37 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
 
   const jump = (id: string) => {
     setActive(id);
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById(id)?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  };
+
+  const discard = () => {
+    setDraft(draftFromProfile(profile));
+    setDirty(false);
+    setFeedback(null);
   };
 
   const save = async () => {
+    if (!draft.full_name.trim()) {
+      const msg = "Please add your full name before saving.";
+      setFeedback({ kind: "error", text: msg });
+      toast.error(msg);
+      jump("about");
+      return;
+    }
     setSaving(true);
+    setFeedback(null);
     try {
       const r = await saveProfile(draft);
-      toast.success(`Saved. ${r.matches} matches recalculated.`);
+      const msg = `Saved. ${r.matches} matches recalculated.`;
+      toast.success(msg);
       setDirty(false);
+      setFeedback({ kind: "success", text: msg });
       router.refresh();
     } catch (e) {
-      toast.error((e as Error).message);
+      const msg = (e as Error).message || "Could not save profile. Please try again.";
+      setFeedback({ kind: "error", text: msg });
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -101,7 +125,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
 
   return (
     <div className="grid gap-5 lg:grid-cols-[272px_minmax(0,1fr)]">
-      {/* Left rail */}
+      {/* Desktop left rail */}
       <aside className="hidden lg:block">
         <div className="sticky top-[92px] grid gap-4">
           <div className="rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border">
@@ -109,7 +133,14 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
               <p className="text-sm font-semibold tracking-tight">Profile strength</p>
               <p className="font-mono text-sm tabular-nums text-accent-ink">{pct}%</p>
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2">
+            <div
+              role="progressbar"
+              aria-label="Profile strength"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct}
+              className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2"
+            >
               <motion.div
                 className="h-full rounded-full bg-gradient-to-r from-accent/70 to-accent"
                 initial={false}
@@ -118,17 +149,23 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
               />
             </div>
             {missing.length ? (
-              <ul className="mt-4 grid gap-2">
+              <ul className="mt-4 grid gap-1.5">
                 {missing.slice(0, 4).map((m) => (
-                  <li key={m.label} className="flex items-center gap-2 text-[13px] text-fg-muted">
-                    <Circle size={14} className="shrink-0 text-fg-subtle" /> {m.label}
+                  <li key={m.label}>
+                    <button
+                      type="button"
+                      onClick={() => jump(m.section)}
+                      className="flex w-full items-center gap-2 rounded-lg py-0.5 text-left text-[13px] text-fg-muted transition-colors hover:text-fg"
+                    >
+                      <Circle size={14} className="shrink-0 text-fg-subtle" aria-hidden="true" /> {m.label}
+                    </button>
                   </li>
                 ))}
-                {missing.length > 4 && <li className="text-xs text-fg-subtle">+{missing.length - 4} more</li>}
+                {missing.length > 4 && <li className="pl-5 text-xs text-fg-subtle">+{missing.length - 4} more</li>}
               </ul>
             ) : (
               <p className="mt-4 flex items-center gap-2 text-[13px] text-accent-ink">
-                <CheckCircle size={15} weight="fill" /> Complete. Your matches are as sharp as they get.
+                <CheckCircle size={15} weight="fill" aria-hidden="true" /> Complete. Your matches are as sharp as they get.
               </p>
             )}
           </div>
@@ -142,9 +179,10 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
                   key={s.id}
                   type="button"
                   onClick={() => jump(s.id)}
+                  aria-current={on ? "location" : undefined}
                   className={cn(
                     "relative flex h-10 w-full items-center gap-3 rounded-xl px-3 text-sm transition-colors",
-                    on ? "text-fg" : "text-fg-muted hover:text-fg",
+                    on ? "font-medium text-fg" : "text-fg-muted hover:text-fg",
                   )}
                 >
                   {on && (
@@ -154,7 +192,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
                       className="absolute inset-0 rounded-xl bg-surface-2 ring-1 ring-border"
                     />
                   )}
-                  <I size={17} className="relative" />
+                  <I size={17} className="relative" aria-hidden="true" />
                   <span className="relative">{s.label}</span>
                 </button>
               );
@@ -163,42 +201,97 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
         </div>
       </aside>
 
-      {/* Sections */}
+      {/* Sections column */}
       <div className="grid min-w-0 gap-5">
+        {/* Mobile/tablet strength summary */}
         <div className="rounded-[22px] bg-surface p-4 shadow-[var(--shadow)] ring-1 ring-border lg:hidden">
           <div className="flex items-baseline justify-between">
             <p className="text-sm font-semibold tracking-tight">Profile strength</p>
             <p className="font-mono text-sm tabular-nums text-accent-ink">{pct}%</p>
           </div>
-          <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-surface-2">
+          <div
+            role="progressbar"
+            aria-label="Profile strength"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+            className="mt-2.5 h-2 overflow-hidden rounded-full bg-surface-2"
+          >
             <div className="h-full rounded-full bg-gradient-to-r from-accent/70 to-accent transition-[width] duration-500" style={{ width: `${pct}%` }} />
           </div>
-          {missing[0] && <p className="mt-2.5 text-xs text-fg-muted">Next: {missing[0].label.toLowerCase()}</p>}
+          {missing[0] ? (
+            <button
+              type="button"
+              onClick={() => jump(missing[0]!.section)}
+              className="mt-2.5 text-left text-xs font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+            >
+              Next: {missing[0]!.label} ({missing.length} remaining)
+            </button>
+          ) : (
+            <p className="mt-2.5 flex items-center gap-1.5 text-xs font-medium text-accent-ink">
+              <CheckCircle size={14} weight="fill" aria-hidden="true" /> Profile complete
+            </p>
+          )}
         </div>
+
+        {/* Mobile/tablet sticky section navigation: 3x2 grid on phones, single 6-up row on sm–md so no label ever clips */}
+        <nav
+          aria-label="Profile sections"
+          className="sticky top-[84px] z-20 grid grid-cols-3 gap-1 rounded-2xl bg-surface/95 p-1.5 shadow-[var(--shadow)] ring-1 ring-border backdrop-blur-xl sm:grid-cols-6 lg:hidden"
+        >
+          {SECTIONS.map((s) => {
+            const on = active === s.id;
+            const I = s.icon;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => jump(s.id)}
+                aria-current={on ? "location" : undefined}
+                className={cn(
+                  "inline-flex h-9 min-w-0 items-center justify-center gap-1 rounded-xl px-1.5 text-[11.5px] font-medium transition-colors sm:gap-1.5 sm:px-2 sm:text-xs",
+                  on ? "bg-fg text-bg shadow-xs" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
+                )}
+              >
+                <I size={14} className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{s.short}</span>
+              </button>
+            );
+          })}
+        </nav>
+
         <div className="grid gap-5 2xl:grid-cols-2">
           <Section id="picture" icon={Camera} title="Profile picture" sub="Choose an avatar or upload your own photo. Changes save instantly.">
             <AvatarPicker userId={profile.id} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} />
           </Section>
+
           <Section id="resume" icon={FileText} title="Resume" sub="Upload a new version to refresh your skills. Fields you typed are kept.">
             {profile.resume_path && (
               <p className="mb-4 flex items-center gap-2 text-sm text-fg-muted">
-                <FileText size={16} /> Current file: <span className="truncate font-mono text-xs">{profile.resume_path.split("/").pop()}</span>
+                <FileText size={16} aria-hidden="true" /> Current file:{" "}
+                <span className="truncate font-mono text-xs">{profile.resume_path.split("/").pop()}</span>
               </p>
             )}
             <ResumeUploader
               goals={draft.goals}
               onAnalyzed={(a) => {
-                set({});
-                setDraft((d) => mergeAnalysis(d, a));
-                toast.success("Resume analyzed. Review and save.");
+                setAnalysis(a);
+                if (a.headline !== "Not a resume") {
+                  setDraft((d) => mergeAnalysis(d, a));
+                  setDirty(true);
+                  setFeedback(null);
+                  toast.success("Resume analyzed. Review your updated fields and save.");
+                } else {
+                  toast.error("That file did not look like a resume.");
+                }
               }}
             />
-            {profile.ai_profile?.summary && (
+            {analysis?.summary && analysis.headline !== "Not a resume" && (
               <div className="mt-4 rounded-2xl bg-accent-soft/40 p-4 text-[13px] leading-relaxed">
                 <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-accent-ink">
-                  <Sparkle size={12} weight="fill" /> Last AI summary
+                  <Sparkle size={12} weight="fill" aria-hidden="true" /> AI summary
                 </p>
-                {profile.ai_profile.summary}
+                {analysis.summary}
               </div>
             )}
           </Section>
@@ -227,26 +320,68 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
           </Section>
         </div>
 
-        <div className="sticky bottom-3 z-20 flex items-center justify-between gap-4 rounded-[20px] bg-surface/90 px-5 py-3 shadow-[0_18px_40px_-18px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border backdrop-blur-xl">
-          <p className="flex items-center gap-2 text-sm text-fg-muted">
-            <span className={cn("size-2 rounded-full", dirty ? "bg-warn" : "bg-accent")} />
-            {dirty ? "You have unsaved changes" : "All changes saved"}
-          </p>
-          <Button onClick={save} loading={saving} disabled={!dirty}>
-            Save and rematch
-          </Button>
+        {/* Sticky action bar placed in normal flow after the final section so it never covers form controls */}
+        <div
+          className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-surface/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_18px_40px_-18px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border backdrop-blur-xl sm:px-5"
+        >
+          <div aria-live="polite" className="flex min-w-0 items-center gap-2 text-sm">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-2 shrink-0 rounded-full",
+                feedback?.kind === "error" ? "bg-danger" : dirty ? "bg-warn" : "bg-accent",
+              )}
+            />
+            <span
+              className={cn(
+                "truncate",
+                feedback?.kind === "error"
+                  ? "text-danger"
+                  : feedback?.kind === "success"
+                    ? "text-accent-ink"
+                    : "text-fg-muted",
+              )}
+            >
+              {feedback ? feedback.text : dirty ? "You have unsaved changes" : "All changes saved"}
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            {dirty && (
+              <Button variant="ghost" size="md" onClick={discard} disabled={saving}>
+                Discard
+              </Button>
+            )}
+            <Button onClick={save} loading={saving} disabled={!dirty}>
+              Save and rematch
+            </Button>
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-function Section({ id, icon: I, title, sub, children }: { id: string; icon: Icon; title: string; sub?: string; children: React.ReactNode }) {
+function Section({
+  id,
+  icon: I,
+  title,
+  sub,
+  children,
+}: {
+  id: string;
+  icon: Icon;
+  title: string;
+  sub?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <section id={id} className="scroll-mt-24 rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border md:p-7">
+    <section
+      id={id}
+      className="scroll-mt-[184px] rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border sm:scroll-mt-[144px] md:p-7 lg:scroll-mt-24"
+    >
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink">
-          <I size={18} />
+          <I size={18} aria-hidden="true" />
         </span>
         <div className="min-w-0">
           <h2 className="font-semibold tracking-tight">{title}</h2>

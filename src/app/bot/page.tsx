@@ -1,5 +1,8 @@
+import { ArrowLeft, CheckCircle, Robot, ShieldCheck } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { BOT_UA } from "@/lib/sources/polite";
 import { SITE } from "@/lib/site";
 
@@ -8,42 +11,104 @@ export const metadata: Metadata = {
   description: `How ${SITE.name}'s crawler collects public opportunity listings, and how to reach us.`,
 };
 
+const BEHAVIORS = [
+  "Reads your robots.txt before crawling and never fetches disallowed paths. It honours Crawl-delay.",
+  "Waits at least two seconds between requests to the same site.",
+  "Stops immediately when it encounters bot protection (a challenge page, 403, or 429) and never tries to bypass it.",
+  "Never logs in, solves CAPTCHAs, or collects personal information about people.",
+  "Stores factual metadata (title, dates, location, organiser) with a concise summary and links directly back to your page.",
+  "Uses official public APIs whenever a site provides one instead of crawling HTML pages.",
+];
+
 // Linked from our crawler's User-Agent, so site owners who see it in their logs know who we are.
 export default function BotPage() {
   return (
-    <main className="mx-auto max-w-2xl px-5 py-20 md:py-28">
-      <p className="font-mono text-xs font-semibold uppercase tracking-wider text-accent-ink">Crawler</p>
-      <h1 className="mt-3 text-3xl font-semibold tracking-tight md:text-4xl">WayfindBot</h1>
-      <p className="mt-5 leading-relaxed text-fg-muted">
-        {SITE.name} lists internships, hackathons, scholarships, courses, contests and events for students, and links every
-        listing back to its original page. WayfindBot collects those public listings once a day.
-      </p>
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Logo />
+          <div className="flex items-center gap-2">
+            <Link
+              href="/"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>Home</span>
+            </Link>
+            <ThemeToggle />
+          </div>
+        </div>
+      </header>
 
-      <h2 className="mt-10 text-lg font-semibold">How it behaves</h2>
-      <ul className="mt-3 grid list-disc gap-2 pl-5 leading-relaxed text-fg-muted">
-        <li>It reads your robots.txt before crawling and never fetches disallowed paths. It honours Crawl-delay.</li>
-        <li>It waits at least two seconds between requests to the same site.</li>
-        <li>It stops when it meets bot protection (a challenge page, 403 or 429) and does not try to get around it.</li>
-        <li>It does not log in, solve CAPTCHAs, or collect personal data about people.</li>
-        <li>It stores facts (title, dates, location, organiser) with a short summary in our own words, and links to you for the details.</li>
-        <li>Where a site offers an official API, we use that instead of crawling pages.</li>
-      </ul>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
+        <div className="rounded-[1.75rem] border border-border bg-surface p-6 shadow-[var(--shadow)] sm:p-10">
+          <div className="flex items-center gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink">
+              <Robot size={22} weight="duotone" />
+            </span>
+            <div>
+              <p className="font-mono text-xs font-semibold uppercase tracking-wider text-accent-ink">Crawler policy</p>
+              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">WayfindBot</h1>
+            </div>
+          </div>
 
-      <h2 className="mt-10 text-lg font-semibold">User agent</h2>
-      <p className="mt-3 break-words rounded-xl bg-surface-2 px-4 py-3 font-mono text-[13px] text-fg-muted">{BOT_UA}</p>
+          <p className="mt-5 text-[15px] leading-relaxed text-fg-muted">
+            {SITE.name} lists internships, jobs, research programs, hackathons, scholarships, courses, coding contests,
+            and tech events for students, and links every listing back to its original page. WayfindBot collects public
+            listings once a day (scheduled at 09:30 UTC).
+          </p>
 
-      <h2 className="mt-10 text-lg font-semibold">Opting out</h2>
-      <p className="mt-3 leading-relaxed text-fg-muted">
-        Add <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[13px]">User-agent: WayfindBot</code> with{" "}
-        <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[13px]">Disallow: /</code> to your robots.txt and
-        we stop on the next run. Our crawler also follows rules you set for all bots.
-      </p>
+          <section aria-labelledby="bot-behavior" className="mt-8 border-t border-border pt-7">
+            <h2 id="bot-behavior" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+              <ShieldCheck size={18} weight="duotone" className="text-accent-ink" />
+              How it behaves
+            </h2>
+            <ul className="mt-4 grid gap-3">
+              {BEHAVIORS.map((item) => (
+                <li key={item} className="flex items-start gap-2.5 text-sm leading-relaxed text-fg-muted">
+                  <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-      <p className="mt-12 text-sm">
-        <Link href="/" className="text-accent-ink hover:underline">
-          ← Back to {SITE.name}
-        </Link>
-      </p>
-    </main>
+          <section aria-labelledby="bot-ua" className="mt-8 border-t border-border pt-7">
+            <h2 id="bot-ua" className="text-lg font-semibold tracking-tight">
+              User agent
+            </h2>
+            <p className="mt-2 text-sm text-fg-muted">Requests from WayfindBot identify themselves with this header:</p>
+            <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-border bg-bg-subtle px-4 py-3 font-mono text-[12.5px] leading-relaxed text-fg">
+              {BOT_UA}
+            </pre>
+          </section>
+
+          <section aria-labelledby="bot-optout" className="mt-8 border-t border-border pt-7">
+            <h2 id="bot-optout" className="text-lg font-semibold tracking-tight">
+              Opting out
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-fg-muted">
+              Add the following rule to your <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[12.5px] text-fg">robots.txt</code> and WayfindBot will stop crawling on the next scheduled run. It also respects rules set for <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[12.5px] text-fg">*</code>.
+            </p>
+            <pre className="mt-3 overflow-x-auto rounded-xl border border-border bg-bg-subtle px-4 py-3 font-mono text-[12.5px] leading-relaxed text-fg">
+{`User-agent: WayfindBot
+Disallow: /`}
+            </pre>
+          </section>
+
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-6 text-sm">
+            <Link
+              href="/"
+              className="inline-flex h-10 items-center gap-1.5 font-medium text-accent-ink hover:underline"
+            >
+              <ArrowLeft size={14} aria-hidden="true" /> Back to {SITE.name}
+            </Link>
+            <Link href="/#contact" className="inline-flex h-10 items-center font-medium text-fg-muted hover:text-fg">
+              Contact the team
+            </Link>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }

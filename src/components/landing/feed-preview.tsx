@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, MapPin } from "@phosphor-icons/react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { memo, useEffect, useState } from "react";
 import { CategoryIcon } from "@/components/category-icon";
 import type { Category } from "@/lib/types";
@@ -35,8 +35,10 @@ export const FeedPreview = memo(function FeedPreview({ listings }: { listings?: 
   );
   const toastItem = items.find((i) => i.cat === "internships" || i.cat === "hackathons") ?? items[0];
   const [toast, setToast] = useState(false);
+  const reduced = useReducedMotion();
 
   useEffect(() => {
+    if (reduced) return;
     const t = setInterval(() => setItems((cur) => jitter(cur)), 2800);
     const n = setInterval(() => {
       setToast(true);
@@ -51,7 +53,7 @@ export const FeedPreview = memo(function FeedPreview({ listings }: { listings?: 
       clearInterval(n);
       clearTimeout(first);
     };
-  }, []);
+  }, [reduced]);
 
   return (
     <div className="relative">

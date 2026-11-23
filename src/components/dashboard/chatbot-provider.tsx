@@ -7,6 +7,8 @@ import { createContext, useCallback, useContext, useRef, useState } from "react"
 import { ChatbotPanel, type ChatEntry } from "./chatbot-panel";
 import type { CardOpportunity } from "./opportunity-card";
 
+const FREE_DAILY_INSIGHT_LIMIT = 5;
+
 type SaveStatus = "saved" | "applied" | null;
 
 type OpenOpportunityOptions = {
@@ -18,6 +20,10 @@ type OpenOpportunityOptions = {
 type ChatbotContextValue = {
   isOpen: boolean;
   activeOpportunity: CardOpportunity | null;
+  plan: "free" | "pro";
+  insightsUsed: number;
+  insightsLimit: number;
+  recordInsightUsed: () => void;
   openGeneralChat: () => void;
   openWithOpportunity: (opp: CardOpportunity, options?: OpenOpportunityOptions) => void;
   closeChat: () => void;
@@ -41,14 +47,19 @@ export function useChatbot() {
 
 export function ChatbotProvider({
   firstName,
+  plan = "free",
+  initialInsightsUsed = 0,
   children,
 }: {
   firstName: string;
+  plan?: "free" | "pro";
+  initialInsightsUsed?: number;
   children: React.ReactNode;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const onProfile = usePathname()?.startsWith("/dashboard/profile") ?? false;
   const [activeOpportunity, setActiveOpportunity] = useState<CardOpportunity | null>(null);
+  const [insightsUsed, setInsightsUsed] = useState(initialInsightsUsed);
   const [threads, setThreads] = useState<Record<string, ChatEntry[]>>({});
   const [loadingByKey, setLoadingByKey] = useState<Record<string, boolean>>({});
   const [streamingByKey, setStreamingByKey] = useState<Record<string, string | null>>({});
@@ -58,6 +69,10 @@ export function ChatbotProvider({
   const loadedKeysRef = useRef<Set<string>>(new Set());
   const inflightLoadRef = useRef<Map<string, Promise<ChatEntry[]>>>(new Map());
   const abortRef = useRef<Record<string, AbortController>>({});
+
+  const recordInsightUsed = useCallback(() => {
+    setInsightsUsed((n) => n + 1);
+  }, []);
 
   const updateThread = useCallback((key: string, updater: (prev: ChatEntry[]) => ChatEntry[]) => {
     setThreads((prev) => {
@@ -86,7 +101,6 @@ export function ChatbotProvider({
           const saved = Array.isArray(json.messages) ? json.messages : [];
           loadedKeysRef.current.add(key);
 
-          // Only populate if the user hasn't already sent a message in this thread while loading
           if ((threadsRef.current[key] ?? []).length === 0 && saved.length > 0) {
             updateThread(key, () => saved);
             return saved;
@@ -134,7 +148,6 @@ export function ChatbotProvider({
         }
       };
 
-      // Smooth token-by-token reveal as chunks stream in from Gemini (zero wait for full response)
       const drainFrame = () => {
         if (controller.signal.aborted) return;
         if (pendingBuffer.length > 0) {
@@ -175,7 +188,7 @@ export function ChatbotProvider({
 
         if (!res.ok || !res.body) {
           const json = await res.json().catch(() => ({}));
-          setErrors((prev) => ({ ...prev, [key]: json.error ?? "Could not reach Wayfind Assistant. Try again." }));
+          setErrors((prev) => ({ ...prev, [key]: json.error ?? "Could not reach Wayfind Assistant. Please try again." }));
           setLoadingByKey((prev) => ({ ...prev, [key]: false }));
           return;
         }
@@ -208,7 +221,7 @@ export function ChatbotProvider({
         cancelAnimationFrame(rafId);
         if (controller.signal.aborted) return;
         console.error("chat stream failed", err);
-        setErrors((prev) => ({ ...prev, [key]: "Network error. Please try again." }));
+        setErrors((prev) => ({ ...prev, [key]: "Network error. Please check your connection and retry." }));
         setStreamingByKey((prev) => ({ ...prev, [key]: null }));
         setLoadingByKey((prev) => ({ ...prev, [key]: false }));
       }
@@ -243,7 +256,6 @@ export function ChatbotProvider({
         return;
       }
 
-      // First visit in this session: check DB history before calling Gemini
       setLoadingByKey((prev) => ({ ...prev, [key]: true }));
       void loadThreadHistory(key, opp.id).then((saved) => {
         if (saved.length > 0) {
@@ -328,6 +340,10 @@ export function ChatbotProvider({
       value={{
         isOpen,
         activeOpportunity,
+        plan,
+        insightsUsed,
+        insightsLimit: FREE_DAILY_INSIGHT_LIMIT,
+        recordInsightUsed,
         openGeneralChat,
         openWithOpportunity,
         closeChat,
@@ -336,8 +352,7 @@ export function ChatbotProvider({
     >
       {children}
 
-      {/* Sleek floating right-side trigger button (large screens; the header button covers smaller ones).
-          Hidden on the profile page, where it would sit on top of the sticky "Save and rematch" bar. */}
+      {/* Floating trigger on large screens (header button covers mobile/tablet). Hidden on profile page. */}
       <AnimatePresence>
         {!isOpen && !onProfile && (
           <motion.button
@@ -348,10 +363,11 @@ export function ChatbotProvider({
             transition={{ type: "spring", stiffness: 360, damping: 28 }}
             onClick={openGeneralChat}
             aria-label="Open Wayfind Assistant"
-            className="group fixed bottom-5 right-5 z-40 hidden items-center gap-2 rounded-full lg:inline-flex bg-fg py-2.5 pl-3.5 pr-4 text-[13px] font-medium text-bg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35)] transition-transform hover:scale-[1.03] active:scale-[0.97]"
+            aria-expanded={isOpen}
+            className="group fixed bottom-5 right-5 z-40 hidden items-center gap-2 rounded-full bg-fg py-2.5 pl-3.5 pr-4 text-[13px] font-medium text-bg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35)] transition-transform hover:scale-[1.03] active:scale-[0.97] lg:inline-flex"
           >
             <span className="relative grid size-6 place-items-center rounded-full bg-emerald-600 text-white">
-              <Robot size={13} weight="fill" />
+              <Robot size={13} weight="fill" aria-hidden="true" />
               {activeOpportunity && (
                 <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-warn ring-2 ring-fg" />
               )}
@@ -365,6 +381,9 @@ export function ChatbotProvider({
         open={isOpen}
         onClose={closeChat}
         firstName={firstName}
+        plan={plan}
+        insightsUsed={insightsUsed}
+        insightsLimit={FREE_DAILY_INSIGHT_LIMIT}
         opportunity={activeOpportunity}
         onClearOpportunity={clearOpportunity}
         messages={currentMessages}
@@ -382,17 +401,18 @@ export function ChatbotProvider({
 
 /** Compact header button in the top-right bar for one-click access to Wayfind Assistant. */
 export function ChatbotHeaderButton() {
-  const { openGeneralChat, activeOpportunity } = useChatbot();
+  const { isOpen, openGeneralChat, activeOpportunity } = useChatbot();
   return (
     <button
       type="button"
       onClick={openGeneralChat}
       aria-label="Open Wayfind Assistant"
-      className="relative inline-flex h-10 items-center gap-1.5 rounded-xl bg-bg-subtle px-3 text-[13px] font-medium text-fg ring-1 ring-border transition-colors hover:bg-surface-2 active:scale-[0.98]"
+      aria-expanded={isOpen}
+      className="relative inline-flex h-10 items-center gap-1.5 rounded-xl bg-bg-subtle px-2.5 text-[13px] font-medium text-fg ring-1 ring-border transition-colors hover:bg-surface-2 active:scale-[0.98] sm:px-3"
     >
-      <ChatTeardropDots size={15} weight="duotone" className="text-emerald-600 dark:text-emerald-400" />
+      <ChatTeardropDots size={16} weight="duotone" className="text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
       <span className="hidden sm:inline">Assistant</span>
-      {activeOpportunity && <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />}
+      {activeOpportunity && <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />}
     </button>
   );
 }

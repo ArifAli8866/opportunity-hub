@@ -1,10 +1,10 @@
 "use client";
 
-// FAQ: big centred heading over two independent columns of soft rounded cards.
-// The "+" sits on the left and turns into a "×" as the answer springs open.
+// FAQ: big centred heading over a single ordered grid (1 column on mobile, 2 on desktop)
+// so reading and Tab order stay sequential across every viewport.
+// A circular "+" badge sits on the left and smoothly morphs into a "−" as the answer springs open.
 
-import { Plus } from "@phosphor-icons/react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { SectionHeading } from "@/components/landing/section-heading";
@@ -68,8 +68,7 @@ const QA_LIST: QA[] = [
 
 export function FaqSection() {
   const [open, setOpen] = useState<number | null>(0);
-  // Two independent columns, filled alternately so related questions sit side by side.
-  const cols = [0, 1].map((c) => QA_LIST.map((qa, i) => ({ qa, i })).filter(({ i }) => i % 2 === c));
+  const reduced = useReducedMotion();
 
   return (
     <section id="faq" aria-labelledby="faq-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32 md:pt-10">
@@ -86,33 +85,42 @@ export function FaqSection() {
         subtitle="Everything you need to know before you start, from where listings come from to what happens to your resume."
       />
 
-      <div className="mx-auto mt-14 grid max-w-5xl items-start gap-4 md:mt-16 md:grid-cols-2 md:gap-5">
-        {cols.map((col, c) => (
-          <div key={c} className="grid gap-4 md:gap-5">
-            {col.map(({ qa, i }, row) => (
-              <FaqCard
-                key={qa.q}
-                qa={qa}
-                open={open === i}
-                onToggle={() => setOpen(open === i ? null : i)}
-                delay={row * 0.05 + c * 0.03}
-              />
-            ))}
-          </div>
+      <div className="mx-auto mt-14 grid max-w-5xl grid-cols-1 items-start gap-4 md:mt-16 md:grid-cols-2 md:gap-5">
+        {QA_LIST.map((qa, i) => (
+          <FaqCard
+            key={qa.q}
+            qa={qa}
+            open={open === i}
+            onToggle={() => setOpen(open === i ? null : i)}
+            delay={Math.min(i, 6) * 0.03}
+            reduced={!!reduced}
+          />
         ))}
       </div>
     </section>
   );
 }
 
-function FaqCard({ qa, open, onToggle, delay }: { qa: QA; open: boolean; onToggle: () => void; delay: number }) {
+function FaqCard({
+  qa,
+  open,
+  onToggle,
+  delay,
+  reduced,
+}: {
+  qa: QA;
+  open: boolean;
+  onToggle: () => void;
+  delay: number;
+  reduced: boolean;
+}) {
   const id = useId();
   return (
     <motion.div
-      initial={{ opacity: 0, y: 18, filter: "blur(6px)" }}
-      whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+      initial={reduced ? false : { opacity: 0, y: 16 }}
+      whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-6% 0px" }}
-      transition={{ type: "spring", stiffness: 110, damping: 20, delay }}
+      transition={{ type: "spring", stiffness: 120, damping: 22, delay }}
       className={cn(
         "rounded-[1.25rem] transition-colors duration-300",
         open ? "bg-surface-2 ring-1 ring-border" : "bg-bg-subtle hover:bg-surface-2",
@@ -123,15 +131,31 @@ function FaqCard({ qa, open, onToggle, delay }: { qa: QA; open: boolean; onToggl
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={id}
-        className="flex w-full items-center gap-4 px-5 py-5 text-left md:px-6"
+        className="group flex w-full items-center gap-3 rounded-[1.25rem] px-5 py-5 text-left md:px-6"
       >
-        <motion.span
-          animate={{ rotate: open ? 45 : 0 }}
-          transition={{ type: "spring", stiffness: 260, damping: 20 }}
-          className={cn("grid size-5 shrink-0 place-items-center", open ? "text-accent" : "text-fg")}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid size-6 shrink-0 place-items-center rounded-full transition-colors duration-200",
+            open
+              ? "bg-accent-soft text-accent-ink"
+              : "bg-fg/[0.06] text-fg-muted group-hover:bg-fg/[0.1] group-hover:text-fg",
+          )}
         >
-          <Plus size={18} weight="bold" />
-        </motion.span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <line x1="3.5" y1="8" x2="12.5" y2="8" />
+            <motion.line
+              x1="8"
+              y1="3.5"
+              x2="8"
+              y2="12.5"
+              initial={false}
+              animate={{ scaleY: open ? 0 : 1, opacity: open ? 0 : 1 }}
+              transition={{ type: "spring", stiffness: 320, damping: 24 }}
+              style={{ transformOrigin: "8px 8px" }}
+            />
+          </svg>
+        </span>
         <span className="text-[15px] font-medium">{qa.q}</span>
       </button>
       <AnimatePresence initial={false}>

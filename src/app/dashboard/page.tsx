@@ -33,7 +33,7 @@ export default async function DashboardHome() {
 
   const first = profile.full_name?.split(" ")[0] ?? "there";
   const strong = matches.filter((m) => m.score >= 70);
-  const closing = matches
+  const allClosing = matches
     .filter((m) => (daysUntil(m.deadline) ?? Infinity) < 7)
     .sort((a, b) => +new Date(a.deadline!) - +new Date(b.deadline!));
   const byCat = CATEGORIES.map((c) => ({ c, n: matches.filter((m) => m.category === c).length }));
@@ -41,29 +41,46 @@ export default async function DashboardHome() {
   const savedCount = Object.keys(saved).length;
   const ai = profile.ai_profile;
 
+  // Deduplicate displayed listings across sections so the same card is not repeated back-to-back.
+  const shownIds = new Set<string>();
+  const topMatches = matches.slice(0, 6);
+  for (const m of topMatches) shownIds.add(m.id);
+
+  const closingUnique = allClosing.filter((m) => !shownIds.has(m.id)).slice(0, 6);
+  for (const m of closingUnique) shownIds.add(m.id);
+
+  const categorySections = profile.preferred_categories
+    .map((c) => {
+      const all = matches.filter((m) => m.category === c);
+      const unique = all.filter((m) => !shownIds.has(m.id)).slice(0, 3);
+      for (const m of unique) shownIds.add(m.id);
+      return { c, total: all.length, items: unique };
+    })
+    .filter((s) => s.items.length > 0);
+
   const stats = [
     { label: "Matches", value: matches.length },
     { label: "Strong (70+)", value: strong.length },
-    { label: "Closing in 7 days", value: closing.length },
+    { label: "Closing soon", value: allClosing.length },
     { label: "Saved", value: savedCount },
   ];
 
   return (
-    <div className="grid gap-10">
+    <div className="grid gap-8 sm:gap-10">
       {/* Welcome panel: who you are and where you stand, set apart from the card sections. */}
-      <header className="@container relative overflow-hidden rounded-[1.75rem] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border sm:p-7">
+      <header className="@container relative overflow-hidden rounded-[1.75rem] bg-surface p-4 shadow-[var(--shadow)] ring-1 ring-border sm:p-7">
         <div
-          aria-hidden
+          aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-0 w-2/3 bg-[radial-gradient(120%_100%_at_0%_0%,var(--accent-soft),transparent_60%)] opacity-70"
         />
-        <div className="relative flex flex-col gap-6 @[60rem]:flex-row @[60rem]:items-center @[60rem]:justify-between">
-          <div className="flex min-w-0 items-center gap-4 sm:gap-5">
+        <div className="relative flex flex-col gap-5 @[60rem]:flex-row @[60rem]:items-center @[60rem]:justify-between sm:gap-6">
+          <div className="flex min-w-0 items-center gap-3.5 sm:gap-5">
             <UserAvatar
               seed={profile.id}
               name={profile.full_name ?? profile.email}
               avatarUrl={profile.avatar_url}
               preset={profile.avatar_preset}
-              size={64}
+              size={60}
               className="shrink-0 rounded-2xl ring-4 ring-surface"
             />
             <div className="min-w-0">
@@ -75,10 +92,10 @@ export default async function DashboardHome() {
                 </span>
                 {profile.location && (
                   <span className="inline-flex items-center gap-1">
-                    <MapPin size={13} className="text-fg-subtle" /> {profile.location}
+                    <MapPin size={13} className="text-fg-subtle" aria-hidden="true" /> {profile.location}
                   </span>
                 )}
-                <span className="text-fg-subtle">·</span>
+                <span className="text-fg-subtle" aria-hidden="true">·</span>
                 <span>
                   {matches.length
                     ? `${strong.length} strong matches across ${byCat.filter((b) => b.n).length} categories`
@@ -87,11 +104,11 @@ export default async function DashboardHome() {
               </p>
             </div>
           </div>
-          <dl className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 @[60rem]:shrink-0">
             {stats.map((s) => (
-              <div key={s.label} className="min-w-[7.5rem] rounded-2xl bg-bg-subtle px-4 py-3 ring-1 ring-border">
-                <dt className="whitespace-nowrap text-[11px] font-medium text-fg-subtle">{s.label}</dt>
-                <dd className="mt-1 font-mono text-2xl font-semibold leading-none tabular-nums">{s.value}</dd>
+              <div key={s.label} className="min-w-0 rounded-2xl bg-bg-subtle px-3.5 py-3 ring-1 ring-border sm:px-4">
+                <dt className="truncate text-[11px] font-medium text-fg-subtle">{s.label}</dt>
+                <dd className="mt-1 font-mono text-xl font-semibold leading-none tabular-nums sm:text-2xl">{s.value}</dd>
               </div>
             ))}
           </dl>
@@ -114,110 +131,114 @@ export default async function DashboardHome() {
           }
         />
       ) : (
-        // The side panel sits beside the cards only when there is room for two card columns next
-        // to it; on narrower screens it moves below them, so the cards never get squeezed.
         <div className="@container">
-        <div className="grid gap-10 @[66rem]:grid-cols-[1fr_320px]">
-          {/* Each section is set off by a rule and an icon heading, so a heading never reads as part
-              of the cards above it. */}
-          <div className="grid min-w-0 content-start gap-12 [&>section]:min-w-0 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-10">
-            <section>
-              <SectionHead icon={<Sparkle size={18} weight="duotone" />} title="Top matches" count={matches.length} sub="The highest-scoring listings across every category" />
-              <CardGrid items={matches.slice(0, 6)} saved={saved} showCategory />
-            </section>
-
-            {closing.length > 0 && (
-              <section>
-                <SectionHead icon={<Timer size={18} weight="duotone" />} title="Closing this week" count={closing.length} sub="Apply or register before these close" />
-                <CardGrid items={closing.slice(0, 6)} saved={saved} showCategory className={FULL_ROWS} />
+          <div className="grid gap-10 @[66rem]:grid-cols-[1fr_320px]">
+            <div className="grid min-w-0 content-start gap-10 sm:gap-12 [&>section]:min-w-0 [&>section+section]:border-t [&>section+section]:border-border [&>section+section]:pt-8 sm:[&>section+section]:pt-10">
+              <section aria-labelledby="sec-top-matches">
+                <SectionHead
+                  id="sec-top-matches"
+                  icon={<Sparkle size={18} weight="duotone" />}
+                  title="Top matches"
+                  count={matches.length}
+                  sub="The highest-scoring listings across every category"
+                />
+                <CardGrid items={topMatches} saved={saved} showCategory />
               </section>
-            )}
 
-            {profile.preferred_categories.map((c) => {
-              const all = matches.filter((m) => m.category === c);
-              const items = all.slice(0, 3);
-              if (!items.length) return null;
-              return (
-                <section key={c}>
+              {closingUnique.length > 0 && (
+                <section aria-labelledby="sec-closing">
                   <SectionHead
+                    id="sec-closing"
+                    icon={<Timer size={18} weight="duotone" />}
+                    title="Closing this week"
+                    count={closingUnique.length}
+                    sub="More deadlines within 7 days not already shown above"
+                  />
+                  <CardGrid items={closingUnique} saved={saved} showCategory className={FULL_ROWS} />
+                </section>
+              )}
+
+              {categorySections.map(({ c, total, items }) => (
+                <section key={c} aria-labelledby={`sec-cat-${c}`}>
+                  <SectionHead
+                    id={`sec-cat-${c}`}
                     icon={<CategoryIcon category={c} className="size-[18px]" />}
                     title={`Best in ${CATEGORY_META[c].label.toLowerCase()}`}
-                    count={all.length}
+                    count={total}
                     sub={CATEGORY_META[c].blurb}
                     action={
                       <Link
                         href={`/dashboard/${c}`}
                         className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-surface px-3.5 text-[13px] font-medium text-fg-muted ring-1 ring-border transition-colors hover:bg-surface-2 hover:text-fg"
                       >
-                        See all <ArrowRight size={13} />
+                        See all <ArrowRight size={13} aria-hidden="true" />
                       </Link>
                     }
                   />
                   <CardGrid items={items} saved={saved} className={FULL_ROWS} />
                 </section>
-              );
-            })}
-          </div>
+              ))}
+            </div>
 
-          <aside className="grid content-start gap-4 @[40rem]:grid-cols-2 @[66rem]:sticky @[66rem]:top-24 @[66rem]:grid-cols-1 @[66rem]:self-start">
-            <div className="rounded-[1.75rem] border border-border bg-surface p-5">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <p className="text-sm font-semibold">Your profile</p>
-                <Link
-                  href="/dashboard/profile"
-                  className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
-                >
-                  <PencilSimple size={13} /> Edit
-                </Link>
-              </div>
-              <p className="mt-4 font-semibold leading-snug">{profile.headline || profile.current_level || "Add a headline"}</p>
-              {profile.education && <p className="mt-0.5 text-xs text-fg-muted">{profile.education}</p>}
-              {ai?.summary && <p className="mt-3 text-[13px] leading-relaxed text-fg-muted">{ai.summary}</p>}
-              <div className="mt-4 flex flex-wrap gap-1">
-                {profile.skills.slice(0, 12).map((s) => (
-                  <span key={s} className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-fg-muted">
-                    {s}
-                  </span>
-                ))}
-              </div>
-              {ai?.gaps?.length ? (
-                <div className="mt-5 rounded-2xl bg-accent-soft/50 p-3.5">
-                  <p className="flex items-center gap-1.5 text-xs font-medium text-accent-ink">
-                    <Sparkle size={12} weight="fill" /> Worth building next
-                  </p>
-                  <ul className="mt-1.5 grid gap-1 text-xs leading-relaxed text-fg-muted">
-                    {ai.gaps.slice(0, 3).map((g) => (
-                      <li key={g}>{g}</li>
-                    ))}
-                  </ul>
-                  <Link href="/dashboard/courses" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-ink">
-                    Find courses <ArrowRight size={11} />
+            <aside className="grid content-start gap-4 @[40rem]:grid-cols-2 @[66rem]:sticky @[66rem]:top-24 @[66rem]:grid-cols-1 @[66rem]:self-start">
+              <div className="rounded-[1.75rem] border border-border bg-surface p-5">
+                <div className="flex items-center justify-between border-b border-border pb-3">
+                  <h2 className="text-sm font-semibold">Your profile</h2>
+                  <Link
+                    href="/dashboard/profile"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
+                  >
+                    <PencilSimple size={13} aria-hidden="true" /> Edit
                   </Link>
                 </div>
-              ) : null}
-            </div>
-
-            <div className="rounded-[1.75rem] border border-border bg-surface p-5">
-              <p className="border-b border-border pb-3 text-sm font-semibold">Matches by category</p>
-              <ul className="mt-4 grid gap-2.5">
-                {byCat.map(({ c, n }) => (
-                  <li key={c}>
-                    <Link href={`/dashboard/${c}`} className="group grid grid-cols-[18px_1fr_auto] items-center gap-2.5">
-                      <CategoryIcon category={c} className="size-4 text-fg-subtle group-hover:text-fg" />
-                      <span className="grid gap-1">
-                        <span className="text-xs text-fg-muted group-hover:text-fg">{CATEGORY_META[c].label}</span>
-                        <span className="h-1 overflow-hidden rounded-full bg-surface-2">
-                          <span className={cn("block h-full rounded-full bg-accent")} style={{ width: `${(n / maxCat) * 100}%` }} />
-                        </span>
-                      </span>
-                      <span className="font-mono text-xs tabular-nums text-fg-subtle">{n}</span>
+                <p className="mt-4 font-semibold leading-snug">{profile.headline || profile.current_level || "Add a headline"}</p>
+                {profile.education && <p className="mt-0.5 text-xs text-fg-muted">{profile.education}</p>}
+                {ai?.summary && <p className="mt-3 text-[13px] leading-relaxed text-fg-muted">{ai.summary}</p>}
+                <div className="mt-4 flex flex-wrap gap-1">
+                  {profile.skills.slice(0, 12).map((s) => (
+                    <span key={s} className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-fg-muted">
+                      {s}
+                    </span>
+                  ))}
+                </div>
+                {ai?.gaps?.length ? (
+                  <div className="mt-5 rounded-2xl bg-accent-soft/50 p-3.5">
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-accent-ink">
+                      <Sparkle size={12} weight="fill" aria-hidden="true" /> Worth building next
+                    </p>
+                    <ul className="mt-1.5 grid gap-1 text-xs leading-relaxed text-fg-muted">
+                      {ai.gaps.slice(0, 3).map((g) => (
+                        <li key={g}>{g}</li>
+                      ))}
+                    </ul>
+                    <Link href="/dashboard/courses" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline">
+                      Find courses <ArrowRight size={11} aria-hidden="true" />
                     </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </aside>
-        </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="rounded-[1.75rem] border border-border bg-surface p-5">
+                <h2 className="border-b border-border pb-3 text-sm font-semibold">Matches by category</h2>
+                <ul className="mt-4 grid gap-2.5">
+                  {byCat.map(({ c, n }) => (
+                    <li key={c}>
+                      <Link href={`/dashboard/${c}`} className="group grid grid-cols-[18px_1fr_auto] items-center gap-2.5 rounded-lg py-0.5">
+                        <CategoryIcon category={c} className="size-4 text-fg-subtle group-hover:text-fg" />
+                        <span className="grid gap-1">
+                          <span className="text-xs text-fg-muted group-hover:text-fg">{CATEGORY_META[c].label}</span>
+                          <span className="h-1 overflow-hidden rounded-full bg-surface-2">
+                            <span className={cn("block h-full rounded-full bg-accent")} style={{ width: `${(n / maxCat) * 100}%` }} />
+                          </span>
+                        </span>
+                        <span className="font-mono text-xs tabular-nums text-fg-subtle">{n}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </aside>
+          </div>
         </div>
       )}
     </div>
@@ -225,12 +246,14 @@ export default async function DashboardHome() {
 }
 
 function SectionHead({
+  id,
   icon,
   title,
   count,
   sub,
   action,
 }: {
+  id: string;
   icon: React.ReactNode;
   title: string;
   count?: number;
@@ -238,14 +261,14 @@ function SectionHead({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-6 flex items-center justify-between gap-4">
-      <div className="flex min-w-0 items-center gap-3.5">
-        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink ring-1 ring-accent/15">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6 sm:gap-4">
+      <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
+        <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink ring-1 ring-accent/15 sm:size-11">
           {icon}
         </span>
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
-            {title}
+          <h2 id={id} className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight sm:text-xl">
+            <span>{title}</span>
             {count ? (
               <span className="rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-fg-muted ring-1 ring-border">
                 {count}

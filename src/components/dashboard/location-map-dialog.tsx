@@ -9,8 +9,9 @@ import "leaflet/dist/leaflet.css";
 import { ArrowSquareOut, Car, CrosshairSimple, MapPin, NavigationArrow, Ruler, X } from "@phosphor-icons/react";
 import type { LatLngBounds, LatLngExpression, Map as LeafletMap } from "leaflet";
 import { motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useDialog } from "@/lib/use-dialog";
 
 type Point = { lat: number; lng: number };
 type Venue = Point & { label: string; precision: "exact" | "approximate" };
@@ -103,6 +104,9 @@ export function LocationMapDialog({
   organization?: string | null;
   onClose: () => void;
 }) {
+  const headingId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
   const mapEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const [phase, setPhase] = useState<Phase>("locating");
@@ -124,17 +128,15 @@ export function LocationMapDialog({
     else map.flyTo([venue.lat, venue.lng], venueZoom, { duration: 0.9 });
   };
 
-  // Close on Escape, lock page scroll while open.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
+  useDialog({
+    open: true,
+    onClose,
+    containerRef: dialogRef,
+    initialFocusRef: closeBtnRef,
+    lockScroll: true,
+    trapFocus: true,
+    restoreFocus: true,
+  });
 
   // Pipeline: location (in parallel with geocoding) -> route -> draw.
   useEffect(() => {
@@ -258,7 +260,7 @@ export function LocationMapDialog({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={`Location of ${title}`}>
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-labelledby={headingId}>
       <motion.div
         className="absolute inset-0 bg-fg/30 backdrop-blur-[3px]"
         initial={{ opacity: 0 }}
@@ -266,33 +268,38 @@ export function LocationMapDialog({
         onClick={onClose}
       />
       <motion.div
+        ref={dialogRef}
+        tabIndex={-1}
         initial={{ opacity: 0, y: 40, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 300, damping: 30 }}
-        className="absolute inset-x-0 bottom-0 flex max-h-[94dvh] flex-col overflow-hidden rounded-t-[1.75rem] border border-border bg-surface shadow-[0_30px_80px_-30px_oklch(0.2_0.03_260/0.5)] sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[min(92vw,720px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[1.75rem]"
+        className="absolute inset-x-0 bottom-0 flex max-h-[94dvh] flex-col overflow-hidden rounded-t-[1.75rem] border border-border bg-surface shadow-[0_30px_80px_-30px_oklch(0.2_0.03_260/0.5)] outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-[min(92vw,720px)] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[1.75rem]"
       >
         {/* Header */}
-        <div className="flex items-start gap-3 px-5 pb-4 pt-5 sm:px-6">
+        <div className="flex shrink-0 items-start gap-3 px-5 pb-3.5 pt-4 sm:px-6 sm:pb-4 sm:pt-5">
           <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink">
-            <MapPin size={20} weight="fill" />
+            <MapPin size={20} weight="fill" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium uppercase tracking-wider text-fg-subtle">Event location</p>
-            <h2 className="mt-0.5 line-clamp-1 text-base font-semibold tracking-tight">{title}</h2>
+            <h2 id={headingId} className="mt-0.5 line-clamp-1 text-base font-semibold tracking-tight">{title}</h2>
             <p className="mt-0.5 line-clamp-2 text-sm text-fg-muted">{location}</p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            className="grid size-9 shrink-0 place-items-center rounded-xl text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            aria-label="Close location map"
+            className="grid size-10 shrink-0 place-items-center rounded-xl text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
           >
             <X size={18} />
           </button>
         </div>
 
+        {/* Scrollable body so short landscape screens never clip details or action buttons */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Map */}
-        <div className="relative mx-3 h-[44dvh] min-h-[260px] overflow-hidden rounded-[1.25rem] border border-border bg-surface-2 sm:mx-4 sm:h-[380px]">
+        <div className="relative mx-3 h-[clamp(180px,38dvh,380px)] overflow-hidden rounded-[1.25rem] border border-border bg-surface-2 sm:mx-4">
           <div ref={mapEl} className="absolute inset-0" />
           {phase === "ready" && route && (
             <div className="absolute left-3 top-3 z-[500] flex rounded-xl border border-border bg-surface/95 p-0.5 shadow-[var(--shadow)] backdrop-blur" role="tablist" aria-label="Map view">
@@ -329,7 +336,7 @@ export function LocationMapDialog({
         </div>
 
         {/* Details */}
-        <div className="grid gap-3 px-5 pb-5 pt-4 sm:px-6">
+        <div className="grid gap-3 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 sm:px-6">
           {phase === "ready" && route && (
             <div className="grid grid-cols-2 gap-2.5">
               <Stat icon={<Ruler size={16} />} label={route.mode === "drive" ? "Driving distance" : "Straight-line distance"} value={fmtKm(route.km)} />
@@ -383,6 +390,7 @@ export function LocationMapDialog({
               OpenStreetMap <ArrowSquareOut size={14} />
             </a>
           </div>
+        </div>
         </div>
       </motion.div>
     </div>,

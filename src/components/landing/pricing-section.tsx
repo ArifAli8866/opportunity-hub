@@ -37,14 +37,14 @@ const PLANS: Plan[] = [
     name: "Free",
     monthly: 0,
     yearly: 0,
-    note: { monthly: "free forever", yearly: "free forever" },
+    note: { monthly: "Free forever · no card needed", yearly: "Free forever · no card needed" },
     features: [
       "All eight categories, every source",
       "Resume analysis with Gemini",
       "Match scores for every listing",
       "In-app notifications for new matches",
       "Save and track applications",
-      "5 AI fit analyses a day",
+      "5 new AI fit analyses per day (revisit saved analyses anytime)",
     ],
     description: "For every student getting started.",
     cta: "Start free",
@@ -55,11 +55,11 @@ const PLANS: Plan[] = [
     name: "Pro",
     monthly: 4,
     yearly: 3,
-    note: { monthly: "billed monthly", yearly: "$36 billed yearly" },
+    note: { monthly: "$4 billed monthly ($48 / year)", yearly: "$36 billed once a year (save $12 — 25% off)" },
     features: [
       "Everything in Free",
-      "Unlimited AI fit analyses",
-      "Daily email digest of new matches",
+      "Unlimited AI fit analyses (no 5/day cap)",
+      "Daily email digest of new matches (coming soon)",
       "Deadline reminders",
       "Resume feedback per opportunity",
       "Early access to new features",
@@ -151,12 +151,12 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
             Free to start.
           </>
         }
-        subtitle="Every category and every source is free, no card needed. Pro adds unlimited AI and email alerts when it launches."
+        subtitle="Every category and source is free with 5 new AI fit analyses per day. Pro adds unlimited AI analyses ($4/mo monthly or $36/yr billed annually) when it launches."
       />
 
       {/* Billing switch */}
-      <div className="mt-10 flex items-center justify-center gap-3 text-sm font-medium">
-        <span className={cn("transition-colors", annual ? "text-fg-muted" : "text-fg")}>Monthly</span>
+      <div className="mt-10 flex flex-wrap items-center justify-center gap-3 text-sm font-medium">
+        <span className={cn("transition-colors", annual ? "text-fg-muted" : "text-fg")}>Monthly ($4/mo)</span>
         <button
           ref={switchRef}
           type="button"
@@ -176,7 +176,7 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
           />
         </button>
         <span className={cn("transition-colors", annual ? "text-fg" : "text-fg-muted")}>
-          Annual billing <span className="text-accent-ink">(Save 25%)</span>
+          Annual <span className="text-accent-ink">($36/yr · save 25%)</span>
         </span>
       </div>
 
@@ -188,9 +188,9 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
           return (
             <motion.div
               key={plan.id}
-              initial={{ y: 50, opacity: 1 }}
+              initial={reduced ? false : { y: 40, opacity: 1 }}
               whileInView={
-                isDesktop
+                isDesktop && !reduced
                   ? {
                       y: plan.popular ? -20 : 0,
                       opacity: 1,
@@ -201,7 +201,7 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
                   : { y: 0 }
               }
               viewport={{ once: true, margin: "-10% 0px" }}
-              transition={{ type: "spring", stiffness: 100, damping: 30, delay: 0.25, opacity: { duration: 0.5 } }}
+              transition={{ type: "spring", stiffness: 100, damping: 30, delay: reduced ? 0 : 0.2, opacity: { duration: 0.4 } }}
               className={cn(
                 "relative flex flex-col rounded-[1.75rem] bg-surface p-7 text-center shadow-[var(--shadow)]",
                 plan.popular ? "z-10 ring-2 ring-accent" : "z-0 ring-1 ring-border md:mt-5",
@@ -278,8 +278,8 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
         })}
       </div>
 
-      <p className="mx-auto mt-10 max-w-md text-center text-sm leading-relaxed text-fg-muted">
-        Prices in USD. Pro billing isn’t live yet, so nobody is charged today.
+      <p className="mx-auto mt-10 max-w-lg text-center text-sm leading-relaxed text-fg-muted">
+        Prices in USD. Free accounts include 5 new AI fit analyses per day (previously analyzed listings remain saved and free to reopen). Pro ($4/mo or $36 billed yearly) isn’t live yet, so nobody is charged today.
       </p>
     </section>
   );

@@ -177,7 +177,7 @@ export function SourcesSection() {
             <span>Live feeds and official programmes.</span>
           </>
         }
-        subtitle={`${live.length} feeds refresh automatically every 6–12 hours. The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
+        subtitle={`${live.length} live feeds refresh automatically once a day (09:30 UTC). The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
       />
 
       <div className="mx-auto mt-12 max-w-6xl md:mt-14">

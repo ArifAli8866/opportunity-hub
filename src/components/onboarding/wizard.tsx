@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, FilePdf, PencilSimpleLine, Sparkle } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, CheckCircle, FilePdf, PencilSimpleLine, Sparkle, WarningCircle } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -23,9 +23,17 @@ import { ResumeUploader } from "./resume-uploader";
 type Step = "method" | "upload" | "about" | "skills" | "categories";
 const FLOW: Step[] = ["method", "about", "skills", "categories"];
 
+const STEP_LABELS: Record<Step, string> = {
+  method: "Get started",
+  upload: "Upload resume",
+  about: "About you",
+  skills: "Skills & goals",
+  categories: "Categories",
+};
+
 const TITLES: Record<Step, { title: string; sub: string }> = {
   method: { title: "How do you want to set up your profile?", sub: "Your profile decides what we show you. You can change it anytime." },
-  upload: { title: "Upload your resume", sub: "Gemini reads it and fills in your profile. You review everything next." },
+  upload: { title: "Upload your resume", sub: "Gemini reads the extracted text once and prefills your profile. You review everything before saving." },
   about: { title: "About you", sub: "Check what we filled in and add anything missing." },
   skills: { title: "Skills, interests and goals", sub: "This is the main signal we use to rank opportunities." },
   categories: { title: "What should we look for?", sub: "Pick the tabs you care about. They rank higher in your feed." },
@@ -37,72 +45,121 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
   const [dir, setDir] = useState(1);
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(profile));
   const [analysis, setAnalysis] = useState<ResumeAnalysis | null>(profile?.ai_profile ?? null);
+  const [uploadAnalyzed, setUploadAnalyzed] = useState(false);
+  const [stepError, setStepError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const set = (patch: Partial<ProfileDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<ProfileDraft>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    setStepError(null);
+  };
   const go = (s: Step, d = 1) => {
+    setStepError(null);
     setDir(d);
     setStep(s);
   };
 
   const idx = step === "upload" ? 0 : FLOW.indexOf(step);
+  const stepNumber = idx + 1;
+  const totalSteps = FLOW.length;
+
   const next = () => {
-    if (step === "about" && !draft.full_name.trim()) return toast.error("Add your name to continue.");
-    if (step === "skills" && draft.skills.length + draft.interests.length === 0)
-      return toast.error("Add at least one skill or interest so we can match you.");
+    if (step === "about" && !draft.full_name.trim()) {
+      const msg = "Add your full name to continue.";
+      setStepError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (step === "skills" && draft.skills.length + draft.interests.length === 0) {
+      const msg = "Add at least one skill or interest so we can match you.";
+      setStepError(msg);
+      toast.error(msg);
+      return;
+    }
     go(FLOW[idx + 1]!);
   };
   const back = () => go(step === "upload" ? "method" : FLOW[idx - 1]!, -1);
 
   const finish = async () => {
-    if (!draft.preferred_categories.length) return toast.error("Pick at least one category.");
+    if (!draft.preferred_categories.length) {
+      const msg = "Pick at least one category to follow.";
+      setStepError(msg);
+      toast.error(msg);
+      return;
+    }
     setSaving(true);
+    setStepError(null);
+    let done = false;
     try {
       const r = await saveProfile(draft);
+      done = true;
       toast.success(r.matches ? `Found ${r.matches} matches for you` : "Profile saved");
       router.replace("/dashboard");
       router.refresh();
     } catch (e) {
-      toast.error((e as Error).message);
-      setSaving(false);
+      const msg = (e as Error).message || "Could not save your profile. Please try again.";
+      setStepError(msg);
+      toast.error(msg);
+    } finally {
+      if (!done) setSaving(false);
     }
   };
 
+  const isNotResume = analysis?.headline === "Not a resume";
+
   return (
     <div className="mx-auto w-full max-w-2xl">
-      {/* Progress */}
-      <div className="mb-10 flex items-center gap-1.5">
-        {FLOW.map((s, i) => (
-          <div key={s} className="h-1 flex-1 overflow-hidden rounded-full bg-border">
-            <motion.div
-              className="h-full bg-accent"
-              initial={false}
-              animate={{ width: i <= idx ? "100%" : "0%" }}
-              transition={{ type: "spring", stiffness: 120, damping: 22 }}
-            />
-          </div>
-        ))}
+      {/* Progress label + bar */}
+      <div className="mb-8">
+        <div className="mb-2.5 flex items-center justify-between gap-2 text-xs">
+          <p className="font-medium text-fg">
+            Step {stepNumber} of {totalSteps} — <span className="text-fg-muted">{STEP_LABELS[step]}</span>
+          </p>
+          <span className="font-mono tabular-nums text-fg-subtle">
+            {Math.round((stepNumber / totalSteps) * 100)}%
+          </span>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Onboarding progress"
+          aria-valuemin={1}
+          aria-valuemax={totalSteps}
+          aria-valuenow={stepNumber}
+          aria-valuetext={`Step ${stepNumber} of ${totalSteps}: ${STEP_LABELS[step]}`}
+          className="flex items-center gap-1.5"
+        >
+          {FLOW.map((s, i) => (
+            <div key={s} className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
+              <motion.div
+                className="h-full bg-accent"
+                initial={false}
+                animate={{ width: i <= idx ? "100%" : "0%" }}
+                transition={{ type: "spring", stiffness: 120, damping: 22 }}
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
       <AnimatePresence mode="wait" custom={dir}>
         <motion.div
           key={step}
           custom={dir}
-          initial={{ opacity: 0, x: dir * 24 }}
+          initial={{ opacity: 0, x: dir * 20 }}
           animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: dir * -24 }}
-          transition={{ type: "spring", stiffness: 200, damping: 26 }}
+          exit={{ opacity: 0, x: dir * -20 }}
+          transition={{ type: "spring", stiffness: 220, damping: 28 }}
         >
           <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{TITLES[step].title}</h1>
-          <p className="mt-2 text-sm text-fg-muted">{TITLES[step].sub}</p>
+          <p className="mt-2 text-sm leading-relaxed text-fg-muted">{TITLES[step].sub}</p>
 
-          <div className="mt-8">
+          <div className="mt-7">
             {step === "method" && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <MethodCard
                   icon={<FilePdf size={22} weight="duotone" />}
                   title="Upload my resume"
-                  body="PDF or Word (.pdf, .doc, .docx). We extract skills, education and experience for you."
+                  body="PDF or Word (.pdf, .doc, .docx) up to 10 MB. We extract skills, education and experience for you."
                   badge="Fastest"
                   onClick={() => go("upload")}
                 />
@@ -116,23 +173,83 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
             )}
 
             {step === "upload" && (
-              <div className="grid gap-6">
+              <div className="grid gap-5">
                 <ResumeUploader
                   goals={draft.goals}
                   onAnalyzed={(a) => {
                     setAnalysis(a);
-                    setDraft((d) => mergeAnalysis(d, a));
-                    toast.success("Resume read. Review your details.");
-                    setTimeout(() => go("about"), 700);
+                    setUploadAnalyzed(true);
+                    if (a.headline !== "Not a resume") {
+                      setDraft((d) => mergeAnalysis(d, a));
+                      toast.success("Resume analyzed. Review the summary below and continue when ready.");
+                    } else {
+                      toast.error("This file didn't look like a resume. You can upload another file or enter details manually.");
+                    }
                   }}
                 />
-                <button type="button" onClick={() => go("about")} className="justify-self-center text-sm text-fg-muted hover:text-fg">
-                  Skip and enter details manually
-                </button>
+
+                {uploadAnalyzed && analysis && (
+                  <div
+                    role="status"
+                    className={cn(
+                      "rounded-[1.5rem] border p-5",
+                      isNotResume
+                        ? "border-warn/40 bg-warn/10"
+                        : "border-accent/35 bg-accent-soft/45",
+                    )}
+                  >
+                    <div className="flex items-start gap-3">
+                      <span
+                        className={cn(
+                          "mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl",
+                          isNotResume ? "bg-warn/20 text-fg" : "bg-accent text-accent-fg",
+                        )}
+                      >
+                        {isNotResume ? <WarningCircle size={18} weight="fill" /> : <CheckCircle size={18} weight="fill" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold">
+                          {isNotResume ? "This file doesn't look like a resume" : "Resume analyzed and ready to review"}
+                        </p>
+                        {isNotResume ? (
+                          <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                            Try uploading a different PDF or Word resume above, or continue and enter your details manually.
+                          </p>
+                        ) : (
+                          <>
+                            <p className="mt-1 text-sm leading-relaxed text-fg-muted">
+                              We prefilled your profile with{" "}
+                              <span className="font-medium text-fg">{analysis.skills?.length ?? 0} skills</span>
+                              {analysis.interests?.length ? (
+                                <>
+                                  {" "}and <span className="font-medium text-fg">{analysis.interests.length} interests</span>
+                                </>
+                              ) : null}
+                              . You can review and edit every field in the next steps.
+                            </p>
+                            {analysis.summary && (
+                              <p className="mt-2.5 text-[13px] leading-relaxed text-fg-muted">{analysis.summary}</p>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {!uploadAnalyzed && (
+                  <button
+                    type="button"
+                    onClick={() => go("about")}
+                    className="min-h-[40px] justify-self-center rounded-xl px-3 text-sm font-medium text-fg-muted transition-colors hover:text-fg"
+                  >
+                    Skip and enter details manually
+                  </button>
+                )}
               </div>
             )}
 
-            {step !== "method" && step !== "upload" && analysis && analysis.headline !== "Not a resume" && step === "about" && (
+            {step === "about" && analysis && analysis.headline !== "Not a resume" && (
               <AnalysisCard analysis={analysis} />
             )}
 
@@ -145,24 +262,36 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
             {step === "about" && <AboutSection draft={draft} set={set} />}
             {step === "skills" && <SkillsSection draft={draft} set={set} />}
             {step === "categories" && <CategoriesSection draft={draft} set={set} />}
+
+            {stepError && (
+              <p role="alert" className="mt-5 rounded-xl border border-danger/30 bg-danger/8 px-3.5 py-2.5 text-[13px] text-danger">
+                {stepError}
+              </p>
+            )}
           </div>
         </motion.div>
       </AnimatePresence>
 
       {step !== "method" && (
-        <div className="mt-10 flex items-center justify-between border-t border-border pt-6">
-          <Button variant="ghost" onClick={back}>
+        <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-6">
+          <Button variant="ghost" onClick={back} disabled={saving}>
             <ArrowLeft size={15} /> Back
           </Button>
           {step === "categories" ? (
             <Button onClick={finish} loading={saving} size="lg" className="h-11">
               {saving ? "Finding your matches…" : "Finish and see matches"}
             </Button>
-          ) : step !== "upload" ? (
+          ) : step === "upload" ? (
+            uploadAnalyzed ? (
+              <Button onClick={() => go("about")} size="md">
+                {isNotResume ? "Enter details manually" : "Continue to About you"} <ArrowRight size={15} />
+              </Button>
+            ) : null
+          ) : (
             <Button onClick={next}>
               Continue <ArrowRight size={15} />
             </Button>
-          ) : null}
+          )}
         </div>
       )}
     </div>

@@ -4,6 +4,7 @@ import { GithubLogo, GoogleLogo } from "@phosphor-icons/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { friendlyAuthError } from "@/lib/auth-errors";
 import { createClient } from "@/lib/supabase/client";
 
 export function OAuthButtons({ next = "/dashboard" }: { next?: string }) {
@@ -11,24 +12,48 @@ export function OAuthButtons({ next = "/dashboard" }: { next?: string }) {
 
   const signIn = async (provider: "google" | "github") => {
     setLoading(provider);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
-    });
-    if (error) {
-      toast.error(error.message);
-      setLoading(null);
+    let redirected = false;
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` },
+      });
+      if (error) {
+        toast.error(friendlyAuthError(error, "oauth"));
+        return;
+      }
+      if (data?.url) redirected = true;
+    } catch (err) {
+      toast.error(friendlyAuthError(err, "oauth"));
+    } finally {
+      if (!redirected) setLoading(null);
     }
   };
 
   return (
     <div className="grid grid-cols-2 gap-2.5">
-      <Button type="button" variant="outline" size="lg" className="h-11 text-sm" loading={loading === "google"} onClick={() => signIn("google")}>
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="h-11 text-sm"
+        loading={loading === "google"}
+        disabled={loading !== null}
+        onClick={() => signIn("google")}
+      >
         {loading !== "google" && <GoogleLogo size={17} weight="bold" />}
         Google
       </Button>
-      <Button type="button" variant="outline" size="lg" className="h-11 text-sm" loading={loading === "github"} onClick={() => signIn("github")}>
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="h-11 text-sm"
+        loading={loading === "github"}
+        disabled={loading !== null}
+        onClick={() => signIn("github")}
+      >
         {loading !== "github" && <GithubLogo size={17} weight="fill" />}
         GitHub
       </Button>

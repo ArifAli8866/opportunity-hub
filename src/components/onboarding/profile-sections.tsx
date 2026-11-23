@@ -205,12 +205,16 @@ export function Switch({ checked, onChange }: { checked: boolean; onChange: (v: 
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-accent" : "bg-border-strong")}
+      className={cn(
+        "inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent/25",
+        checked ? "bg-accent" : "bg-border-strong",
+      )}
     >
       <span
+        aria-hidden="true"
         className={cn(
-          "absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform duration-300 ease-out-expo",
-          checked ? "translate-x-[22px]" : "translate-x-0.5",
+          "block size-5 rounded-full bg-white shadow-sm transition-transform duration-300 ease-out-expo",
+          checked ? "translate-x-5" : "translate-x-0",
         )}
       />
     </button>

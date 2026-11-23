@@ -11,6 +11,17 @@ export async function getSavedMap(supabase: SupabaseClient, userId: string) {
   return Object.fromEntries((data ?? []).map((r) => [r.opportunity_id, r.status as SavedStatus])) as Record<string, SavedStatus>;
 }
 
+/** Count of AI fit insights created by this user in the past 24 hours (for free-plan quota display). */
+export async function getDailyInsightsUsed(supabase: SupabaseClient, userId: string): Promise<number> {
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const { count } = await supabase
+    .from("ai_insights")
+    .select("opportunity_id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .gte("created_at", since);
+  return count ?? 0;
+}
+
 export type CategoryFilters = {
   q?: string;
   sort?: "match" | "deadline" | "newest";
