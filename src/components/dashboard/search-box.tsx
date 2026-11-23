@@ -189,11 +189,11 @@ export function SearchBox({
 }
 
 /**
- * Floating dashboard top bar:
+ * Flush dashboard top bar (0px top gap):
  * - On category pages (/dashboard/[category]), hides the global header search so users
  *   never see two competing search bars (the page's own <Filters /> search is shown instead).
  * - On other dashboard pages (For you, Saved, Notifications, Profile), provides one clean
- *   search bar: inline on md+, and an in-flow expandable row inside the same header card on mobile
+ *   search bar: inline on md+, and an in-flow expandable row inside the same header bar on mobile
  *   so it never overlaps page headings or adds extra nested borders.
  */
 export function DashboardHeader({
@@ -224,58 +224,53 @@ export function DashboardHeader({
   }, [mobileSearchOpen]);
 
   return (
-    <header
-      className="sticky top-0 z-30 px-3 pb-3 pt-3 lg:pl-0"
-      style={{ background: "linear-gradient(to bottom, var(--bg) 72%, transparent)" }}
-    >
-      <div className="rounded-[22px] bg-surface shadow-[var(--shadow)] ring-1 ring-border">
-        <div className="flex h-16 items-center gap-1.5 px-2.5 sm:gap-2.5 sm:px-3">
-          {left}
+    <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xl">
+      <div className="flex h-16 items-center gap-1.5 px-3 sm:gap-2.5 sm:px-4 lg:px-6">
+        {left}
 
-          {!onCategoryPage && (
-            <>
-              <button
-                type="button"
-                onClick={() => setMobileSearchOpen((v) => !v)}
-                aria-expanded={mobileSearchOpen}
-                aria-controls="mobile-header-search"
-                aria-label={mobileSearchOpen ? "Close search" : "Search opportunities"}
-                className={cn(
-                  "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium ring-1 transition-colors active:scale-95 md:hidden",
-                  mobileSearchOpen
-                    ? "bg-accent-soft text-accent-ink ring-accent/40"
-                    : "bg-bg-subtle text-fg-muted ring-border hover:text-fg",
-                )}
-              >
-                {mobileSearchOpen ? <X size={16} weight="bold" /> : <MagnifyingGlass size={16} />}
-                <span className="hidden sm:inline">Search</span>
-              </button>
-
-              <SearchBox className="hidden max-w-xl md:flex" />
-            </>
-          )}
-
-          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">{right}</div>
-        </div>
-
-        {/* In-flow mobile search row inside the same header card: zero double borders, never covers page content */}
-        <AnimatePresence initial={false}>
-          {!onCategoryPage && mobileSearchOpen && (
-            <motion.div
-              id="mobile-header-search"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="overflow-visible border-t border-border/70 md:hidden"
+        {!onCategoryPage && (
+          <>
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              aria-expanded={mobileSearchOpen}
+              aria-controls="mobile-header-search"
+              aria-label={mobileSearchOpen ? "Close search" : "Search opportunities"}
+              className={cn(
+                "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium ring-1 transition-colors active:scale-95 md:hidden",
+                mobileSearchOpen
+                  ? "bg-accent-soft text-accent-ink ring-accent/40"
+                  : "bg-bg-subtle text-fg-muted ring-border hover:text-fg",
+              )}
             >
-              <div className="px-2.5 py-2.5">
-                <SearchBox autoFocus onSearch={() => setMobileSearchOpen(false)} />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              {mobileSearchOpen ? <X size={16} weight="bold" /> : <MagnifyingGlass size={16} />}
+              <span className="hidden sm:inline">Search</span>
+            </button>
+
+            <SearchBox className="hidden max-w-xl md:flex" />
+          </>
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">{right}</div>
       </div>
+
+      {/* In-flow mobile search row inside the same header bar: zero double borders, never covers page content */}
+      <AnimatePresence initial={false}>
+        {!onCategoryPage && mobileSearchOpen && (
+          <motion.div
+            id="mobile-header-search"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-visible border-t border-border/70 md:hidden"
+          >
+            <div className="px-3 py-2.5 sm:px-4">
+              <SearchBox autoFocus onSearch={() => setMobileSearchOpen(false)} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

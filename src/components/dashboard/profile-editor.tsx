@@ -2,18 +2,17 @@
 
 // Profile editor:
 // - Desktop (lg+): pinned left rail with live profile strength & section nav.
-// - Mobile/tablet (< lg): compact profile strength card + sticky horizontally scrollable
-//   section bar so users can jump to any section without scrolling the entire page.
+// - Mobile/tablet (< lg): compact profile strength card + in-flow quick-jump section bar
+//   so navigation never sticks over or covers form content while scrolling.
 // - Profile strength reflects current draft & newly analyzed resume state in real time.
-// - Sticky save bar respects mobile safe-area insets and never covers form controls.
+// - Save bar floats sticky only when there are unsaved changes, an in-flight save, or feedback.
 
-import { Bell, Camera, CheckCircle, Circle, FileText, ListChecks, Sparkle, SquaresFour, UserCircle } from "@phosphor-icons/react";
+import { Bell, CheckCircle, Circle, FileText, ListChecks, Sparkle, SquaresFour, UserCircle } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { AvatarPicker } from "@/components/avatar-picker";
 import {
   AboutSection,
   CategoriesSection,
@@ -30,7 +29,6 @@ import type { Profile, ResumeAnalysis } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const SECTIONS: { id: string; label: string; short: string; icon: Icon }[] = [
-  { id: "picture", label: "Picture", short: "Picture", icon: Camera },
   { id: "resume", label: "Resume", short: "Resume", icon: FileText },
   { id: "about", label: "About you", short: "About", icon: UserCircle },
   { id: "skills", label: "Skills & goals", short: "Skills", icon: ListChecks },
@@ -79,7 +77,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
         const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible[0]) setActive(visible[0].target.id);
       },
-      { rootMargin: "-136px 0px -55% 0px" },
+      { rootMargin: "-76px 0px -55% 0px" },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
@@ -127,7 +125,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
     <div className="grid gap-5 lg:grid-cols-[272px_minmax(0,1fr)]">
       {/* Desktop left rail */}
       <aside className="hidden lg:block">
-        <div className="sticky top-[92px] grid gap-4">
+        <div className="sticky top-[80px] grid gap-4">
           <div className="rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border">
             <div className="flex items-baseline justify-between">
               <p className="text-sm font-semibold tracking-tight">Profile strength</p>
@@ -234,10 +232,10 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
           )}
         </div>
 
-        {/* Mobile/tablet sticky section navigation: 3x2 grid on phones, single 6-up row on sm–md so no label ever clips */}
+        {/* Mobile/tablet in-flow section navigation: natural-width pills prevent label truncation and stay out of the way while scrolling */}
         <nav
           aria-label="Profile sections"
-          className="sticky top-[84px] z-20 grid grid-cols-3 gap-1 rounded-2xl bg-surface/95 p-1.5 shadow-[var(--shadow)] ring-1 ring-border backdrop-blur-xl sm:grid-cols-6 lg:hidden"
+          className="flex flex-wrap items-center gap-1 rounded-2xl bg-surface p-1.5 shadow-[var(--shadow)] ring-1 ring-border lg:hidden"
         >
           {SECTIONS.map((s) => {
             const on = active === s.id;
@@ -249,53 +247,47 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
                 onClick={() => jump(s.id)}
                 aria-current={on ? "location" : undefined}
                 className={cn(
-                  "inline-flex h-9 min-w-0 items-center justify-center gap-1 rounded-xl px-1.5 text-[11.5px] font-medium transition-colors sm:gap-1.5 sm:px-2 sm:text-xs",
+                  "inline-flex h-9 flex-auto items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
                   on ? "bg-fg text-bg shadow-xs" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
                 )}
               >
                 <I size={14} className="shrink-0" aria-hidden="true" />
-                <span className="truncate">{s.short}</span>
+                <span>{s.short}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="grid gap-5 2xl:grid-cols-2">
-          <Section id="picture" icon={Camera} title="Profile picture" sub="Choose an avatar or upload your own photo. Changes save instantly.">
-            <AvatarPicker userId={profile.id} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} />
-          </Section>
-
-          <Section id="resume" icon={FileText} title="Resume" sub="Upload a new version to refresh your skills. Fields you typed are kept.">
-            {profile.resume_path && (
-              <p className="mb-4 flex items-center gap-2 text-sm text-fg-muted">
-                <FileText size={16} aria-hidden="true" /> Current file:{" "}
-                <span className="truncate font-mono text-xs">{profile.resume_path.split("/").pop()}</span>
+        <Section id="resume" icon={FileText} title="Resume" sub="Upload a new version to refresh your skills. Fields you typed are kept.">
+          {profile.resume_path && (
+            <p className="mb-4 flex items-center gap-2 text-sm text-fg-muted">
+              <FileText size={16} aria-hidden="true" /> Current file:{" "}
+              <span className="truncate font-mono text-xs">{profile.resume_path.split("/").pop()}</span>
+            </p>
+          )}
+          <ResumeUploader
+            goals={draft.goals}
+            onAnalyzed={(a) => {
+              setAnalysis(a);
+              if (a.headline !== "Not a resume") {
+                setDraft((d) => mergeAnalysis(d, a));
+                setDirty(true);
+                setFeedback(null);
+                toast.success("Resume analyzed. Review your updated fields and save.");
+              } else {
+                toast.error("That file did not look like a resume.");
+              }
+            }}
+          />
+          {analysis?.summary && analysis.headline !== "Not a resume" && (
+            <div className="mt-4 rounded-2xl bg-accent-soft/40 p-4 text-[13px] leading-relaxed">
+              <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-accent-ink">
+                <Sparkle size={12} weight="fill" aria-hidden="true" /> AI summary
               </p>
-            )}
-            <ResumeUploader
-              goals={draft.goals}
-              onAnalyzed={(a) => {
-                setAnalysis(a);
-                if (a.headline !== "Not a resume") {
-                  setDraft((d) => mergeAnalysis(d, a));
-                  setDirty(true);
-                  setFeedback(null);
-                  toast.success("Resume analyzed. Review your updated fields and save.");
-                } else {
-                  toast.error("That file did not look like a resume.");
-                }
-              }}
-            />
-            {analysis?.summary && analysis.headline !== "Not a resume" && (
-              <div className="mt-4 rounded-2xl bg-accent-soft/40 p-4 text-[13px] leading-relaxed">
-                <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-accent-ink">
-                  <Sparkle size={12} weight="fill" aria-hidden="true" /> AI summary
-                </p>
-                {analysis.summary}
-              </div>
-            )}
-          </Section>
-        </div>
+              {analysis.summary}
+            </div>
+          )}
+        </Section>
 
         <Section id="about" icon={UserCircle} title="About you" sub="Your level, education and where you are. Used to rank and localise listings.">
           <AboutSection draft={draft} set={set} />
@@ -320,9 +312,14 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
           </Section>
         </div>
 
-        {/* Sticky action bar placed in normal flow after the final section so it never covers form controls */}
+        {/* Action bar: floats sticky only when there are unsaved changes, saving, or feedback so idle scrolling stays unobstructed */}
         <div
-          className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-surface/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_18px_40px_-18px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border backdrop-blur-xl sm:px-5"
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3 rounded-[20px] bg-surface/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 ring-1 ring-border backdrop-blur-xl sm:px-5",
+            dirty || saving || feedback
+              ? "sticky bottom-3 z-20 shadow-[0_18px_40px_-18px_oklch(0.2_0.02_260/0.35)]"
+              : "shadow-[var(--shadow)]",
+          )}
         >
           <div aria-live="polite" className="flex min-w-0 items-center gap-2 text-sm">
             <span
@@ -377,7 +374,7 @@ function Section({
   return (
     <section
       id={id}
-      className="scroll-mt-[184px] rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border sm:scroll-mt-[144px] md:p-7 lg:scroll-mt-24"
+      className="scroll-mt-[80px] rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border md:p-7"
     >
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink">

@@ -6,12 +6,12 @@ import { Reveal } from "@/components/landing/reveal";
 export function AuthShell({ title, subtitle, children }: { title: string; subtitle: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1fr_1.05fr]">
-      <div className="flex flex-col px-4 py-6 sm:px-10">
-        <div className="flex items-center justify-between">
+      <div className="flex flex-col">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur-xl sm:px-10">
           <Logo />
           <ThemeToggle />
-        </div>
-        <div className="flex flex-1 items-center justify-center py-12">
+        </header>
+        <div className="flex flex-1 items-center justify-center px-4 py-12 sm:px-10">
           <Reveal className="w-full max-w-sm">
             <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
             <p className="mt-2 text-sm text-fg-muted">{subtitle}</p>

@@ -1,7 +1,7 @@
 import { BookmarkSimple, FileText, MapPin, Sparkle, Tag } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
+import { ProfileAvatarButton } from "@/components/dashboard/profile-avatar-button";
 import { ProfileEditor } from "@/components/dashboard/profile-editor";
-import { UserAvatar } from "@/components/user-avatar";
 import { requireProfile } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -9,7 +9,12 @@ export const metadata: Metadata = { title: "Profile" };
 export default async function ProfilePage() {
   const { profile } = await requireProfile();
   const name = profile.full_name || "Your profile";
-  const place = [profile.location, profile.country].filter(Boolean).join(", ");
+  const loc = profile.location?.trim() || "";
+  const country = profile.country?.trim() || "";
+  const place =
+    loc && country && !loc.toLowerCase().includes(country.toLowerCase())
+      ? `${loc}, ${country}`
+      : loc || country;
   const facts = [
     { icon: <Tag size={14} />, label: `${profile.skills?.length ?? 0} skills` },
     { icon: <BookmarkSimple size={14} />, label: `${profile.preferred_categories?.length ?? 0} categories followed` },
@@ -30,14 +35,12 @@ export default async function ProfilePage() {
           }}
         />
         <div className="flex flex-col gap-5 px-5 pb-6 md:flex-row md:items-end md:gap-6 md:px-8">
-          <div className="-mt-12 shrink-0 md:-mt-14">
-            <UserAvatar
-              seed={profile.id}
+          <div className="-mt-12 shrink-0 self-start md:-mt-14">
+            <ProfileAvatarButton
+              userId={profile.id}
               name={profile.full_name ?? profile.email}
               avatarUrl={profile.avatar_url}
               preset={profile.avatar_preset}
-              size={104}
-              className="rounded-[1.6rem] ring-4 ring-surface"
             />
           </div>
           <div className="min-w-0 flex-1">
