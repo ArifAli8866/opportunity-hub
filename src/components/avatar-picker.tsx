@@ -43,17 +43,28 @@ export function AvatarPicker({
   userId,
   avatarUrl: initialUrl,
   preset: initialPreset,
+  compact = false,
+  onChange,
 }: {
   userId: string;
   avatarUrl: string | null;
   preset: string | null;
+  compact?: boolean;
+  onChange?: (next: { avatarUrl: string | null; preset: string | null }) => void;
 }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [prevInitial, setPrevInitial] = useState({ url: initialUrl, preset: initialPreset });
   const [avatarUrl, setAvatarUrl] = useState(initialUrl);
   const [preset, setPreset] = useState(initialPreset);
   const [busy, setBusy] = useState<Busy>(null);
   const [drag, setDrag] = useState(false);
+
+  if (prevInitial.url !== initialUrl || prevInitial.preset !== initialPreset) {
+    setPrevInitial({ url: initialUrl, preset: initialPreset });
+    setAvatarUrl(initialUrl);
+    setPreset(initialPreset);
+  }
 
   const active = resolvePreset(preset, userId);
   const hasPhoto = Boolean(avatarUrl);
@@ -63,6 +74,7 @@ export function AvatarPicker({
     const prev = { avatarUrl, preset };
     setPreset(id);
     setAvatarUrl(null);
+    onChange?.({ avatarUrl: null, preset: id });
     setBusy(id);
     try {
       const res = await fetch("/api/profile/avatar", {
@@ -75,6 +87,7 @@ export function AvatarPicker({
     } catch (e) {
       setAvatarUrl(prev.avatarUrl);
       setPreset(prev.preset);
+      onChange?.(prev);
       toast.error((e as Error).message);
     } finally {
       setBusy(null);
@@ -93,7 +106,9 @@ export function AvatarPicker({
       const res = await fetch("/api/profile/avatar", { method: "POST", body });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error ?? "Upload failed");
-      setAvatarUrl(json.avatarUrl as string);
+      const nextUrl = json.avatarUrl as string;
+      setAvatarUrl(nextUrl);
+      onChange?.({ avatarUrl: nextUrl, preset });
       toast.success("Profile photo updated");
       router.refresh();
     } catch (e) {
@@ -110,6 +125,7 @@ export function AvatarPicker({
       const res = await fetch("/api/profile/avatar", { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't remove your photo");
       setAvatarUrl(null);
+      onChange?.({ avatarUrl: null, preset });
       toast.success("Photo removed. Showing your avatar instead.");
       router.refresh();
     } catch (e) {
@@ -128,7 +144,10 @@ export function AvatarPicker({
       <div
         role="radiogroup"
         aria-label="Avatar"
-        className="grid grid-cols-5 gap-x-3 gap-y-4 sm:grid-cols-9"
+        className={cn(
+          "grid gap-x-3 gap-y-4",
+          compact ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-5 sm:grid-cols-9",
+        )}
       >
         {/* Photo / upload */}
         <div className="grid justify-items-center gap-1.5">

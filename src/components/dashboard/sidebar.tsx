@@ -12,7 +12,6 @@ import {
   CaretRight,
   House,
   List,
-  MagnifyingGlass,
   SignOut,
   SquaresFour,
   UserCircle,
@@ -394,7 +393,6 @@ function focusHeaderSearch() {
 export function Sidebar({ unread: initialUnread, ...user }: { unread: number } & UserProps) {
   const unread = useSyncedUnread(initialUnread);
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
-  const mac = useSyncExternalStore(noopSubscribe, () => /Mac|iPhone|iPad/.test(navigator.platform), () => false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -443,34 +441,11 @@ export function Sidebar({ unread: initialUnread, ...user }: { unread: number } &
           </AnimatePresence>
         </Link>
 
-        {/* Search */}
-        <div className={cn("shrink-0", collapsed ? "px-3" : "px-4")}>
-          <button
-            type="button"
-            onClick={focusHeaderSearch}
-            aria-label="Focus search (Ctrl+K)"
-            title={collapsed ? "Search" : undefined}
-            className={cn(
-              "flex h-12 w-full items-center rounded-2xl text-fg-muted ring-1 ring-border transition-colors hover:text-fg",
-              collapsed ? "justify-center" : "gap-3 pl-4 pr-2",
-            )}
-          >
-            <MagnifyingGlass size={19} aria-hidden="true" />
-            {!collapsed && (
-              <>
-                <span className="flex-1 text-left text-[15px]">Search</span>
-                <kbd className="grid h-7 min-w-7 place-items-center rounded-lg bg-surface-2 px-1.5 font-sans text-xs ring-1 ring-border">{mac ? "⌘" : "Ctrl"}</kbd>
-                <kbd className="grid size-7 place-items-center rounded-lg bg-surface-2 font-sans text-xs ring-1 ring-border">K</kbd>
-              </>
-            )}
-          </button>
-        </div>
-
         {/* Links */}
         <nav
           aria-label="Dashboard navigation"
           className={cn(
-            "mt-6 min-h-0 flex-1",
+            "mt-2 min-h-0 flex-1",
             collapsed ? "overflow-visible px-3" : "overflow-y-auto px-4",
           )}
         >
