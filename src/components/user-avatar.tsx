@@ -34,8 +34,8 @@ export function UserAvatar({
       style={{ width: size, height: size }}
       className={cn(
         "relative inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2",
-        // Hairline inset ring keeps light photos and pale presets from melting into the page.
-        "after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:ring-1 after:ring-inset after:ring-black/10 dark:after:ring-white/10",
+        // Hairline inset ring follows the avatar's border radius so light photos and pale presets stay crisp without stray inner rings.
+        "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:ring-1 after:ring-inset after:ring-black/10 dark:after:ring-white/10",
         className,
       )}
     >
