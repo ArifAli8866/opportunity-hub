@@ -408,28 +408,28 @@ export function Sidebar({ unread: initialUnread, ...user }: { unread: number } &
   return (
     <motion.aside
       initial={false}
-      animate={{ width: collapsed ? 92 : 284 }}
+      animate={{ width: collapsed ? 76 : 264 }}
       transition={{ type: "spring", stiffness: 300, damping: 34 }}
       aria-label="Sidebar navigation"
-      className="sticky top-0 z-40 hidden h-dvh shrink-0 p-3 lg:block"
+      className="sticky top-0 z-40 hidden h-dvh shrink-0 border-r border-border bg-surface text-fg lg:block"
     >
-      <div className="relative flex h-full flex-col rounded-[26px] bg-surface text-fg shadow-[var(--shadow)] ring-1 ring-border">
+      <div className="relative flex h-full flex-col">
         {/* Collapse handle on the edge */}
         <button
           type="button"
           onClick={() => setCollapsed(!collapsed)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
-          className="absolute -right-3 top-[38px] z-10 grid size-7 place-items-center rounded-full bg-surface-2 text-fg-muted ring-1 ring-border-strong transition-colors hover:text-fg"
+          className="absolute -right-3.5 top-[18px] z-10 grid size-7 place-items-center rounded-full bg-surface text-fg-muted shadow-xs ring-1 ring-border-strong transition-colors hover:bg-surface-2 hover:text-fg"
         >
           {collapsed ? <CaretRight size={11} weight="bold" /> : <CaretLeft size={11} weight="bold" />}
         </button>
 
-        {/* Logo */}
+        {/* Logo bar aligned flush with the 64px top header */}
         <Link
           href="/dashboard"
           aria-label={`${SITE.name} home`}
-          className={cn("flex h-[76px] shrink-0 items-center gap-2.5", collapsed ? "justify-center" : "px-6")}
+          className={cn("flex h-16 shrink-0 items-center gap-2.5 border-b border-border", collapsed ? "justify-center" : "px-5")}
         >
           <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-border" />
           <AnimatePresence initial={false}>
@@ -445,8 +445,8 @@ export function Sidebar({ unread: initialUnread, ...user }: { unread: number } &
         <nav
           aria-label="Dashboard navigation"
           className={cn(
-            "mt-2 min-h-0 flex-1",
-            collapsed ? "overflow-visible px-3" : "overflow-y-auto px-4",
+            "mt-4 min-h-0 flex-1",
+            collapsed ? "overflow-visible px-2.5" : "overflow-y-auto px-3.5",
           )}
         >
           <SectionLabel collapsed={collapsed}>Main</SectionLabel>
@@ -457,7 +457,7 @@ export function Sidebar({ unread: initialUnread, ...user }: { unread: number } &
         </nav>
 
         {/* Profile */}
-        <div className={cn("shrink-0 pb-4 pt-3", collapsed ? "px-3" : "px-4")}>
+        <div className={cn("shrink-0 border-t border-border py-3", collapsed ? "px-2.5" : "px-3.5")}>
           <ProfileCard user={user} collapsed={collapsed} />
         </div>
       </div>
@@ -517,13 +517,13 @@ export function MobileNav({ unread: initialUnread, ...user }: { unread: number }
                   ref={drawerRef}
                   id="mobile-dashboard-nav"
                   tabIndex={-1}
-                  initial={{ x: "-105%" }}
+                  initial={{ x: "-100%" }}
                   animate={{ x: 0 }}
-                  exit={{ x: "-105%" }}
+                  exit={{ x: "-100%" }}
                   transition={{ type: "spring", stiffness: 280, damping: 32 }}
-                  className="absolute inset-y-2 left-2 flex w-[min(19.5rem,88vw)] flex-col rounded-[26px] bg-surface text-fg shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border outline-none"
+                  className="absolute inset-y-0 left-0 flex w-[min(19.5rem,86vw)] flex-col border-r border-border bg-surface text-fg shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] outline-none"
                 >
-                  <div className="flex h-[68px] shrink-0 items-center justify-between px-5">
+                  <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
                     <Link href="/dashboard" onClick={close} className="flex items-center gap-2.5">
                       <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-border" />
                       <span className="text-[17px] font-semibold tracking-tight">{SITE.name}</span>

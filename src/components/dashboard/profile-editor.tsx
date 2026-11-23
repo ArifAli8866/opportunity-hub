@@ -77,7 +77,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
         const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible[0]) setActive(visible[0].target.id);
       },
-      { rootMargin: "-96px 0px -55% 0px" },
+      { rootMargin: "-76px 0px -55% 0px" },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
@@ -125,7 +125,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
     <div className="grid gap-5 lg:grid-cols-[272px_minmax(0,1fr)]">
       {/* Desktop left rail */}
       <aside className="hidden lg:block">
-        <div className="sticky top-[92px] grid gap-4">
+        <div className="sticky top-[80px] grid gap-4">
           <div className="rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border">
             <div className="flex items-baseline justify-between">
               <p className="text-sm font-semibold tracking-tight">Profile strength</p>
@@ -374,7 +374,7 @@ function Section({
   return (
     <section
       id={id}
-      className="scroll-mt-24 rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border md:p-7"
+      className="scroll-mt-[80px] rounded-[22px] bg-surface p-5 shadow-[var(--shadow)] ring-1 ring-border md:p-7"
     >
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink">

@@ -90,13 +90,13 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
         initial={{ y: -64 }}
         animate={{ y: 0 }}
         transition={{ type: "spring", stiffness: 140, damping: 20 }}
-        className="fixed inset-x-0 top-0 z-50 flex justify-center pt-2.5 md:pt-0"
+        className="fixed inset-x-0 top-0 z-50 flex justify-center pt-0"
       >
         <nav
           className={cn(
-            "group relative flex h-[52px] w-[calc(100%-24px)] max-w-[840px] items-center justify-between gap-2 rounded-2xl pl-2.5 pr-1.5 text-white ring-1 ring-white/10 backdrop-blur-xl backdrop-saturate-150 transition-[height,box-shadow] duration-300 ease-out",
-            "bg-[oklch(0.17_0.01_260/0.86)] shadow-[0_10px_30px_-12px_oklch(0.1_0.02_260/0.45)]",
-            "md:h-[52px] md:w-[calc(100%-56px)] md:gap-3 md:rounded-none md:rounded-b-[18px] md:bg-[var(--nav-bg)] md:pl-3.5 md:pr-2 md:shadow-none md:ring-0 md:backdrop-blur-none md:hover:h-[56px]",
+            "group relative flex h-[54px] w-full items-center justify-between gap-2 rounded-none border-b border-white/10 px-3 text-white backdrop-blur-xl backdrop-saturate-150 transition-[height,box-shadow] duration-300 ease-out",
+            "bg-[oklch(0.16_0.008_260/0.92)] shadow-[0_10px_30px_-14px_oklch(0.1_0.02_260/0.5)]",
+            "md:h-[52px] md:w-[calc(100%-56px)] md:max-w-[840px] md:gap-3 md:rounded-b-[18px] md:border-b-0 md:bg-[var(--nav-bg)] md:pl-3.5 md:pr-2 md:shadow-none md:backdrop-blur-none md:hover:h-[56px]",
             scrolled && "md:shadow-[0_14px_34px_-14px_oklch(0.1_0.02_260/0.55)]",
           )}
           style={{ "--nav-bg": NAV_BG } as React.CSSProperties}
@@ -182,7 +182,7 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -12, scale: 0.98 }}
                   transition={{ type: "spring", stiffness: 360, damping: 30 }}
-                  className="absolute inset-x-3 top-3 flex max-h-[calc(100dvh-24px)] flex-col overflow-y-auto rounded-[1.5rem] border border-white/12 bg-[oklch(0.16_0.01_260/0.97)] p-4 text-white shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] backdrop-blur-xl outline-none"
+                  className="absolute inset-x-0 top-0 flex max-h-[100dvh] flex-col overflow-y-auto rounded-b-[1.5rem] border-b border-white/12 bg-[oklch(0.16_0.01_260/0.98)] p-4 text-white shadow-[0_24px_60px_-16px_rgba(0,0,0,0.65)] backdrop-blur-xl outline-none"
                 >
                   <div className="flex items-center justify-between border-b border-white/10 pb-3">
                     <Link href="/" onClick={closeMenu} className="flex items-center gap-2.5">

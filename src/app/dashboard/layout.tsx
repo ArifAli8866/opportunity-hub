@@ -54,8 +54,8 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
               </>
             }
           />
-          {/* Full width between the sidebar and the screen edge, with the same 12px rhythm. */}
-          <main className="w-full min-w-0 flex-1 px-3 pb-10 pt-1 lg:pl-0 lg:pr-3">{children}</main>
+          {/* Content area below the flush top header */}
+          <main className="w-full min-w-0 flex-1 px-3 pb-10 pt-4 sm:px-4 lg:px-6 lg:pt-5">{children}</main>
         </div>
       </div>
     </ChatbotProvider>

@@ -13,7 +13,7 @@ export default async function OnboardingPage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between px-4 py-5 sm:px-8">
+      <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-surface/95 px-4 backdrop-blur-xl sm:px-8">
         <Logo />
         <div className="flex items-center gap-3">
           <form action="/auth/signout" method="post">
@@ -22,7 +22,7 @@ export default async function OnboardingPage() {
           <ThemeToggle />
         </div>
       </header>
-      <main className="flex flex-1 justify-center px-4 pb-20 pt-6 sm:pt-12">
+      <main className="flex flex-1 justify-center px-4 pb-20 pt-6 sm:pt-10">
         <OnboardingWizard profile={profile} />
       </main>
     </div>
