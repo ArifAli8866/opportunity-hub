@@ -2,8 +2,9 @@
 
 // FAQ: big centred heading over a single ordered grid (1 column on mobile, 2 on desktop)
 // so reading and Tab order stay sequential across every viewport.
-// A circular "+" badge sits on the left and smoothly morphs into a "−" as the answer springs open.
+// A circular chevron badge sits on the left and smoothly rotates 180° as the answer springs open.
 
+import { CaretDown } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -133,8 +134,11 @@ function FaqCard({
         aria-controls={id}
         className="group flex w-full items-center gap-3 rounded-[1.25rem] px-5 py-5 text-left md:px-6"
       >
-        <span
+        <motion.span
           aria-hidden="true"
+          initial={false}
+          animate={{ rotate: open ? 180 : 0 }}
+          transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 24 }}
           className={cn(
             "grid size-6 shrink-0 place-items-center rounded-full transition-colors duration-200",
             open
@@ -142,20 +146,8 @@ function FaqCard({
               : "bg-fg/[0.06] text-fg-muted group-hover:bg-fg/[0.1] group-hover:text-fg",
           )}
         >
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <line x1="3.5" y1="8" x2="12.5" y2="8" />
-            <motion.line
-              x1="8"
-              y1="3.5"
-              x2="8"
-              y2="12.5"
-              initial={false}
-              animate={{ scaleY: open ? 0 : 1, opacity: open ? 0 : 1 }}
-              transition={{ type: "spring", stiffness: 320, damping: 24 }}
-              style={{ transformOrigin: "8px 8px" }}
-            />
-          </svg>
-        </span>
+          <CaretDown size={13} weight="bold" />
+        </motion.span>
         <span className="text-[15px] font-medium">{qa.q}</span>
       </button>
       <AnimatePresence initial={false}>
