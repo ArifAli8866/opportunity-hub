@@ -6,16 +6,14 @@ import {
   ArrowsOutSimple,
   ArrowSquareOut,
   ArrowUp,
-  ChatCircleDots,
   Check,
   Copy,
-  Robot,
   Sparkle,
   Stop,
   Trash,
   X,
 } from "@phosphor-icons/react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useDialog } from "@/lib/use-dialog";
 import { cn } from "@/lib/utils";
@@ -40,197 +38,156 @@ const OPPORTUNITY_PROMPTS = [
   "Give me a step-by-step prep plan",
 ];
 
+const EASE_OUT_EXPO = [0.22, 1, 0.36, 1] as const;
+
 // ---------------------------------------------------------------------------
-// Viewport-safe window sizing:
-// - Phones (< 640px wide) or short/landscape viewports (< 520px tall) automatically
-//   use full-screen mode so the panel NEVER clips outside the viewport.
-// - Larger screens keep the bottom-right floating resizable window, strictly clamped
-//   within available viewport bounds.
+// Native-feel CSS-clamped panel sizing:
+// - Mobile (< 640px): full-bleed sheet handled purely in CSS (`inset-0 sm:...`).
+// - Desktop (>= 640px): dimensions are clamped natively by CSS `min(var(--aw), calc(100vw - 24px))`
+//   and `min(var(--ah), calc(100dvh - 24px))`, so resizing the browser or viewing on a short
+//   screen adapts smoothly at native frame rate with ZERO JS lag or bounce.
+// - Width/height CSS transition is ONLY enabled briefly when clicking the Expand/Compact button.
 // ---------------------------------------------------------------------------
 type Size = { w: number; h: number };
+type ResizeMode = "corner" | "left" | "top";
+
 const SIZE_KEY = "wf-assistant-size";
-const DESIRED_MIN: Size = { w: 340, h: 420 };
+const DEFAULT_SIZE: Size = { w: 416, h: 620 };
+const MIN_SIZE: Size = { w: 340, h: 360 };
 const GAP = 12;
 
-function getBounds() {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const isFullscreen = vw < 640 || vh < 520;
-  const maxW = Math.max(260, vw - GAP * 2);
-  const maxH = Math.max(260, vh - GAP * 2);
-  const minW = Math.min(DESIRED_MIN.w, maxW);
-  const minH = Math.min(DESIRED_MIN.h, maxH);
-  return { vw, vh, isFullscreen, maxW, maxH, minW, minH };
-}
-
-function clampSize(s: Size): Size {
-  const { minW, minH, maxW, maxH } = getBounds();
+function clampToViewport(s: Size): Size {
+  if (typeof window === "undefined") return s;
+  const maxW = Math.max(280, window.innerWidth - GAP * 2);
+  const maxH = Math.max(280, window.innerHeight - GAP * 2);
   return {
-    w: Math.round(Math.min(Math.max(s.w, minW), maxW)),
-    h: Math.round(Math.min(Math.max(s.h, minH), maxH)),
+    w: Math.round(Math.min(Math.max(s.w, Math.min(MIN_SIZE.w, maxW)), maxW)),
+    h: Math.round(Math.min(Math.max(s.h, Math.min(MIN_SIZE.h, maxH)), maxH)),
   };
 }
 
-function compactSize(): Size {
-  return clampSize({ w: 400, h: 680 });
+function readInitialSize(): Size {
+  if (typeof window === "undefined") return DEFAULT_SIZE;
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null") as Partial<Size> | null;
+    if (raw && typeof raw.w === "number" && typeof raw.h === "number") {
+      return clampToViewport({ w: raw.w, h: raw.h });
+    }
+  } catch {}
+  return clampToViewport(DEFAULT_SIZE);
 }
 
-function expandedSize(): Size {
-  const { maxW, maxH } = getBounds();
-  return clampSize({ w: Math.min(880, maxW), h: maxH });
-}
-
-function usePanelSize(open: boolean) {
+function usePanelSize() {
   const panelRef = useRef<HTMLElement>(null);
-  const labelRef = useRef<HTMLSpanElement>(null);
-  const [size, setSize] = useState<Size | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(() => (typeof window !== "undefined" ? getBounds().isFullscreen : false));
-  const [dragging, setDragging] = useState(false);
+  const toggleTimerRef = useRef<number | null>(null);
+  const [size, setSize] = useState<Size>(() => readInitialSize());
+  const [animatingToggle, setAnimatingToggle] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
-    const sync = (initial: boolean) => {
-      const b = getBounds();
-      setIsFullscreen(b.isFullscreen);
-      if (initial) {
-        let saved: Size | null = null;
-        try {
-          saved = JSON.parse(localStorage.getItem(SIZE_KEY) ?? "null");
-        } catch {}
-        setSize(clampSize(saved?.w && saved?.h ? saved : compactSize()));
-      } else {
-        setSize((s) => (s ? clampSize(s) : compactSize()));
-      }
+    return () => {
+      if (toggleTimerRef.current !== null) window.clearTimeout(toggleTimerRef.current);
     };
-    sync(true);
-    const onResize = () => sync(false);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [open]);
+  }, []);
 
-  const commit = useCallback((next: Size) => {
-    const s = clampSize(next);
-    setSize(s);
+  const commit = useCallback((next: Size, animate = false) => {
+    const clamped = clampToViewport(next);
+    if (animate) {
+      if (toggleTimerRef.current !== null) window.clearTimeout(toggleTimerRef.current);
+      setAnimatingToggle(true);
+      toggleTimerRef.current = window.setTimeout(() => {
+        setAnimatingToggle(false);
+        toggleTimerRef.current = null;
+      }, 240);
+    }
+    setSize(clamped);
     try {
-      localStorage.setItem(SIZE_KEY, JSON.stringify(s));
+      localStorage.setItem(SIZE_KEY, JSON.stringify(clamped));
     } catch {}
   }, []);
 
-  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = panelRef.current;
-    if (e.button !== 0 || !el || isFullscreen) return;
-    e.preventDefault();
-    const grip = e.currentTarget;
-    grip.setPointerCapture(e.pointerId);
-    const rect = el.getBoundingClientRect();
-    const start = { x: e.clientX, y: e.clientY, w: rect.width, h: rect.height };
-    let next: Size = { w: rect.width, h: rect.height };
-    let frame = 0;
-    setDragging(true);
-    document.body.style.cursor = "nwse-resize";
-    document.body.style.userSelect = "none";
-    const paint = () => {
-      frame = 0;
-      el.style.setProperty("--aw", `${next.w}px`);
-      el.style.setProperty("--ah", `${next.h}px`);
-      if (labelRef.current) labelRef.current.textContent = `${next.w} × ${next.h}`;
-    };
-    const move = (ev: PointerEvent) => {
-      next = clampSize({ w: start.w + (start.x - ev.clientX), h: start.h + (start.y - ev.clientY) });
-      if (!frame) frame = requestAnimationFrame(paint);
-    };
-    const end = () => {
-      cancelAnimationFrame(frame);
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", end);
-      grip.removeEventListener("pointercancel", end);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      setDragging(false);
-      commit(next);
-    };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", end);
-    grip.addEventListener("pointercancel", end);
-  };
+  const startResize = useCallback(
+    (mode: ResizeMode) => (e: React.PointerEvent<HTMLDivElement>) => {
+      const el = panelRef.current;
+      if (e.button !== 0 || !el || window.innerWidth < 640) return;
+      e.preventDefault();
+      setAnimatingToggle(false);
+      const handle = e.currentTarget;
+      handle.setPointerCapture(e.pointerId);
+      const rect = el.getBoundingClientRect();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startW = rect.width;
+      const startH = rect.height;
+      let latest: Size = { w: Math.round(startW), h: Math.round(startH) };
+      let rafId = 0;
 
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (isFullscreen) return;
-    const s = size ?? compactSize();
-    const step = e.shiftKey ? 120 : 40;
-    const delta: Record<string, Partial<Size>> = {
-      ArrowLeft: { w: s.w + step },
-      ArrowRight: { w: s.w - step },
-      ArrowUp: { h: s.h + step },
-      ArrowDown: { h: s.h - step },
-    };
-    if (!delta[e.key]) return;
-    e.preventDefault();
-    commit({ ...s, ...delta[e.key] });
-  };
+      const cursor = mode === "left" ? "ew-resize" : mode === "top" ? "ns-resize" : "nwse-resize";
+      document.body.style.cursor = cursor;
+      document.body.style.userSelect = "none";
 
-  const isExpanded = !isFullscreen && size != null && size.w > compactSize().w + 40;
-  const toggle = () => commit(isExpanded ? compactSize() : expandedSize());
-  const reset = () => commit(compactSize());
+      const paint = () => {
+        rafId = 0;
+        el.style.setProperty("--aw", `${latest.w}px`);
+        el.style.setProperty("--ah", `${latest.h}px`);
+      };
 
-  return { panelRef, labelRef, size, isFullscreen, dragging, startDrag, onKeyDown, isExpanded, toggle, reset };
-}
+      const onMove = (ev: PointerEvent) => {
+        const w = mode === "top" ? startW : startW + (startX - ev.clientX);
+        const h = mode === "left" ? startH : startH + (startY - ev.clientY);
+        latest = clampToViewport({ w, h });
+        if (!rafId) rafId = window.requestAnimationFrame(paint);
+      };
 
-function ResizeGrip({
-  size,
-  dragging,
-  labelRef,
-  onPointerDown,
-  onKeyDown,
-  onDoubleClick,
-}: {
-  size: Size | null;
-  dragging: boolean;
-  labelRef: React.Ref<HTMLSpanElement>;
-  onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
-  onKeyDown: (e: React.KeyboardEvent) => void;
-  onDoubleClick: () => void;
-}) {
-  return (
-    <>
-      <div
-        role="slider"
-        aria-label="Resize assistant window (arrow keys change width and height)"
-        aria-valuemin={DESIRED_MIN.w}
-        aria-valuenow={size?.w}
-        aria-valuetext={size ? `${size.w} by ${size.h} pixels` : undefined}
-        tabIndex={0}
-        title="Drag to resize · double-click to reset"
-        onPointerDown={onPointerDown}
-        onKeyDown={onKeyDown}
-        onDoubleClick={onDoubleClick}
-        className="wf-grip peer absolute -left-3 -top-3 z-20 size-9 cursor-nwse-resize touch-none rounded-full focus-visible:outline-2 focus-visible:outline-emerald-500"
-      />
-      <svg
-        aria-hidden="true"
-        width="40"
-        height="40"
-        className={cn(
-          "pointer-events-none absolute left-0 top-0 z-10 overflow-visible text-black/20 transition-colors duration-200 dark:text-white/25",
-          "peer-hover:text-emerald-500 peer-focus-visible:text-emerald-500 dark:peer-hover:text-emerald-400 dark:peer-focus-visible:text-emerald-400",
-          dragging && "text-emerald-500 dark:text-emerald-400",
-        )}
-      >
-        <path d="M -2.07 17.06 A 32 32 0 0 1 17.06 -2.07" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
-      </svg>
-      {dragging && (
-        <span
-          ref={labelRef}
-          className="pointer-events-none absolute -top-3 left-8 z-20 -translate-y-full whitespace-nowrap rounded-lg bg-[#0F172A] px-2 py-1 font-mono text-[11px] font-medium tabular-nums text-white shadow-lg dark:bg-white dark:text-[#111318]"
-        >
-          {size ? `${size.w} × ${size.h}` : ""}
-        </span>
-      )}
-    </>
+      const onEnd = () => {
+        if (rafId) window.cancelAnimationFrame(rafId);
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", onEnd);
+        handle.removeEventListener("pointercancel", onEnd);
+        document.body.style.cursor = "";
+        document.body.style.userSelect = "";
+        commit(latest, false);
+      };
+
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", onEnd);
+      handle.addEventListener("pointercancel", onEnd);
+    },
+    [commit],
   );
+
+  const onGripKey = useCallback(
+    (e: React.KeyboardEvent) => {
+      const step = e.shiftKey ? 120 : 40;
+      const patch: Record<string, Partial<Size>> = {
+        ArrowLeft: { w: size.w + step },
+        ArrowRight: { w: size.w - step },
+        ArrowUp: { h: size.h + step },
+        ArrowDown: { h: size.h - step },
+      };
+      if (!patch[e.key]) return;
+      e.preventDefault();
+      commit({ ...size, ...patch[e.key] }, true);
+    },
+    [commit, size],
+  );
+
+  const isExpanded = size.w > DEFAULT_SIZE.w + 80;
+
+  const toggle = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if (isExpanded) {
+      commit(DEFAULT_SIZE, true);
+    } else {
+      commit({ w: Math.min(760, window.innerWidth - GAP * 2), h: window.innerHeight - GAP * 2 }, true);
+    }
+  }, [commit, isExpanded]);
+
+  const reset = useCallback(() => commit(DEFAULT_SIZE, true), [commit]);
+
+  return { panelRef, size, animatingToggle, isExpanded, startResize, onGripKey, toggle, reset };
 }
 
-/** Clean, XSS-safe Markdown renderer with sharp bold/heading contrast. */
+/** Clean, XSS-safe Markdown renderer aligned with Wayfind typography tokens. */
 function FormattedMessage({ content, streaming }: { content: string; streaming?: boolean }) {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
   const blocks: React.ReactNode[] = [];
@@ -254,7 +211,7 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
               href={linkMatch[2]}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-medium text-emerald-700 underline decoration-emerald-500/40 underline-offset-2 transition-colors hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300"
+              className="font-medium text-accent-ink underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent"
             >
               {linkMatch[1]}
             </a>,
@@ -264,7 +221,7 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
         }
       } else if (token.startsWith("**") && token.endsWith("**")) {
         parts.push(
-          <strong key={`${keyPrefix}-b-${idx++}`} className="font-semibold text-[#0B1220] dark:text-white">
+          <strong key={`${keyPrefix}-b-${idx++}`} className="font-semibold text-fg">
             {token.slice(2, -2)}
           </strong>,
         );
@@ -272,14 +229,14 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
         parts.push(
           <code
             key={`${keyPrefix}-c-${idx++}`}
-            className="rounded-md bg-emerald-600/10 px-1.5 py-0.5 font-mono text-[12px] font-medium text-emerald-800 dark:bg-emerald-400/12 dark:text-emerald-300"
+            className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] font-medium text-fg ring-1 ring-border/70"
           >
             {token.slice(1, -1)}
           </code>,
         );
       } else if (token.startsWith("*") && token.endsWith("*")) {
         parts.push(
-          <em key={`${keyPrefix}-i-${idx++}`} className="italic text-[#1E293B] dark:text-[#E2E8F0]">
+          <em key={`${keyPrefix}-i-${idx++}`} className="italic text-fg">
             {token.slice(1, -1)}
           </em>,
         );
@@ -300,10 +257,7 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
     const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
     if (headingMatch) {
       blocks.push(
-        <h4
-          key={`h-${i}`}
-          className="mt-3 text-[13.5px] font-bold tracking-tight text-[#0B1220] first:mt-0 dark:text-white"
-        >
+        <h4 key={`h-${i}`} className="mt-2.5 text-[13.5px] font-semibold tracking-tight text-fg first:mt-0">
           {renderInline(headingMatch[1]!, `h-${i}`)}
         </h4>,
       );
@@ -321,7 +275,7 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
       blocks.push(
         <ul
           key={`ul-${start}`}
-          className="my-1 list-disc space-y-1.5 pl-4 text-[13.5px] leading-[1.65] text-[#3B4454] marker:text-emerald-600 dark:text-[#C8D0DE] dark:marker:text-emerald-400"
+          className="my-1 list-disc space-y-1.5 pl-4 text-[13.5px] leading-[1.6] text-fg-muted marker:text-accent"
         >
           {items.map((item, j) => (
             <li key={j}>{renderInline(item, `ul-${start}-${j}`)}</li>
@@ -341,7 +295,7 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
       blocks.push(
         <ol
           key={`ol-${start}`}
-          className="my-1 list-decimal space-y-1.5 pl-4 text-[13.5px] leading-[1.65] text-[#3B4454] marker:font-mono marker:text-[11px] marker:font-semibold marker:text-emerald-600 dark:text-[#C8D0DE] dark:marker:text-emerald-400"
+          className="my-1 list-decimal space-y-1.5 pl-4 text-[13.5px] leading-[1.6] text-fg-muted marker:font-mono marker:text-[11px] marker:font-medium marker:text-accent-ink"
         >
           {items.map((item, j) => (
             <li key={j}>{renderInline(item, `ol-${start}-${j}`)}</li>
@@ -356,10 +310,8 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
       <p
         key={`p-${i}`}
         className={cn(
-          "text-[13.5px] leading-[1.65]",
-          isStandaloneBold
-            ? "mt-2 font-bold text-[#0B1220] first:mt-0 dark:text-white"
-            : "text-[#3B4454] dark:text-[#C8D0DE]",
+          "text-[13.5px] leading-[1.6]",
+          isStandaloneBold ? "mt-2 font-semibold text-fg first:mt-0" : "text-fg-muted",
         )}
       >
         {renderInline(line, `p-${i}`)}
@@ -373,7 +325,7 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
       {blocks}
       {streaming && (
         <span
-          className="mt-0.5 inline-block h-3.5 w-1.5 animate-pulse rounded-full bg-emerald-500"
+          className="mt-0.5 inline-block h-3.5 w-[2px] animate-pulse rounded-full bg-accent"
           aria-hidden="true"
         />
       )}
@@ -386,39 +338,22 @@ function CopyButton({ text }: { text: string }) {
   const copy = () => {
     void navigator.clipboard.writeText(text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
+    window.setTimeout(() => setCopied(false), 1600);
   };
   return (
     <button
       type="button"
       onClick={copy}
       aria-label={copied ? "Copied response" : "Copy response"}
-      className="inline-flex min-h-[28px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-[#64748B] opacity-75 transition-opacity hover:bg-[#E2E8F0]/70 hover:text-[#0F172A] hover:opacity-100 focus-visible:opacity-100 dark:text-[#8B95A7] dark:hover:bg-[#262C38] dark:hover:text-white sm:opacity-0 sm:group-hover/msg:opacity-100"
+      className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] text-fg-subtle opacity-80 transition-colors hover:bg-surface-2 hover:text-fg hover:opacity-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/msg:opacity-100"
     >
-      {copied ? <Check size={12} className="text-emerald-600 dark:text-emerald-400" /> : <Copy size={12} />}
+      {copied ? <Check size={12} className="text-accent-ink" /> : <Copy size={12} />}
       <span>{copied ? "Copied" : "Copy"}</span>
     </button>
   );
 }
 
-export function ChatbotPanel({
-  open,
-  onClose,
-  firstName,
-  plan,
-  insightsUsed,
-  insightsLimit,
-  opportunity,
-  onClearOpportunity,
-  messages,
-  loading,
-  streamingId,
-  error,
-  onSend,
-  onStop,
-  onRetry,
-  onReset,
-}: {
+type ChatbotPanelProps = {
   open: boolean;
   onClose: () => void;
   firstName: string;
@@ -435,27 +370,49 @@ export function ChatbotPanel({
   onStop: () => void;
   onRetry: () => void;
   onReset: () => void;
-}) {
+};
+
+/**
+ * Inner window mounted only while open so initial saved dimensions are read
+ * synchronously on frame 1 (zero post-mount jump, zero hydration mismatch).
+ */
+function ChatbotWindow({
+  onClose,
+  firstName,
+  plan,
+  insightsUsed,
+  insightsLimit,
+  opportunity,
+  onClearOpportunity,
+  messages,
+  loading,
+  streamingId,
+  error,
+  onSend,
+  onStop,
+  onRetry,
+  onReset,
+}: Omit<ChatbotPanelProps, "open">) {
   const headingId = useId();
+  const reduced = useReducedMotion();
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pinnedBottomRef = useRef(true);
+
   const {
     panelRef,
-    labelRef,
     size: panelSize,
-    isFullscreen,
-    dragging,
-    startDrag,
-    onKeyDown: onGripKey,
+    animatingToggle,
     isExpanded,
+    startResize,
+    onGripKey,
     toggle: toggleSize,
     reset: resetSize,
-  } = usePanelSize(open);
+  } = usePanelSize();
 
   useDialog({
-    open,
+    open: true,
     onClose,
     containerRef: panelRef,
     initialFocusRef: textareaRef,
@@ -475,15 +432,14 @@ export function ChatbotPanel({
   const lastContentLen = visibleMessages[visibleMessages.length - 1]?.content.length ?? 0;
 
   useEffect(() => {
-    if (!open || !pinnedBottomRef.current) return;
+    if (!pinnedBottomRef.current) return;
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [open, visibleMessages.length, lastContentLen, loading]);
+  }, [visibleMessages.length, lastContentLen, loading]);
 
   useEffect(() => {
-    if (!open) return;
     pinnedBottomRef.current = true;
-  }, [open, opportunity?.id]);
+  }, [opportunity?.id]);
 
   const submit = () => {
     const trimmed = input.trim();
@@ -495,334 +451,336 @@ export function ChatbotPanel({
   };
 
   const prompts = opportunity ? OPPORTUNITY_PROMPTS : GENERAL_PROMPTS;
-  const showThinkingDots = loading && !streamingId;
+  const showThinking = loading && !streamingId;
   const remaining = Math.max(0, insightsLimit - insightsUsed);
 
   return (
-    <AnimatePresence>
-      {open && (
-        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby={headingId}>
-          <motion.div
-            className="absolute inset-0 bg-slate-950/25 backdrop-blur-[3px] dark:bg-black/55"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby={headingId}>
+      <motion.div
+        className="absolute inset-0 bg-black/25 backdrop-blur-[2px] dark:bg-black/50"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={reduced ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }}
+        onClick={onClose}
+      />
+
+      <motion.aside
+        ref={panelRef}
+        tabIndex={-1}
+        initial={reduced ? { opacity: 0 } : { opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
+        transition={reduced ? { duration: 0.08 } : { duration: 0.22, ease: EASE_OUT_EXPO }}
+        style={
+          {
+            "--aw": `${panelSize.w}px`,
+            "--ah": `${panelSize.h}px`,
+          } as React.CSSProperties
+        }
+        className={cn(
+          "absolute inset-0 flex flex-col overflow-hidden bg-surface text-fg outline-none",
+          "sm:inset-auto sm:bottom-3 sm:right-3 sm:h-[min(var(--ah,620px),calc(100dvh-24px))] sm:w-[min(var(--aw,416px),calc(100vw-24px))] sm:rounded-[22px] sm:border sm:border-border sm:shadow-[0_24px_64px_-18px_oklch(0.15_0.02_260/0.28)] dark:sm:shadow-[0_24px_64px_-18px_rgba(0,0,0,0.75)]",
+          animatingToggle && "sm:transition-[width,height] sm:duration-200 sm:ease-[cubic-bezier(0.22,1,0.36,1)]",
+        )}
+      >
+        {/* Native-feeling edge & corner resize handles on desktop (hidden on phones) */}
+        <div
+          aria-hidden="true"
+          onPointerDown={startResize("left")}
+          className="absolute inset-y-4 left-0 z-20 hidden w-1.5 cursor-ew-resize touch-none transition-colors hover:bg-accent/25 sm:block"
+        />
+        <div
+          aria-hidden="true"
+          onPointerDown={startResize("top")}
+          className="absolute inset-x-4 top-0 z-20 hidden h-1.5 cursor-ns-resize touch-none transition-colors hover:bg-accent/25 sm:block"
+        />
+        <div
+          role="slider"
+          aria-label="Resize assistant window (arrow keys change width and height)"
+          aria-valuemin={MIN_SIZE.w}
+          aria-valuenow={panelSize.w}
+          aria-valuetext={`${panelSize.w} by ${panelSize.h} pixels`}
+          tabIndex={0}
+          title="Drag corner or edges to resize · double-click to reset"
+          onPointerDown={startResize("corner")}
+          onKeyDown={onGripKey}
+          onDoubleClick={resetSize}
+          className="group absolute left-0 top-0 z-30 hidden size-5 cursor-nwse-resize touch-none items-center justify-center rounded-tl-[22px] focus-visible:outline-2 focus-visible:outline-accent sm:flex"
+        >
+          <span
+            aria-hidden="true"
+            className="size-1.5 rounded-full bg-border-strong opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
           />
-          <motion.aside
-            ref={panelRef}
-            tabIndex={-1}
-            initial={isFullscreen ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={isFullscreen ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 360, damping: 34 }}
-            style={
-              !isFullscreen && panelSize
-                ? ({
-                    "--aw": `${panelSize.w}px`,
-                    "--ah": `${panelSize.h}px`,
-                    transformOrigin: "bottom right",
-                  } as React.CSSProperties)
-                : { transformOrigin: "bottom right" }
-            }
-            className={cn(
-              "absolute flex max-h-[100dvh] flex-col bg-[#F3F5F8] shadow-[0_24px_70px_-20px_rgba(15,23,42,0.32)] outline-none dark:bg-[#111318] dark:shadow-[0_24px_70px_-20px_rgba(0,0,0,0.8)]",
-              isFullscreen
-                ? "inset-0 rounded-none"
-                : "bottom-3 right-3 h-[var(--ah,min(680px,calc(100dvh-24px)))] w-[var(--aw,min(400px,calc(100vw-24px)))] rounded-[1.75rem] ring-1 ring-black/[0.06] dark:ring-white/[0.08]",
-              !isFullscreen && !dragging && "transition-[width,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
-            )}
-          >
-            {!isFullscreen && (
-              <ResizeGrip
-                size={panelSize}
-                dragging={dragging}
-                labelRef={labelRef}
-                onPointerDown={startDrag}
-                onKeyDown={onGripKey}
-                onDoubleClick={resetSize}
-              />
-            )}
-
-            {/* Header */}
-            <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-3.5 sm:px-5 sm:pt-4">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white shadow-[0_2px_8px_-2px_rgba(5,150,105,0.45)]">
-                  <Robot size={16} weight="fill" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 id={headingId} className="truncate text-[14px] font-semibold tracking-tight text-[#0B1220] dark:text-white">
-                      Wayfind Assistant
-                    </h2>
-                    <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
-                  </div>
-                  <p className="truncate text-[11px] text-[#525E70] dark:text-[#94A0B4]">
-                    {opportunity ? "Opportunity analysis" : "General career chat"}
-                  </p>
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                {visibleMessages.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={onReset}
-                    disabled={loading}
-                    title="Clear conversation"
-                    aria-label="Clear conversation"
-                    className="grid size-9 place-items-center rounded-xl text-[#64748B] transition-colors hover:bg-black/[0.05] hover:text-[#0B1220] disabled:opacity-40 dark:text-[#8B95A7] dark:hover:bg-white/[0.07] dark:hover:text-white sm:size-8"
-                  >
-                    <Trash size={15} />
-                  </button>
-                )}
-                {!isFullscreen && (
-                  <button
-                    type="button"
-                    onClick={toggleSize}
-                    title={isExpanded ? "Back to compact size" : "Expand"}
-                    aria-label={isExpanded ? "Back to compact size" : "Expand assistant window"}
-                    className="grid size-8 place-items-center rounded-xl text-[#64748B] transition-colors hover:bg-black/[0.05] hover:text-[#0B1220] dark:text-[#8B95A7] dark:hover:bg-white/[0.07] dark:hover:text-white"
-                  >
-                    {isExpanded ? <ArrowsInSimple size={15} /> : <ArrowsOutSimple size={15} />}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close Wayfind Assistant"
-                  className="grid size-9 place-items-center rounded-xl text-[#64748B] transition-colors hover:bg-black/[0.05] hover:text-[#0B1220] dark:text-[#8B95A7] dark:hover:bg-white/[0.07] dark:hover:text-white sm:size-8"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-
-            {/* Distinct context banner: attached opportunity vs general chat + quota note */}
-            {opportunity ? (
-              <div className="shrink-0 px-4 pb-1 pt-1">
-                <div className="flex items-center gap-2.5 rounded-2xl bg-white px-3.5 py-2.5 shadow-[0_2px_8px_-3px_rgba(15,23,42,0.08)] dark:bg-[#1B1F28]">
-                  {typeof opportunity.score === "number" && (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-lg px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums",
-                        opportunity.score >= 70
-                          ? "bg-emerald-600/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
-                          : "bg-[#EEF1F5] text-[#475569] dark:bg-[#262B38] dark:text-[#B5BDCB]",
-                      )}
-                    >
-                      {opportunity.score}%
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold leading-tight text-[#0B1220] dark:text-white">
-                      {opportunity.title}
-                    </p>
-                    {opportunity.organization && (
-                      <p className="truncate text-[11px] text-[#64748B] dark:text-[#8B95A7]">
-                        {opportunity.organization}
-                      </p>
-                    )}
-                  </div>
-                  <a
-                    href={opportunity.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Open listing"
-                    aria-label="Open original listing in new tab"
-                    className="grid size-8 shrink-0 place-items-center rounded-lg text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0B1220] dark:text-[#8B95A7] dark:hover:bg-[#262B38] dark:hover:text-white"
-                  >
-                    <ArrowSquareOut size={14} />
-                  </a>
-                  <button
-                    type="button"
-                    onClick={onClearOpportunity}
-                    title="Switch to general chat"
-                    aria-label="Switch to general chat"
-                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#F1F5F9] px-2 text-[11px] font-medium text-[#334155] transition-colors hover:bg-[#E2E8F0] dark:bg-[#262B38] dark:text-[#CBD5E1] dark:hover:bg-[#31384A]"
-                  >
-                    <span>General</span>
-                    <X size={11} aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="shrink-0 px-4 pb-1">
-                <p className="flex items-center gap-1.5 rounded-xl bg-white/70 px-3 py-1.5 text-[11px] text-[#525E70] dark:bg-[#1B1F28]/70 dark:text-[#94A0B4]">
-                  <Sparkle size={12} weight="fill" className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  <span className="truncate">
-                    {plan === "pro"
-                      ? "Pro plan · Unlimited AI fit analyses"
-                      : `Free plan · ${remaining} of ${insightsLimit} daily AI fit insights remaining`}
-                  </span>
-                </p>
-              </div>
-            )}
-
-            {/* Conversation log */}
-            <div
-              ref={scrollRef}
-              onScroll={handleScroll}
-              role="log"
-              aria-live="polite"
-              aria-relevant="additions text"
-              aria-label={opportunity ? `Analysis chat for ${opportunity.title}` : "General assistant chat"}
-              className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-3 sm:px-5"
-            >
-              {visibleMessages.length === 0 && !loading ? (
-                <div className="flex min-h-full flex-col justify-center py-4">
-                  <div className="mx-auto grid size-11 place-items-center rounded-2xl bg-emerald-600/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
-                    <ChatCircleDots size={22} weight="duotone" aria-hidden="true" />
-                  </div>
-                  <h3 className="mt-3 text-center text-[16px] font-semibold tracking-tight text-[#0B1220] dark:text-white">
-                    {opportunity ? "Opportunity fit assistant" : `Hi ${firstName}`}
-                  </h3>
-                  <p className="mx-auto mt-1.5 max-w-[34ch] text-center text-[13px] leading-relaxed text-[#525E70] dark:text-[#94A0B4]">
-                    {opportunity
-                      ? "Ask anything about how your profile compares to this listing, gaps to close, or how to tailor your application."
-                      : "Ask anything about your profile, skill gaps, or matches. Use “Ask AI” on any card for listing-specific help."}
-                  </p>
-                  <div className="mt-5 grid gap-2">
-                    {prompts.map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => onSend(p)}
-                        className="rounded-2xl bg-white px-4 py-3 text-left text-[13px] font-medium text-[#334155] shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all hover:bg-emerald-50/70 hover:text-emerald-900 dark:bg-[#1A1E27] dark:text-[#CBD5E1] dark:hover:bg-[#222733] dark:hover:text-white"
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {visibleMessages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={cn(
-                        "group/msg flex flex-col",
-                        m.role === "user" ? "items-end" : "items-start",
-                      )}
-                    >
-                      {m.role === "user" ? (
-                        <div className="max-w-[85%] rounded-[1.25rem] rounded-br-sm bg-emerald-600 px-4 py-2.5 text-[13.5px] font-medium leading-relaxed text-white shadow-[0_3px_12px_-3px_rgba(5,150,105,0.4)]">
-                          {m.content}
-                        </div>
-                      ) : (
-                        <div className="w-full max-w-[96%]">
-                          <div className="rounded-[1.25rem] rounded-tl-sm bg-white px-4 py-3.5 shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:bg-[#1B1F28] dark:shadow-[0_2px_10px_rgba(0,0,0,0.3)]">
-                            <FormattedMessage
-                              content={m.content}
-                              streaming={streamingId === m.id}
-                            />
-                          </div>
-                          {streamingId !== m.id && m.content && (
-                            <div className="mt-1 flex items-center pl-1">
-                              <CopyButton text={m.content} />
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-
-                  {showThinkingDots && (
-                    <div
-                      role="status"
-                      aria-live="polite"
-                      className="inline-flex w-fit items-center gap-2.5 rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-[13px] text-[#64748B] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:bg-[#1B1F28] dark:text-[#8B95A7]"
-                    >
-                      <span className="flex gap-1" aria-hidden="true">
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:0ms]" />
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:150ms]" />
-                        <span className="size-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:300ms]" />
-                      </span>
-                      <span>{opportunity ? "Analyzing your fit…" : "Thinking…"}</span>
-                    </div>
-                  )}
-
-                  {error && (
-                    <div
-                      role="alert"
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-[12.5px] text-red-700 dark:text-red-300"
-                    >
-                      <span>{error}</span>
-                      <button
-                        type="button"
-                        onClick={onRetry}
-                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-red-500/15 px-3 font-medium transition-colors hover:bg-red-500/25"
-                      >
-                        <ArrowClockwise size={12} aria-hidden="true" /> Retry
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Composer */}
-            <div className="shrink-0 bg-gradient-to-t from-[#F3F5F8] via-[#F3F5F8] to-transparent px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 dark:from-[#111318] dark:via-[#111318]">
-              {visibleMessages.length > 0 && !loading && (
-                <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
-                  {prompts.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => onSend(p)}
-                      className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#475569] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-colors hover:bg-emerald-50 hover:text-emerald-800 dark:bg-[#1B1F28] dark:text-[#A6B0C2] dark:hover:bg-[#242936] dark:hover:text-white"
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex items-end gap-2 rounded-[1.5rem] bg-[#E5E9EF] px-3.5 py-2 shadow-[0_3px_14px_-4px_rgba(15,23,42,0.1)] transition-colors focus-within:bg-[#DFE4EC] focus-within:ring-2 focus-within:ring-emerald-500/40 dark:bg-[#1E232E] dark:shadow-[0_4px_18px_-4px_rgba(0,0,0,0.5)] dark:focus-within:bg-[#242A37]">
-                <textarea
-                  ref={textareaRef}
-                  rows={1}
-                  value={input}
-                  aria-label={opportunity ? `Message assistant about ${opportunity.title}` : "Message Wayfind Assistant"}
-                  onChange={(e) => {
-                    setInput(e.target.value);
-                    e.target.style.height = "auto";
-                    e.target.style.height = `${Math.min(e.target.scrollHeight, 112)}px`;
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      submit();
-                    }
-                  }}
-                  placeholder={opportunity ? "Ask about your fit, gaps, or next steps…" : "Ask Wayfind Assistant…"}
-                  className="max-h-[112px] flex-1 resize-none border-0 bg-transparent py-1.5 text-[13.5px] leading-relaxed text-[#0B1220] placeholder:text-[#5B6576] focus:outline-none dark:text-white dark:placeholder:text-[#8A94A6]"
-                />
-                {loading ? (
-                  <button
-                    type="button"
-                    onClick={onStop}
-                    aria-label="Stop generating"
-                    title="Stop"
-                    className="grid size-9 shrink-0 place-items-center rounded-full bg-[#0F172A] text-white transition-transform hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#111318]"
-                  >
-                    <Stop size={14} weight="fill" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={submit}
-                    disabled={!input.trim()}
-                    aria-label="Send message"
-                    className="grid size-9 shrink-0 place-items-center rounded-full bg-emerald-600 text-white shadow-[0_2px_8px_-2px_rgba(5,150,105,0.5)] transition-all hover:bg-emerald-500 active:scale-95 disabled:bg-emerald-600/35 disabled:text-white/80 disabled:shadow-none"
-                  >
-                    <ArrowUp size={15} weight="bold" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </motion.aside>
         </div>
-      )}
+
+        {/* Header */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/80 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink">
+              <Sparkle size={16} weight="duotone" aria-hidden="true" />
+            </span>
+            <div className="min-w-0 leading-tight">
+              <h2 id={headingId} className="truncate text-[14px] font-semibold tracking-tight text-fg">
+                Wayfind Assistant
+              </h2>
+              <p className="mt-0.5 truncate text-[11px] text-fg-subtle">
+                {opportunity ? "Opportunity fit" : "Career assistant"}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {visibleMessages.length > 0 && (
+              <button
+                type="button"
+                onClick={onReset}
+                disabled={loading}
+                title="Clear conversation"
+                aria-label="Clear conversation"
+                className="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-40"
+              >
+                <Trash size={15} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleSize}
+              title={isExpanded ? "Compact size" : "Expand"}
+              aria-label={isExpanded ? "Back to compact size" : "Expand assistant window"}
+              className="hidden size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg sm:grid"
+            >
+              {isExpanded ? <ArrowsInSimple size={15} /> : <ArrowsOutSimple size={15} />}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Wayfind Assistant"
+              className="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Context strip */}
+        {opportunity ? (
+          <div className="shrink-0 border-b border-border/70 bg-bg-subtle/60 px-3.5 py-2">
+            <div className="flex items-center gap-2">
+              {typeof opportunity.score === "number" && (
+                <span
+                  className={cn(
+                    "shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums",
+                    opportunity.score >= 70
+                      ? "bg-accent-soft text-accent-ink"
+                      : "bg-surface-2 text-fg-muted",
+                  )}
+                >
+                  {opportunity.score}%
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[12.5px] font-medium leading-tight text-fg">{opportunity.title}</p>
+                {opportunity.organization && (
+                  <p className="truncate text-[11px] text-fg-subtle">{opportunity.organization}</p>
+                )}
+              </div>
+              <a
+                href={opportunity.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open listing"
+                aria-label="Open original listing in new tab"
+                className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <ArrowSquareOut size={14} />
+              </a>
+              <button
+                type="button"
+                onClick={onClearOpportunity}
+                title="Switch to general chat"
+                aria-label="Switch to general chat"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2 text-[11px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <span>General</span>
+                <X size={10} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="shrink-0 border-b border-border/60 bg-bg-subtle/50 px-4 py-1.5">
+            <p className="truncate text-[11px] text-fg-muted">
+              {plan === "pro"
+                ? "Pro plan · Unlimited AI fit analyses"
+                : `Free plan · ${remaining} of ${insightsLimit} daily AI fit insights remaining`}
+            </p>
+          </div>
+        )}
+
+        {/* Conversation log (safe on short viewports: uses my-auto instead of rigid min-h-full centering) */}
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions text"
+          aria-label={opportunity ? `Analysis chat for ${opportunity.title}` : "General assistant chat"}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3.5"
+        >
+          {visibleMessages.length === 0 && !loading ? (
+            <div className="my-auto py-2">
+              <h3 className="text-[15px] font-semibold tracking-tight text-fg">
+                {opportunity ? "Opportunity fit check" : `Hi ${firstName}, how can I help?`}
+              </h3>
+              <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
+                {opportunity
+                  ? "Ask how your profile compares, what gaps to close, or how to tailor your application."
+                  : "Ask about your matches, skill gaps, or next steps. Use “Ask AI” on any listing for tailored advice."}
+              </p>
+              <div className="mt-4 grid gap-2">
+                {prompts.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => onSend(p)}
+                    className="rounded-xl border border-border bg-bg-subtle/60 px-3.5 py-2.5 text-left text-[13px] font-medium text-fg transition-colors hover:border-border-strong hover:bg-surface-2"
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-3.5">
+              {visibleMessages.map((m) => (
+                <motion.div
+                  key={m.id}
+                  initial={reduced ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.16, ease: EASE_OUT_EXPO }}
+                  className={cn(
+                    "group/msg flex flex-col",
+                    m.role === "user" ? "items-end" : "items-start",
+                  )}
+                >
+                  {m.role === "user" ? (
+                    <div className="max-w-[84%] rounded-2xl rounded-br-md bg-fg px-3.5 py-2.5 text-[13.5px] leading-relaxed text-bg">
+                      {m.content}
+                    </div>
+                  ) : (
+                    <div className="w-full max-w-[96%]">
+                      <div className="rounded-2xl rounded-tl-md border border-border/80 bg-bg-subtle/60 px-3.5 py-3">
+                        <FormattedMessage content={m.content} streaming={streamingId === m.id} />
+                      </div>
+                      {streamingId !== m.id && m.content && (
+                        <div className="mt-1 flex items-center pl-0.5">
+                          <CopyButton text={m.content} />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </motion.div>
+              ))}
+
+              {showThinking && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="inline-flex w-fit items-center gap-2 rounded-2xl rounded-tl-md border border-border/80 bg-bg-subtle/60 px-3.5 py-2.5 text-[13px] text-fg-muted"
+                >
+                  <Sparkle size={14} weight="fill" className="animate-pulse text-accent" aria-hidden="true" />
+                  <span>{opportunity ? "Analyzing your fit…" : "Thinking…"}</span>
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-danger/25 bg-danger/10 px-3.5 py-2.5 text-[12.5px] text-danger"
+                >
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    onClick={onRetry}
+                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-danger/15 px-2.5 font-medium transition-colors hover:bg-danger/25"
+                  >
+                    <ArrowClockwise size={12} aria-hidden="true" /> Retry
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Composer */}
+        <div className="shrink-0 border-t border-border/80 bg-surface px-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5">
+          {visibleMessages.length > 0 && !loading && (
+            <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+              {prompts.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => onSend(p)}
+                  className="shrink-0 rounded-full border border-border bg-bg-subtle px-2.5 py-1 text-[11.5px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-end gap-2 rounded-2xl border border-border bg-bg-subtle px-3 py-1.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              aria-label={opportunity ? `Message assistant about ${opportunity.title}` : "Message Wayfind Assistant"}
+              onChange={(e) => {
+                setInput(e.target.value);
+                e.target.style.height = "auto";
+                e.target.style.height = `${Math.min(e.target.scrollHeight, 104)}px`;
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+              placeholder={opportunity ? "Ask about your fit, gaps, or next steps…" : "Ask Wayfind Assistant…"}
+              className="max-h-[104px] flex-1 resize-none border-0 bg-transparent py-1.5 text-[13.5px] leading-relaxed text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none"
+            />
+            {loading ? (
+              <button
+                type="button"
+                onClick={onStop}
+                aria-label="Stop generating"
+                title="Stop"
+                className="grid size-8 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-opacity hover:opacity-90 active:scale-95"
+              >
+                <Stop size={13} weight="fill" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={submit}
+                disabled={!input.trim()}
+                aria-label="Send message"
+                className="grid size-8 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-opacity hover:opacity-90 active:scale-95 disabled:opacity-30"
+              >
+                <ArrowUp size={14} weight="bold" />
+              </button>
+            )}
+          </div>
+        </div>
+      </motion.aside>
+    </div>
+  );
+}
+
+export function ChatbotPanel(props: ChatbotPanelProps) {
+  return (
+    <AnimatePresence>
+      {props.open && <ChatbotWindow {...props} />}
     </AnimatePresence>
   );
 }
