@@ -4,7 +4,7 @@
 // on phones with an accessible navigation drawer containing every section link and Log in.
 
 import { ArrowRight, List, X } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
+import { AnimatePresence, motion, useMotionValueEvent, useReducedMotion, useScroll } from "motion/react";
 import Link from "next/link";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -12,6 +12,7 @@ import { LogoMark } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SITE } from "@/lib/site";
 import { useDialog } from "@/lib/use-dialog";
+import { useHeaderVisible } from "@/lib/use-scroll-direction";
 import { cn } from "@/lib/utils";
 
 const NAV_BG = "oklch(0.15 0.006 260)";
@@ -45,6 +46,8 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const reduced = useReducedMotion();
+  const visible = useHeaderVisible({ pinned: menuOpen });
   const mounted = useSyncExternalStore(noop, () => true, () => false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -87,10 +90,11 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
   return (
     <>
       <motion.header
-        initial={{ y: -64 }}
-        animate={{ y: 0 }}
-        transition={{ type: "spring", stiffness: 140, damping: 20 }}
-        className="fixed inset-x-0 top-0 z-50 flex justify-center pt-0"
+        initial={reduced ? false : { y: -64 }}
+        animate={{ y: visible ? 0 : "-110%" }}
+        transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 30 }}
+        data-header-visible={visible ? "true" : "false"}
+        className="fixed inset-x-0 top-0 z-50 flex justify-center pt-0 has-[:focus-visible]:!translate-y-0"
       >
         <nav
           className={cn(

@@ -2,6 +2,7 @@ import { ArrowLeft, CheckCircle, Robot, ShieldCheck } from "@phosphor-icons/reac
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/logo";
+import { SmartHeader } from "@/components/smart-header";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BOT_UA } from "@/lib/sources/polite";
 import { SITE } from "@/lib/site";
@@ -24,7 +25,7 @@ const BEHAVIORS = [
 export default function BotPage() {
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-20 border-b border-border bg-bg/85 backdrop-blur-md">
+      <SmartHeader className="border-b border-border bg-bg/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
           <Logo />
           <div className="flex items-center gap-2">
@@ -38,7 +39,7 @@ export default function BotPage() {
             <ThemeToggle />
           </div>
         </div>
-      </header>
+      </SmartHeader>
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10 sm:px-6 sm:py-16">
         <div className="rounded-[1.75rem] border border-border bg-surface p-6 shadow-[var(--shadow)] sm:p-10">
