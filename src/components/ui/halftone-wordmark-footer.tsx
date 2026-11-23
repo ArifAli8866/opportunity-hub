@@ -444,7 +444,10 @@ export default function HalftoneWordmarkFooter({
     };
   }, [key]);
 
-  const toTop = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  const toTop = () => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  };
 
   const Root = (bare ? "div" : "footer") as "footer";
   return (

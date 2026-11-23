@@ -42,7 +42,7 @@ export default async function ProfilePage() {
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{name}</h1>
+              <h1 className="break-words text-2xl font-semibold tracking-tight md:text-3xl">{name}</h1>
               <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent-ink">
                 {profile.plan} plan
               </span>
@@ -53,16 +53,16 @@ export default async function ProfilePage() {
             <p className="mt-1 truncate text-sm text-fg-muted">{profile.email}</p>
             {(profile.headline || profile.ai_profile?.headline) && (
               <p className="mt-3 flex max-w-3xl items-start gap-1.5 text-[15px] leading-relaxed">
-                <Sparkle size={15} weight="fill" className="mt-1 shrink-0 text-accent" />
-                {profile.headline || profile.ai_profile?.headline}
+                <Sparkle size={15} weight="fill" className="mt-1 shrink-0 text-accent" aria-hidden="true" />
+                <span className="min-w-0 break-words">{profile.headline || profile.ai_profile?.headline}</span>
               </p>
             )}
           </div>
           <ul className="flex flex-wrap gap-2 md:max-w-[46%] md:justify-end">
             {facts.map((f) => (
-              <li key={f.label} className="inline-flex items-center gap-1.5 rounded-xl bg-bg-subtle px-3 py-1.5 text-xs font-medium text-fg-muted ring-1 ring-border">
-                <span className="text-accent-ink">{f.icon}</span>
-                {f.label}
+              <li key={f.label} className="inline-flex max-w-full items-center gap-1.5 rounded-xl bg-bg-subtle px-3 py-1.5 text-xs font-medium text-fg-muted ring-1 ring-border">
+                <span className="shrink-0 text-accent-ink" aria-hidden="true">{f.icon}</span>
+                <span className="truncate">{f.label}</span>
               </li>
             ))}
           </ul>

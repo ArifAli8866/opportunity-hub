@@ -24,13 +24,18 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]![0] : sp[k]) as string | undefined;
 
   const { supabase, profile } = await requireProfile();
+  const q = one("q")?.trim();
   const sort = one("sort");
+  const remote = !!one("remote");
+  const free = !!one("free");
+  const hasFilters = Boolean(q || remote || free || (sort && sort !== "match"));
+
   const [result, saved] = await Promise.all([
     listCategory(supabase, profile, category, {
-      q: one("q"),
+      q,
       sort: sort === "deadline" || sort === "newest" ? sort : "match",
-      remote: !!one("remote"),
-      free: !!one("free"),
+      remote,
+      free,
       page: Number(one("page") ?? 1) || 1,
     }),
     getSavedMap(supabase, profile.id),
@@ -44,12 +49,12 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
   };
 
   return (
-    <div className="grid gap-8">
-      <header className="flex items-start gap-4">
-        <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink">
+    <div className="grid gap-6 sm:gap-8">
+      <header className="flex items-start gap-3.5 sm:gap-4">
+        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink sm:size-12">
           <CategoryIcon category={category} className="size-6" weight="duotone" />
         </span>
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{meta.label}</h1>
           <p className="mt-1 text-sm text-fg-muted">{meta.blurb} Ranked by how well each one fits you.</p>
         </div>
@@ -61,12 +66,23 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
 
       {result.items.length === 0 ? (
         <EmptyState
-          title={`No ${meta.label.toLowerCase()} found`}
-          body="Try removing a filter or searching for something broader. New listings are added every day."
+          title={hasFilters ? `No matching ${meta.label.toLowerCase()}` : `No open ${meta.label.toLowerCase()} right now`}
+          body={
+            hasFilters
+              ? "Your current search or filter combination narrowed out every listing. Try removing a filter chip, broadening your search, or viewing all open listings in this category."
+              : "There are no open listings in this category right now. New listings are synced once a day — meanwhile, check your For You feed or browse another category."
+          }
           action={
-            <Link href={`/dashboard/${category}`} className={buttonClass("outline")}>
-              Clear filters
-            </Link>
+            <div className="flex flex-wrap justify-center gap-2">
+              {hasFilters && (
+                <Link href={`/dashboard/${category}`} className={buttonClass("primary")}>
+                  Clear all filters
+                </Link>
+              )}
+              <Link href="/dashboard" className={buttonClass(hasFilters ? "outline" : "primary")}>
+                Back to For You
+              </Link>
+            </div>
           }
         />
       ) : (
@@ -74,15 +90,26 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
       )}
 
       {result.pages > 1 && (
-        <nav className="flex items-center justify-center gap-1" aria-label="Pagination">
+        <nav className="flex flex-wrap items-center justify-center gap-1" aria-label="Pagination">
+          {result.page > 1 && (
+            <Link
+              href={pageHref(result.page - 1)}
+              scroll
+              className="inline-flex h-9 items-center rounded-xl px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              Previous
+            </Link>
+          )}
           {Array.from({ length: result.pages }, (_, i) => i + 1)
             .filter((p) => p === 1 || p === result.pages || Math.abs(p - result.page) <= 2)
             .map((p, i, arr) => (
               <span key={p} className="flex items-center gap-1">
-                {i > 0 && p - arr[i - 1]! > 1 && <span className="px-1 text-fg-subtle">…</span>}
+                {i > 0 && p - arr[i - 1]! > 1 && <span className="px-1 text-fg-subtle" aria-hidden="true">…</span>}
                 <Link
                   href={pageHref(p)}
                   scroll
+                  aria-current={p === result.page ? "page" : undefined}
+                  aria-label={`Page ${p}`}
                   className={cn(
                     "grid size-9 place-items-center rounded-xl font-mono text-xs tabular-nums transition-colors",
                     p === result.page ? "bg-fg text-bg" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
@@ -92,6 +119,15 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
                 </Link>
               </span>
             ))}
+          {result.page < result.pages && (
+            <Link
+              href={pageHref(result.page + 1)}
+              scroll
+              className="inline-flex h-9 items-center rounded-xl px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              Next
+            </Link>
+          )}
         </nav>
       )}
     </div>

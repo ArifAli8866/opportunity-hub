@@ -1,176 +1,371 @@
 "use client";
 
-import { ArrowSquareOut, CheckCircle, Sparkle, X } from "@phosphor-icons/react";
+import {
+  ArrowSquareOut,
+  BookmarkSimple,
+  CalendarBlank,
+  ChatCircleDots,
+  CheckCircle,
+  MapPin,
+  Sparkle,
+  X,
+} from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { CategoryIcon } from "@/components/category-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClass } from "@/components/ui/button";
 import { ScoreRing } from "@/components/ui/score-ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CATEGORY_META } from "@/lib/categories";
+import { readFacts } from "@/lib/details";
+import { displayCategory, opportunityChips, opportunityTiming } from "@/lib/opportunity-facts";
 import type { Opportunity } from "@/lib/types";
-import { formatDeadline } from "@/lib/utils";
+import { useDialog } from "@/lib/use-dialog";
+import { cn } from "@/lib/utils";
+import { useChatbot } from "./chatbot-provider";
 import { OpportunityLogo } from "./opportunity-logo";
 
 type Insight = { fit_summary: string; strengths: string[]; gaps: string[]; tips: string[] };
+type Status = "saved" | "applied" | null;
+
+const noop = () => () => {};
 
 export function InsightSheet({
   open,
   onClose,
   opp,
   status,
-  onMarkApplied,
+  saving = false,
+  mappable = false,
+  onSaveToggle,
+  onAppliedToggle,
+  onAskAI,
+  onOpenMap,
 }: {
   open: boolean;
   onClose: () => void;
   opp: Opportunity & { score?: number; reasons?: string[] };
-  status: "saved" | "applied" | null;
-  onMarkApplied: () => void;
+  status: Status;
+  saving?: boolean;
+  mappable?: boolean;
+  onSaveToggle: () => void;
+  onAppliedToggle: () => void;
+  onAskAI: () => void;
+  onOpenMap?: () => void;
 }) {
+  const headingId = useId();
+  const sheetRef = useRef<HTMLElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const mounted = useSyncExternalStore(noop, () => true, () => false);
+  const { plan, insightsUsed, insightsLimit, recordInsightUsed } = useChatbot();
+
   const [insight, setInsight] = useState<Insight | null>(null);
+  const [cachedInsight, setCachedInsight] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  }, [open, onClose]);
+  useDialog({
+    open,
+    onClose,
+    containerRef: sheetRef,
+    initialFocusRef: closeBtnRef,
+    lockScroll: true,
+    trapFocus: true,
+    restoreFocus: true,
+  });
 
   const analyze = async () => {
     setLoading(true);
     setError(null);
-    const res = await fetch(`/api/opportunities/${opp.id}/insight`, { method: "POST" });
-    const json = await res.json().catch(() => ({}));
-    setLoading(false);
-    if (!res.ok) setError(json.error ?? "Something went wrong");
-    else setInsight(json.insight);
+    try {
+      const res = await fetch(`/api/opportunities/${opp.id}/insight`, { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error ?? "AI fit analysis is unavailable right now. Please try again.");
+        return;
+      }
+      setInsight(json.insight);
+      setCachedInsight(Boolean(json.cached));
+      if (!json.cached) recordInsightUsed();
+    } catch {
+      setError("Network error while running AI fit analysis. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
-  return (
+  if (!mounted) return null;
+
+  const kind = displayCategory(opp);
+  const timing = opportunityTiming(opp);
+  const chips = opportunityChips(opp);
+  const { points, body } = readFacts(opp.description);
+  const remaining = Math.max(0, insightsLimit - insightsUsed);
+  const ctaLabel = opp.category === "courses" ? "View course" : opp.category === "competitions" ? "Register" : "Apply now";
+
+  return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={opp.title}>
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby={headingId}>
           <motion.div
-            className="absolute inset-0 bg-fg/20 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-fg/25 backdrop-blur-[2px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
           />
           <motion.aside
+            ref={sheetRef}
+            tabIndex={-1}
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 260, damping: 32 }}
-            className="absolute inset-y-0 right-0 flex w-full max-w-lg flex-col border-l border-border bg-bg shadow-soft"
+            transition={{ type: "spring", stiffness: 280, damping: 32 }}
+            className="absolute inset-y-0 right-0 flex h-[100dvh] w-full max-w-lg flex-col border-l border-border bg-bg shadow-soft outline-none"
           >
-            <div className="flex items-center justify-between border-b border-border px-6 py-4">
-              <span className="text-xs font-medium uppercase tracking-wider text-fg-subtle">
-                {CATEGORY_META[opp.category].singular}
+            {/* Header */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-5 py-3.5 sm:px-6">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-ink">
+                <CategoryIcon category={kind} className="size-3.5" weight="bold" />
+                {CATEGORY_META[kind].singular}
               </span>
-              <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg">
-                <X size={16} />
+              <button
+                ref={closeBtnRef}
+                type="button"
+                onClick={onClose}
+                aria-label="Close opportunity details"
+                className="grid size-9 place-items-center rounded-xl text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <X size={18} />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-6">
+            {/* Body */}
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">
               <div className="flex items-start gap-3.5">
                 <OpportunityLogo opp={opp} size="lg" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-fg-muted">{opp.organization}</p>
-                  <h2 className="mt-1 text-xl font-semibold leading-snug tracking-tight">{opp.title}</h2>
+                  {opp.organization && <p className="text-sm text-fg-muted">{opp.organization}</p>}
+                  <h2 id={headingId} className="mt-0.5 text-lg font-semibold leading-snug tracking-tight sm:text-xl">
+                    {opp.title}
+                  </h2>
                 </div>
-                {typeof opp.score === "number" && <ScoreRing score={opp.score} size={54} />}
+                {typeof opp.score === "number" && <ScoreRing score={opp.score} size={50} />}
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {opp.location && <Badge>{opp.location}</Badge>}
-                {opp.deadline && <Badge tone="warn">{formatDeadline(opp.deadline)}</Badge>}
-                {opp.reward && <Badge tone="accent">{opp.reward}</Badge>}
-                {opp.is_free ? <Badge tone="outline">Free</Badge> : <Badge tone="outline">Paid</Badge>}
+              {/* Location & key chips */}
+              <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                {opp.location && mappable && onOpenMap ? (
+                  <button
+                    type="button"
+                    onClick={onOpenMap}
+                    className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent-ink ring-1 ring-accent/25 transition-colors hover:ring-accent/60"
+                  >
+                    <MapPin size={12} weight="fill" aria-hidden="true" />
+                    <span className="underline decoration-accent/50 decoration-dotted underline-offset-2">{opp.location}</span>
+                  </button>
+                ) : opp.location ? (
+                  <Badge>
+                    <MapPin size={11} aria-hidden="true" /> {opp.location}
+                  </Badge>
+                ) : null}
+                {opp.is_remote && !/remote|online/i.test(opp.location ?? "") && <Badge>Remote</Badge>}
+                {chips.map((c) => (
+                  <Badge key={`${c.kind}-${c.text}`} tone={c.tone === "accent" ? "accent" : "outline"}>
+                    {c.kind === "reward" ? `${c.label}: ${c.text}` : c.text}
+                  </Badge>
+                ))}
               </div>
 
+              {/* Schedule */}
+              <div className="mt-4 rounded-2xl border border-border bg-surface p-3.5">
+                <div className="flex items-start gap-2.5">
+                  <CalendarBlank size={18} className="mt-0.5 shrink-0 text-accent-ink" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold">{timing.primary}</p>
+                      <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-fg-muted">
+                        {timing.status}
+                      </span>
+                    </div>
+                    {timing.secondary && <p className="mt-0.5 text-xs text-fg-muted">{timing.secondary}</p>}
+                    {timing.countdown && (
+                      <p suppressHydrationWarning className="mt-0.5 text-xs font-medium text-accent-ink">
+                        {timing.countdown}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Evidence-based match reasons (only when supported by real matching data) */}
               {opp.reasons && opp.reasons.length > 0 && (
-                <ul className="mt-5 grid gap-1.5">
-                  {opp.reasons.map((r) => (
-                    <li key={r} className="flex items-center gap-2 text-[13px] text-fg-muted">
-                      <CheckCircle size={14} weight="fill" className="text-accent" /> {r}
-                    </li>
-                  ))}
-                </ul>
+                <section aria-label="Why this matches you" className="mt-5 rounded-2xl border border-accent/25 bg-accent-soft/35 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-accent-ink">Why it matches your profile</p>
+                  <ul className="mt-2.5 grid gap-1.5">
+                    {opp.reasons.map((r) => (
+                      <li key={r} className="flex items-start gap-2 text-[13px] leading-snug text-fg">
+                        <CheckCircle size={15} weight="fill" className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                        <span>{r}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
 
-              {opp.description && (
-                <p className="mt-6 whitespace-pre-line text-sm leading-relaxed text-fg-muted">{opp.description}</p>
+              {/* Key facts */}
+              {points.length > 0 && (
+                <section aria-label="Highlights" className="mt-5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">Key details</h3>
+                  <ul className="mt-2.5 grid gap-2">
+                    {points.map((p) => {
+                      const at = p.indexOf(": ");
+                      const label = at > 0 && at <= 18 ? p.slice(0, at) : null;
+                      return (
+                        <li key={p} className="flex items-start gap-2 text-sm leading-relaxed text-fg-muted">
+                          <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
+                          <span className="min-w-0 [overflow-wrap:anywhere]">
+                            {label ? (
+                              <>
+                                <span className="font-medium text-fg">{label}:</span> {p.slice(at + 2)}
+                              </>
+                            ) : (
+                              p
+                            )}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
               )}
 
+              {/* Full description */}
+              {body && (
+                <section aria-label="Description" className="mt-5">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">About</h3>
+                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-fg-muted [overflow-wrap:anywhere]">{body}</p>
+                </section>
+              )}
+
+              {/* Tags */}
               {opp.tags.length > 0 && (
-                <div className="mt-5 flex flex-wrap gap-1.5">
-                  {opp.tags.slice(0, 12).map((t) => (
-                    <span key={t} className="rounded-md border border-border px-1.5 py-0.5 text-[11px] text-fg-subtle">
+                <div className="mt-5 flex flex-wrap gap-1.5" aria-label="Topics and skills">
+                  {opp.tags.slice(0, 14).map((t) => (
+                    <span key={t} className="rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] text-fg-muted">
                       {t}
                     </span>
                   ))}
                 </div>
               )}
 
-              {/* AI insight */}
-              <section className="mt-8 rounded-[1.5rem] border border-border bg-surface p-5">
-                <div className="flex items-center justify-between">
-                  <p className="flex items-center gap-2 text-sm font-medium">
-                    <Sparkle size={15} weight="fill" className="text-accent" /> AI fit analysis
+              {/* Explicit AI fit analysis section (never triggered on open) */}
+              <section aria-label="AI fit analysis" className="mt-7 rounded-[1.5rem] border border-border bg-surface p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-sm font-semibold">
+                    <Sparkle size={15} weight="fill" className="text-accent" aria-hidden="true" /> AI fit analysis
                   </p>
-                  {!insight && !loading && (
-                    <Button size="sm" variant="outline" onClick={analyze}>
-                      Analyze my fit
-                    </Button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onAskAI();
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-bg-subtle px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                  >
+                    <ChatCircleDots size={14} aria-hidden="true" /> Ask Assistant
+                  </button>
                 </div>
-                {!insight && !loading && !error && (
-                  <p className="mt-2 text-[13px] text-fg-subtle">
-                    Gemini compares this listing with your profile and suggests how to stand out.
-                  </p>
+
+                <p className="mt-1.5 text-xs leading-relaxed text-fg-subtle">
+                  {plan === "pro"
+                    ? "Pro plan: unlimited AI fit analyses."
+                    : `Free plan: ${remaining} of ${insightsLimit} new AI fit analyses remaining today (previously analyzed listings stay saved).`}
+                </p>
+
+                {!insight && !loading && (
+                  <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="accent" onClick={analyze}>
+                      <Sparkle size={14} weight="fill" /> Analyze my fit
+                    </Button>
+                    <span className="text-xs text-fg-subtle">Compare your skills &amp; get tailored next steps.</span>
+                  </div>
                 )}
+
                 {loading && (
-                  <div className="mt-4 grid gap-2">
+                  <div className="mt-4 grid gap-2" role="status" aria-live="polite">
+                    <span className="sr-only">Analyzing your fit…</span>
                     <Skeleton className="h-3.5 w-full" />
                     <Skeleton className="h-3.5 w-11/12" />
                     <Skeleton className="h-3.5 w-3/5" />
-                    <Skeleton className="mt-3 h-3.5 w-4/5" />
+                    <Skeleton className="mt-2 h-3.5 w-4/5" />
                     <Skeleton className="h-3.5 w-2/3" />
                   </div>
                 )}
-                {error && <p className="mt-3 text-[13px] text-danger">{error}</p>}
+
+                {error && (
+                  <div role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger/8 px-3 py-2.5 text-[13px] text-danger">
+                    {error}
+                  </div>
+                )}
+
                 {insight && (
-                  <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-3 grid gap-4 text-[13px] leading-relaxed">
-                    <p>{insight.fit_summary}</p>
+                  <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 grid gap-4 text-[13px] leading-relaxed">
+                    {cachedInsight && (
+                      <p className="text-[11px] font-medium text-accent-ink">Saved analysis (did not use today’s quota)</p>
+                    )}
+                    <p className="text-fg">{insight.fit_summary}</p>
                     <InsightList title="You bring" items={insight.strengths} />
-                    <InsightList title="Gaps" items={insight.gaps} />
+                    <InsightList title="Gaps to bridge" items={insight.gaps} />
                     <InsightList title="Next steps" items={insight.tips} ordered />
                   </motion.div>
                 )}
               </section>
             </div>
 
-            <div className="flex items-center gap-2 border-t border-border px-6 py-4">
-              <Button variant="outline" onClick={onMarkApplied}>
-                <CheckCircle size={15} weight={status === "applied" ? "fill" : "regular"} />
-                {status === "applied" ? "Applied" : "Mark as applied"}
+            {/* Footer actions */}
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-bg px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-6">
+              <Button
+                variant={status ? "secondary" : "outline"}
+                size="md"
+                disabled={saving}
+                aria-pressed={!!status}
+                onClick={onSaveToggle}
+                className={cn(status && "bg-accent-soft text-accent-ink hover:bg-accent-soft/80")}
+              >
+                <BookmarkSimple size={15} weight={status ? "fill" : "regular"} />
+                {status ? "Saved" : "Save"}
               </Button>
-              <a href={opp.url} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "md", "ml-auto")}>
-                Open listing <ArrowSquareOut size={15} />
+              <Button
+                variant="outline"
+                size="md"
+                disabled={saving}
+                aria-pressed={status === "applied"}
+                onClick={onAppliedToggle}
+                className={cn(
+                  status === "applied" &&
+                    "border-emerald-600/30 bg-emerald-600/12 text-emerald-700 hover:bg-emerald-600/18 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300",
+                )}
+              >
+                <CheckCircle size={15} weight={status === "applied" ? "fill" : "regular"} />
+                {status === "applied" ? "Applied" : "Mark applied"}
+              </Button>
+              <a
+                href={opp.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={buttonClass("primary", "md", "ml-auto")}
+              >
+                {ctaLabel} <ArrowSquareOut size={15} />
               </a>
             </div>
           </motion.aside>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }
 
@@ -179,8 +374,8 @@ function InsightList({ title, items, ordered }: { title: string; items: string[]
   const L = ordered ? "ol" : "ul";
   return (
     <div>
-      <p className="text-[11px] font-medium uppercase tracking-wider text-fg-subtle">{title}</p>
-      <L className={ordered ? "mt-1.5 list-decimal space-y-1 pl-4 text-fg-muted" : "mt-1.5 space-y-1 text-fg-muted"}>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{title}</p>
+      <L className={ordered ? "mt-1.5 list-decimal space-y-1 pl-4 text-fg-muted" : "mt-1.5 list-disc space-y-1 pl-4 text-fg-muted"}>
         {items.map((s) => (
           <li key={s}>{s}</li>
         ))}

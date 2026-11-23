@@ -1,14 +1,12 @@
 "use client";
 
-// Hero (after wope.com): a deep, always-dark stage with a perspective line grid
-// fanning in from the top, drifting/twinkling star dust on a canvas, a silver
-// gradient headline, a glass pill CTA with a lit bottom edge, and a product
-// preview rising out of a glowing horizon with arched floor lines behind it.
-// Colours follow the Wayfind emerald theme. The preview shows real open listings
-// (passed in from the page) with example match scores, since visitors have no
-// resume yet; sample rows are used only if the database is unavailable.
+// Hero: a deep, always-dark stage with a perspective line grid fanning in from the top,
+// drifting/twinkling star dust on a canvas, a silver gradient headline, a glass pill CTA
+// with a lit bottom edge, and a product preview rising out of a glowing horizon.
+// On desktop the preview renders a rich multi-column feed table; on phones it renders
+// purpose-built stacked opportunity cards so metadata stays clear and scannable.
 
-import { Bell, BookmarkSimple, House, MagnifyingGlass, Sliders, SortAscending, Sparkle } from "@phosphor-icons/react";
+import { Bell, BookmarkSimple, House, MagnifyingGlass, MapPin, Sliders, SortAscending, Sparkle } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { CategoryIcon } from "@/components/category-icon";
@@ -23,7 +21,7 @@ const FLOOR_LINE = "oklch(0.85 0.12 162 / 0.28)";
 
 // ---------------------------------------------------------------------------
 // Star dust: slow upward drift with a twinkle. Pauses off-screen; with reduced
-// motion it draws once and stays still.
+// motion it draws once and stays still (and responds to live preference changes).
 // ---------------------------------------------------------------------------
 function StarDust() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -32,7 +30,8 @@ function StarDust() {
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reduced = mq.matches;
     let w = 0;
     let h = 0;
     let raf = 0;
@@ -81,10 +80,22 @@ function StarDust() {
 
     const loop = (t: number) => {
       raf = 0;
-      if (!visible) return;
+      if (!visible || reduced) return;
       draw(t);
-      if (!reduced) raf = requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop);
     };
+
+    const onMotionChange = (e: MediaQueryListEvent) => {
+      reduced = e.matches;
+      if (reduced) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        draw(0);
+      } else if (visible && !raf) {
+        raf = requestAnimationFrame(loop);
+      }
+    };
+    mq.addEventListener("change", onMotionChange);
 
     resize();
     draw(0);
@@ -101,6 +112,7 @@ function StarDust() {
     io.observe(canvas);
     return () => {
       cancelAnimationFrame(raf);
+      mq.removeEventListener("change", onMotionChange);
       ro.disconnect();
       io.disconnect();
     };
@@ -111,7 +123,6 @@ function StarDust() {
 // ---------------------------------------------------------------------------
 // Line art
 // ---------------------------------------------------------------------------
-/** Lines that drop from the top rail and bend in toward a vanishing point. */
 function TopGrid() {
   const W = 1248;
   const cx = W / 2;
@@ -121,7 +132,7 @@ function TopGrid() {
       aria-hidden="true"
       viewBox={`0 0 ${W} 420`}
       preserveAspectRatio="xMidYMin slice"
-      className="pointer-events-none absolute left-1/2 top-[56px] h-[420px] w-[min(1248px,100%)] -translate-x-1/2 [mask-image:linear-gradient(to_bottom,black_35%,transparent_95%)]"
+      className="pointer-events-none absolute left-1/2 top-[56px] h-[340px] w-[min(1248px,100%)] -translate-x-1/2 [mask-image:linear-gradient(to_bottom,black_35%,transparent_95%)] md:h-[420px]"
     >
       <g fill="none" stroke={LINE} strokeWidth="1">
         <path d={`M0 0 V22 Q0 52 30 52 H${W - 30} Q${W} 52 ${W} 22 V0`} />
@@ -137,7 +148,6 @@ function TopGrid() {
   );
 }
 
-/** Arched floor lines behind the horizon glow. */
 function Floor() {
   const W = 1440;
   const cx = W / 2;
@@ -146,7 +156,7 @@ function Floor() {
       aria-hidden="true"
       viewBox={`0 0 ${W} 360`}
       preserveAspectRatio="xMidYMin slice"
-      className="pointer-events-none absolute inset-x-0 top-0 h-[360px] w-full [mask-image:radial-gradient(70%_100%_at_50%_100%,black_40%,transparent_85%)]"
+      className="pointer-events-none absolute inset-x-0 top-0 h-[280px] w-full [mask-image:radial-gradient(70%_100%_at_50%_100%,black_40%,transparent_85%)] md:h-[360px]"
     >
       <g fill="none" stroke={FLOOR_LINE} strokeWidth="1">
         {[0, 1, 2, 3, 4, 5, 6].map((i) => {
@@ -173,7 +183,6 @@ function Floor() {
 // ---------------------------------------------------------------------------
 type Row = { id: string; title: string; org: string; cat: Category; where: string; score: number };
 
-/** Used only when the database can't be reached. */
 const SAMPLE: Omit<Row, "score">[] = [
   { id: "a", title: "ML Research Intern, Speech", org: "Halden Labs", cat: "internships", where: "Remote" },
   { id: "b", title: "DevFest Lahore 2026", org: "GDG Lahore", cat: "events", where: "FAST NUCES, Lahore" },
@@ -182,7 +191,7 @@ const SAMPLE: Omit<Row, "score">[] = [
   { id: "e", title: "Mitacs Globalink Research", org: "Mitacs", cat: "research", where: "Canada" },
   { id: "f", title: "Codeforces Round (Div. 2)", org: "Codeforces", cat: "competitions", where: "Online" },
 ];
-/** Example scores: visitors have no resume yet, so these are illustrative. */
+
 const EXAMPLE_SCORES = [94, 91, 88, 85, 82, 79, 76, 73, 71, 68];
 
 function Spark({ score }: { score: number }) {
@@ -207,14 +216,20 @@ function scoreTone(n: number) {
 }
 
 function AppPreview({ items, total, live }: { items: Row[]; total: number | null; live: boolean }) {
+  const metaNote = live
+    ? total
+      ? `${total.toLocaleString()} open · example match scores`
+      : "Example match scores"
+    : "Example listings & scores";
+
   return (
     <div
-      className="relative mx-auto w-full max-w-[1200px] overflow-hidden rounded-t-[18px] border border-b-0 border-white/[0.09] text-white/85 shadow-[0_-30px_80px_-20px_oklch(0.7_0.17_162/0.35)] [mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)]"
-      style={{ background: "oklch(0.17 0.02 172 / 0.84)" }}
+      className="relative mx-auto w-full max-w-[1200px] overflow-hidden rounded-t-[18px] border border-b-0 border-white/[0.09] text-white/85 shadow-[0_-30px_80px_-20px_oklch(0.7_0.17_162/0.35)] [mask-image:linear-gradient(to_bottom,black_78%,transparent_100%)] md:[mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)]"
+      style={{ background: "oklch(0.17 0.02 172 / 0.88)" }}
     >
       <span aria-hidden="true" className="absolute inset-x-[18%] top-0 h-px bg-gradient-to-r from-transparent via-[oklch(0.85_0.13_162)] to-transparent" />
       <div className="grid grid-cols-1 md:grid-cols-[200px_1fr]">
-        <aside className="hidden border-r border-white/[0.07] p-3 text-[12.5px] md:block">
+        <aside className="hidden border-r border-white/[0.07] p-3 text-[12.5px] md:block" aria-hidden="true">
           <div className="flex items-center gap-2 px-2 py-1.5 text-white/70">
             <LogoMark className="size-5 rounded-md" /> wayfind
           </div>
@@ -240,30 +255,60 @@ function AppPreview({ items, total, live }: { items: Row[]; total: number | null
         </aside>
 
         <div className="min-w-0">
-          <div className="flex items-center gap-3 border-b border-white/[0.07] px-4 py-3 text-[13px]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-white/[0.07] px-4 py-3 text-[13px]">
             <span className="font-semibold text-white">For you</span>
-            <span className="text-white/35">·</span>
-            <span className="flex items-center gap-1 truncate text-white/55">
-              <Sparkle size={13} weight="fill" className="shrink-0 text-[oklch(0.8_0.15_162)]" /> Ranked against your resume
+            <span className="text-white/35" aria-hidden="true">·</span>
+            <span className="flex min-w-0 items-center gap-1 text-white/65">
+              <Sparkle size={13} weight="fill" className="shrink-0 text-[oklch(0.8_0.15_162)]" />
+              <span className="truncate">Ranked against your resume</span>
             </span>
           </div>
-          <div className="flex items-center gap-4 border-b border-white/[0.07] px-4 py-2.5 text-[12px] text-white/55">
-            <span className="flex items-center gap-1.5"><Sliders size={13} /> Filter</span>
-            <span className="flex items-center gap-1.5"><SortAscending size={13} /> Best match</span>
-            <span className="ml-auto hidden text-[11px] text-white/40 sm:block">
-              {live ? (total ? `${total.toLocaleString()} open · example match scores` : "Example match scores") : "Examples"}
-            </span>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-white/[0.07] px-4 py-2 text-[11.5px] text-white/55 sm:py-2.5 sm:text-[12px]">
+            <span className="hidden items-center gap-1.5 sm:flex"><Sliders size={13} /> Filter</span>
+            <span className="hidden items-center gap-1.5 sm:flex"><SortAscending size={13} /> Best match</span>
+            <span className="text-[11px] text-white/50 sm:ml-auto">{metaNote}</span>
           </div>
-          <div className="relative">
+
+          {/* Mobile-native card preview: readable title, category, organizer, location, and score */}
+          <ul className="grid divide-y divide-white/[0.06] md:hidden" aria-label="Sample matched opportunities">
+            {items.slice(0, 4).map((r) => (
+              <li key={r.id} className="flex items-start gap-3 px-4 py-3 text-left">
+                <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-white/[0.07] text-[oklch(0.85_0.13_162)]">
+                  <CategoryIcon category={r.cat} className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-1 text-[13px] font-medium text-white/95">{r.title}</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-white/55">
+                    {r.org && <span className="truncate">{r.org}</span>}
+                    {r.org && <span aria-hidden="true">·</span>}
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <MapPin size={10} className="shrink-0" />
+                      {r.where}
+                    </span>
+                  </p>
+                  <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-white/65">
+                    {CATEGORY_META[r.cat].singular}
+                  </span>
+                </div>
+                <span className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${scoreTone(r.score)}`}>
+                  {r.score}%
+                </span>
+              </li>
+            ))}
+          </ul>
+
+          {/* Desktop/tablet table preview */}
+          <div className="relative hidden md:block">
             <table className="w-full table-fixed text-left text-[12.5px]">
               <thead className="text-[11px] text-white/40">
                 <tr className="border-b border-white/[0.06]">
-                  <th className="w-[46%] px-4 py-2.5 font-medium sm:w-[34%]">Opportunity</th>
+                  <th className="w-[34%] px-4 py-2.5 font-medium">Opportunity</th>
                   <th className="hidden px-2 py-2.5 font-medium lg:table-cell">Category</th>
-                  <th className="hidden px-2 py-2.5 font-medium sm:table-cell">Organizer</th>
-                  <th className="hidden px-2 py-2.5 font-medium md:table-cell">Location</th>
+                  <th className="px-2 py-2.5 font-medium">Organizer</th>
+                  <th className="px-2 py-2.5 font-medium">Location</th>
                   <th className="hidden px-2 py-2.5 font-medium xl:table-cell">Fit</th>
-                  <th className="px-2 py-2.5 font-medium">Match</th>
+                  <th className="w-[68px] px-2 py-2.5 font-medium">Match</th>
                 </tr>
               </thead>
               <tbody>
@@ -275,8 +320,8 @@ function AppPreview({ items, total, live }: { items: Row[]; total: number | null
                         <CategoryIcon category={r.cat} className="size-3 shrink-0" /> {CATEGORY_META[r.cat].singular}
                       </span>
                     </td>
-                    <td className="hidden truncate px-2 py-2.5 text-white/60 sm:table-cell">{r.org}</td>
-                    <td className="hidden truncate px-2 py-2.5 text-white/60 md:table-cell">{r.where}</td>
+                    <td className="truncate px-2 py-2.5 text-white/60">{r.org}</td>
+                    <td className="truncate px-2 py-2.5 text-white/60">{r.where}</td>
                     <td className="hidden px-2 py-2.5 xl:table-cell"><Spark score={r.score} /></td>
                     <td className="px-2 py-2.5">
                       <span className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${scoreTone(r.score)}`}>{r.score}</span>
@@ -320,23 +365,23 @@ export function Hero({ signedIn, total, preview }: { signedIn: boolean; total: n
       <TopGrid />
 
       {/* Copy */}
-      <div className="relative mx-auto max-w-[1200px] px-4 pt-[150px] text-center md:pt-[188px]">
+      <div className="relative mx-auto max-w-[1200px] px-4 pt-[92px] text-center sm:pt-[120px] md:pt-[180px]">
         <h1
-          className="bg-clip-text pb-2 text-[2.6rem] font-bold leading-[1.08] tracking-[-0.02em] text-transparent sm:text-6xl md:text-[60px] md:leading-[72px] lg:text-[68px] lg:leading-[80px]"
+          className="bg-clip-text pb-2 text-[2.25rem] font-bold leading-[1.08] tracking-[-0.02em] text-transparent sm:text-5xl md:text-[60px] md:leading-[72px] lg:text-[68px] lg:leading-[80px]"
           style={{ backgroundImage: "linear-gradient(rgb(255,255,255) 22.5%, rgba(255,255,255,0.7) 100%)" }}
         >
           Find it once. Never miss it again.
         </h1>
-        <p className="mx-auto mt-4 max-w-[46rem] text-[17px] leading-relaxed text-white/60 md:text-xl md:leading-[1.45]">
-          Upload your resume once. Wayfind ranks internships, research, hackathons, scholarships, courses and contests by
+        <p className="mx-auto mt-3.5 max-w-[46rem] text-[15.5px] leading-relaxed text-white/65 sm:mt-4 sm:text-[17px] md:text-xl md:leading-[1.45]">
+          Upload your resume once. Wayfind ranks internships, research, hackathons, scholarships, courses, contests and events by
           how well they fit you, and tells you when a new one shows up.
         </p>
-        <div className="mt-10 flex justify-center">
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-3 sm:mt-8 md:mt-10">
           <Link
             href={signedIn ? "/dashboard" : "/signup"}
-            className="relative inline-flex h-10 items-center rounded-full border border-white/10 px-6 text-[15px] text-white/90 transition-colors hover:text-white"
+            className="relative inline-flex h-11 items-center rounded-full border border-white/15 px-6 text-[15px] font-medium text-white/95 transition-colors hover:border-white/25 hover:text-white"
             style={{
-              backgroundColor: "rgba(255,255,255,0.04)",
+              backgroundColor: "rgba(255,255,255,0.06)",
               backgroundImage: "radial-gradient(107.5% 107.5% at 50% 215%, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0) 100%)",
             }}
           >
@@ -346,29 +391,28 @@ export function Hero({ signedIn, total, preview }: { signedIn: boolean; total: n
         </div>
       </div>
 
-      {/* Horizon + preview */}
-      <div className="relative mt-16 md:mt-[72px]">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-[40px] h-[360px]">
+      {/* Horizon + preview: tighter on mobile so the product preview sits right under the CTA */}
+      <div className="relative mt-8 sm:mt-12 md:mt-[72px]">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 -top-[28px] h-[240px] md:-top-[40px] md:h-[360px]">
           <Floor />
           <div
-            className="absolute left-1/2 top-[70px] h-[300px] w-[min(1180px,96vw)] -translate-x-1/2 rounded-[50%] blur-[56px]"
-            style={{ background: "radial-gradient(closest-side, oklch(0.8 0.19 160 / 0.95), oklch(0.62 0.2 162 / 0.6) 55%, transparent 100%)" }}
+            className="absolute left-1/2 top-[30px] h-[220px] w-[min(1180px,96vw)] -translate-x-1/2 rounded-[50%] blur-[52px] md:top-[70px] md:h-[300px] md:blur-[56px]"
+            style={{ background: "radial-gradient(closest-side, oklch(0.8 0.19 160 / 0.9), oklch(0.62 0.2 162 / 0.55) 55%, transparent 100%)" }}
           />
           <div
-            className="absolute left-1/2 top-[160px] h-[110px] w-[min(820px,80vw)] -translate-x-1/2 rounded-[50%] blur-[30px]"
-            style={{ background: "radial-gradient(closest-side, oklch(0.96 0.1 160 / 0.95), oklch(0.85 0.15 160 / 0.5) 60%, transparent 100%)" }}
+            className="absolute left-1/2 top-[80px] h-[90px] w-[min(820px,80vw)] -translate-x-1/2 rounded-[50%] blur-[26px] md:top-[160px] md:h-[110px] md:blur-[30px]"
+            style={{ background: "radial-gradient(closest-side, oklch(0.96 0.1 160 / 0.9), oklch(0.85 0.15 160 / 0.5) 60%, transparent 100%)" }}
           />
-          {/* bright horizon band right above the preview */}
           <div
-            className="absolute left-1/2 top-[230px] h-[60px] w-[min(1100px,90vw)] -translate-x-1/2 blur-[18px]"
-            style={{ background: "linear-gradient(to bottom, transparent, oklch(0.9 0.14 160 / 0.55), transparent)" }}
+            className="absolute left-1/2 top-[130px] h-[48px] w-[min(1100px,90vw)] -translate-x-1/2 blur-[16px] md:top-[230px] md:h-[60px] md:blur-[18px]"
+            style={{ background: "linear-gradient(to bottom, transparent, oklch(0.9 0.14 160 / 0.5), transparent)" }}
           />
         </div>
-        <div className="relative px-4 pt-[150px] md:px-8 md:pt-[170px]">
+        <div className="relative px-3 pt-[44px] sm:px-4 sm:pt-[96px] md:px-8 md:pt-[160px]">
           <AppPreview items={rows} total={total} live={live} />
         </div>
         {/* stage -> page */}
-        <div aria-hidden="true" className="pointer-events-none h-40 md:h-56" style={{ background: `linear-gradient(to bottom, ${STAGE_BG}, var(--bg))` }} />
+        <div aria-hidden="true" className="pointer-events-none h-16 sm:h-28 md:h-48" style={{ background: `linear-gradient(to bottom, ${STAGE_BG}, var(--bg))` }} />
       </div>
     </section>
   );

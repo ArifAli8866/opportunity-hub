@@ -17,23 +17,43 @@ declare global {
 
 export function SmoothScroll() {
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const lenis = new Lenis({
-      autoRaf: true,
-      lerp: 0.075, // lower = longer, silkier glide (Lenis default is 0.1)
-      smoothWheel: true,
-      wheelMultiplier: 0.9,
-      // Touchpads and phones glide too, instead of falling back to native scrolling.
-      syncTouch: true,
-      syncTouchLerp: 0.075,
-      touchInertiaExponent: 1.7,
-      touchMultiplier: 1,
-      anchors: true, // sections already carry scroll-margin-top for the fixed nav
-    });
-    window.__lenis = lenis;
-    return () => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let lenis: Lenis | null = null;
+
+    const start = () => {
+      if (mq.matches || lenis) return;
+      lenis = new Lenis({
+        autoRaf: true,
+        lerp: 0.075, // lower = longer, silkier glide (Lenis default is 0.1)
+        smoothWheel: true,
+        wheelMultiplier: 0.9,
+        // Touchpads and phones glide too, instead of falling back to native scrolling.
+        syncTouch: true,
+        syncTouchLerp: 0.075,
+        touchInertiaExponent: 1.7,
+        touchMultiplier: 1,
+        anchors: true, // sections already carry scroll-margin-top for the fixed nav
+      });
+      window.__lenis = lenis;
+    };
+
+    const stop = () => {
+      if (!lenis) return;
       lenis.destroy();
+      lenis = null;
       delete window.__lenis;
+    };
+
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) stop();
+      else start();
+    };
+
+    start();
+    mq.addEventListener("change", onChange);
+    return () => {
+      mq.removeEventListener("change", onChange);
+      stop();
     };
   }, []);
   return null;
