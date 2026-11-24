@@ -1,8 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { ChatTeardropDots, Robot } from "@phosphor-icons/react";
-import { AnimatePresence, motion } from "motion/react";
+import { Sparkle } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { ChatbotPanel, type ChatEntry } from "./chatbot-panel";
 import type { CardOpportunity } from "./opportunity-card";
@@ -57,6 +57,7 @@ export function ChatbotProvider({
   children: React.ReactNode;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const reduced = useReducedMotion();
   const onProfile = usePathname()?.startsWith("/dashboard/profile") ?? false;
   const [activeOpportunity, setActiveOpportunity] = useState<CardOpportunity | null>(null);
   const [insightsUsed, setInsightsUsed] = useState(initialInsightsUsed);
@@ -357,17 +358,17 @@ export function ChatbotProvider({
         {!isOpen && !onProfile && (
           <motion.button
             type="button"
-            initial={{ opacity: 0, scale: 0.9, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 12 }}
-            transition={{ type: "spring", stiffness: 360, damping: 28 }}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+            transition={reduced ? { duration: 0.08 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             onClick={openGeneralChat}
             aria-label="Open Wayfind Assistant"
             aria-expanded={isOpen}
-            className="group fixed bottom-5 right-5 z-40 hidden items-center gap-2 rounded-full bg-fg py-2.5 pl-3.5 pr-4 text-[13px] font-medium text-bg shadow-[0_12px_32px_-8px_rgba(0,0,0,0.35)] transition-transform hover:scale-[1.03] active:scale-[0.97] lg:inline-flex"
+            className="group fixed bottom-5 right-5 z-40 hidden items-center gap-2 rounded-full bg-fg py-2.5 pl-3 pr-4 text-[13px] font-medium text-bg shadow-[0_14px_32px_-10px_rgba(0,0,0,0.35)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98] lg:inline-flex"
           >
-            <span className="relative grid size-6 place-items-center rounded-full bg-emerald-600 text-white">
-              <Robot size={13} weight="fill" aria-hidden="true" />
+            <span className="relative grid size-6 place-items-center rounded-full bg-accent text-accent-fg">
+              <Sparkle size={13} weight="fill" aria-hidden="true" />
               {activeOpportunity && (
                 <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-warn ring-2 ring-fg" />
               )}
@@ -410,9 +411,9 @@ export function ChatbotHeaderButton() {
       aria-expanded={isOpen}
       className="relative inline-flex h-10 items-center gap-1.5 rounded-xl bg-bg-subtle px-2.5 text-[13px] font-medium text-fg ring-1 ring-border transition-colors hover:bg-surface-2 active:scale-[0.98] sm:px-3"
     >
-      <ChatTeardropDots size={16} weight="duotone" className="text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+      <Sparkle size={15} weight="duotone" className="text-accent-ink" aria-hidden="true" />
       <span className="hidden sm:inline">Assistant</span>
-      {activeOpportunity && <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />}
+      {activeOpportunity && <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />}
     </button>
   );
 }

@@ -1,5 +1,6 @@
 import { Quotes } from "@phosphor-icons/react/dist/ssr";
 import { Logo } from "@/components/logo";
+import { SmartHeader } from "@/components/smart-header";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Reveal } from "@/components/landing/reveal";
 
@@ -7,10 +8,10 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   return (
     <div className="grid min-h-dvh lg:grid-cols-[1fr_1.05fr]">
       <div className="flex flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur-xl sm:px-10">
+        <SmartHeader className="flex h-16 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur-xl sm:px-10">
           <Logo />
           <ThemeToggle />
-        </header>
+        </SmartHeader>
         <div className="flex flex-1 items-center justify-center px-4 py-12 sm:px-10">
           <Reveal className="w-full max-w-sm">
             <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>

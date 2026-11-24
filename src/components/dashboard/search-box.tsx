@@ -3,10 +3,11 @@
 import { CaretDown, Check, MagnifyingGlass, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CategoryIcon } from "@/components/category-icon";
 import { CATEGORY_META, isCategory } from "@/lib/categories";
 import { CATEGORIES, type Category } from "@/lib/types";
+import { useHeaderVisible } from "@/lib/use-scroll-direction";
 import { cn } from "@/lib/utils";
 
 function categoryFromPath(pathname: string | null): Category | null {
@@ -206,6 +207,8 @@ export function DashboardHeader({
   const pathname = usePathname();
   const onCategoryPage = categoryFromPath(pathname) !== null;
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
 
   // Close mobile search automatically when navigating to a category page.
   const [prevPath, setPrevPath] = useState(pathname);
@@ -213,6 +216,18 @@ export function DashboardHeader({
     setPrevPath(pathname);
     if (mobileSearchOpen) setMobileSearchOpen(false);
   }
+
+  const shouldPinHeader = useCallback(() => {
+    const el = headerRef.current;
+    if (!el) return false;
+    // Keep header visible while a dropdown/popover inside it is expanded.
+    return Boolean(el.querySelector('[aria-expanded="true"]'));
+  }, []);
+
+  const visible = useHeaderVisible({
+    pinned: mobileSearchOpen || inputFocused,
+    shouldPin: shouldPinHeader,
+  });
 
   useEffect(() => {
     if (!mobileSearchOpen) return;
@@ -224,7 +239,24 @@ export function DashboardHeader({
   }, [mobileSearchOpen]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xl">
+    <header
+      ref={headerRef}
+      data-header-visible={visible ? "true" : "false"}
+      onFocusCapture={(e) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+          setInputFocused(true);
+        }
+      }}
+      onBlurCapture={(e) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+          setInputFocused(false);
+        }
+      }}
+      className={cn(
+        "sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xl transition-transform duration-300 ease-out will-change-transform motion-reduce:transition-none has-[:focus-visible]:translate-y-0",
+        !visible && "-translate-y-full",
+      )}
+    >
       <div className="flex h-16 items-center gap-1.5 px-3 sm:gap-2.5 sm:px-4 lg:px-6">
         {left}
 
