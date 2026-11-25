@@ -37,6 +37,10 @@ on:
         description: Also upgrade previous rule_fallback rows with Gemini during backfill
         type: boolean
         default: false
+      continue_on_quota:
+        description: Keep converting remaining plain-text rows to schema-identical JSON even after Gemini quota limit
+        type: boolean
+        default: false
 
 concurrency:
   group: sync-${{ github.event.schedule || inputs.mode || inputs.tier }}
@@ -53,6 +57,7 @@ jobs:
       TIER: ${{ github.event.schedule == '45 3,15 * * *' && 'slow' || inputs.tier || 'fast' }}
       BATCH_SIZE: ${{ inputs.batch_size || '10' }}
       INCLUDE_FALLBACK: ${{ inputs.include_fallback && 'true' || 'false' }}
+      CONTINUE_ON_QUOTA: ${{ inputs.continue_on_quota && 'true' || 'false' }}
     steps:
       - name: Skip if not configured yet
         id: check
@@ -68,8 +73,9 @@ jobs:
           total_updated=0
           total_gemini=0
           total_fallback=0
+          round_limit=40
           for round in $(seq 1 40); do
-            url="$SITE_URL/api/sync?backfill_only=true&limit=40&batch_size=$BATCH_SIZE&include_fallback=$INCLUDE_FALLBACK&skip_refresh=true"
+            url="$SITE_URL/api/sync?backfill_only=true&limit=$round_limit&batch_size=$BATCH_SIZE&include_fallback=$INCLUDE_FALLBACK&skip_refresh=true"
             code=000
             for attempt in 1 2; do
               code=$(curl -sS -o backfill.json -w "%{http_code}" --max-time 320 \
@@ -97,8 +103,13 @@ jobs:
               break
             fi
             if [ "$stopped" = "true" ]; then
-              echo "::warning::Gemini free-tier quota limit reached after $total_updated updates. Remaining rows will finish on the next run."
-              break
+              if [ "$CONTINUE_ON_QUOTA" = "true" ] && [ "$INCLUDE_FALLBACK" != "true" ]; then
+                echo "Gemini quota reached; continuing with schema-identical fallback JSON (limit=250) so 0 plain-text rows remain..."
+                round_limit=250
+              else
+                echo "::warning::Gemini free-tier quota limit reached after $total_updated updates. Remaining rows will finish on the next run."
+                break
+              fi
             fi
             sleep 3
           done
