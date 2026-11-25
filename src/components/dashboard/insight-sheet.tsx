@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CATEGORY_META } from "@/lib/categories";
 import { readFacts } from "@/lib/details";
 import { displayCategory, opportunityChips, opportunityTiming } from "@/lib/opportunity-facts";
+import { parseStructuredDescription } from "@/lib/opportunity-schema";
 import type { Opportunity } from "@/lib/types";
 import { useDialog } from "@/lib/use-dialog";
 import { cn } from "@/lib/utils";
@@ -101,7 +102,10 @@ export function InsightSheet({
   const kind = displayCategory(opp);
   const timing = opportunityTiming(opp);
   const chips = opportunityChips(opp);
-  const { points, body } = readFacts(opp.description);
+  const structured = parseStructuredDescription(opp.description);
+  const legacyFacts = structured ? { points: structured.highlights, body: "" } : readFacts(opp.description);
+  const points = legacyFacts.points;
+  const body = legacyFacts.body;
   const remaining = Math.max(0, insightsLimit - insightsUsed);
   const ctaLabel = opp.category === "courses" ? "View course" : opp.category === "competitions" ? "Register" : "Apply now";
 
@@ -242,12 +246,136 @@ export function InsightSheet({
                 </section>
               )}
 
-              {/* Full description */}
-              {body && (
-                <section aria-label="Description" className="mt-5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">About</h3>
-                  <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-fg-muted [overflow-wrap:anywhere]">{body}</p>
-                </section>
+              {/* Structured JSON Requirements & Eligibility (when enriched) */}
+              {structured ? (
+                <div className="mt-5 grid gap-5">
+                  {structured.summary && (
+                    <section aria-label="Summary">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">Summary</h3>
+                      <p className="mt-2 text-sm leading-relaxed text-fg-muted">{structured.summary}</p>
+                    </section>
+                  )}
+
+                  {(structured.eligibility.rules.length > 0 ||
+                    structured.eligibility.eligible_countries.length > 0 ||
+                    structured.eligibility.work_authorization_required ||
+                    structured.eligibility.open_to_pakistan !== "unknown" ||
+                    structured.eligibility.visa_sponsorship !== "unknown") && (
+                    <section aria-label="Eligibility rules" className="rounded-2xl border border-border bg-surface p-4">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">Eligibility rules</h3>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {structured.eligibility.open_to_pakistan === "yes" && <Badge tone="accent">Open to Pakistan</Badge>}
+                        {structured.eligibility.open_to_pakistan === "no" && <Badge tone="outline">Restricted region</Badge>}
+                        {structured.eligibility.visa_sponsorship === "yes" && <Badge tone="accent">Visa sponsorship</Badge>}
+                        {structured.eligibility.visa_sponsorship === "no" && <Badge tone="outline">No visa sponsorship</Badge>}
+                        {structured.eligibility.work_authorization_required && (
+                          <Badge tone="outline">{structured.eligibility.work_authorization_required}</Badge>
+                        )}
+                        {structured.eligibility.eligible_countries.slice(0, 4).map((c) => (
+                          <Badge key={c} tone="outline">
+                            {c}
+                          </Badge>
+                        ))}
+                        {structured.eligibility.min_gpa && <Badge tone="outline">Min GPA: {structured.eligibility.min_gpa}</Badge>}
+                        {structured.eligibility.team_size && <Badge tone="outline">Team: {structured.eligibility.team_size}</Badge>}
+                      </div>
+                      {structured.eligibility.rules.length > 0 && (
+                        <ul className="mt-3 grid gap-1.5">
+                          {structured.eligibility.rules.map((r) => (
+                            <li key={r} className="flex items-start gap-2 text-[13px] leading-relaxed text-fg-muted">
+                              <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
+                              <span>{r}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  )}
+
+                  {(structured.requirements.required_skills.length > 0 ||
+                    structured.requirements.preferred_skills.length > 0 ||
+                    structured.requirements.other_requirements.length > 0 ||
+                    structured.requirements.education_level !== "unknown" ||
+                    structured.requirements.min_experience_years !== null ||
+                    structured.requirements.languages.length > 0) && (
+                    <section aria-label="Requirements" className="rounded-2xl border border-border bg-surface p-4">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">Requirements</h3>
+                      <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs">
+                        {structured.requirements.education_level !== "unknown" && (
+                          <Badge tone="outline">Education: {structured.requirements.education_level.replace("_", " ")}</Badge>
+                        )}
+                        {structured.requirements.min_experience_years !== null && (
+                          <Badge tone="outline">
+                            Experience: {structured.requirements.min_experience_years}
+                            {structured.requirements.max_experience_years ? `–${structured.requirements.max_experience_years}` : "+"} yrs
+                          </Badge>
+                        )}
+                        {structured.requirements.enrollment_required === true && <Badge tone="outline">Current student required</Badge>}
+                        {structured.requirements.languages.map((l) => (
+                          <Badge key={`${l.language}-${l.level}`} tone="outline">
+                            {l.language}
+                            {l.level !== "unspecified" ? ` (${l.level})` : ""}
+                          </Badge>
+                        ))}
+                      </div>
+                      {structured.requirements.required_skills.length > 0 && (
+                        <div className="mt-3">
+                          <p className="text-[11px] font-medium text-fg-subtle">Required skills</p>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {structured.requirements.required_skills.map((s) => (
+                              <span key={s} className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-ink">
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {structured.requirements.preferred_skills.length > 0 && (
+                        <div className="mt-3">
+                          <p className="text-[11px] font-medium text-fg-subtle">Preferred skills</p>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {structured.requirements.preferred_skills.map((s) => (
+                              <span key={s} className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] text-fg-muted">
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {structured.requirements.other_requirements.length > 0 && (
+                        <ul className="mt-3 grid gap-1.5">
+                          {structured.requirements.other_requirements.map((r) => (
+                            <li key={r} className="flex items-start gap-2 text-[13px] leading-relaxed text-fg-muted">
+                              <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
+                              <span>{r}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  )}
+
+                  {structured.deliverables_or_tasks.length > 0 && (
+                    <section aria-label="Responsibilities">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">What you&apos;ll do</h3>
+                      <ul className="mt-2 grid gap-1.5">
+                        {structured.deliverables_or_tasks.map((t) => (
+                          <li key={t} className="flex items-start gap-2 text-sm leading-relaxed text-fg-muted">
+                            <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 rounded-full bg-accent" />
+                            <span>{t}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </div>
+              ) : (
+                body && (
+                  <section aria-label="Description" className="mt-5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">About</h3>
+                    <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-fg-muted [overflow-wrap:anywhere]">{body}</p>
+                  </section>
+                )
               )}
 
               {/* Tags */}

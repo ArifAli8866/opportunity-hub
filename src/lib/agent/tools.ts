@@ -3,6 +3,7 @@ import { tool } from "@langchain/core/tools";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { buildMatcher } from "@/lib/matching";
+import { parseStructuredDescription, structuredToReadableText } from "@/lib/opportunity-schema";
 import { getTopMatches } from "@/lib/queries";
 import { CATEGORIES, type Opportunity, type Profile } from "@/lib/types";
 
@@ -20,6 +21,8 @@ function compactOpportunity(
   reasons: string[],
   includeSnippet = true,
 ) {
+  const structured = parseStructuredDescription(o.description);
+  const snippet = structured ? structured.summary.slice(0, 260) : o.description?.slice(0, 260);
   return {
     id: o.id,
     title: o.title,
@@ -34,7 +37,7 @@ function compactOpportunity(
     deadline: o.deadline,
     tags: o.tags.slice(0, 8),
     url: o.url,
-    ...(includeSnippet && o.description ? { snippet: o.description.slice(0, 260) } : {}),
+    ...(includeSnippet && snippet ? { snippet } : {}),
   };
 }
 
@@ -164,6 +167,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       const opp = oppData as Opportunity;
       const m = matcher(opp);
 
+      const structured = parseStructuredDescription(opp.description);
       return JSON.stringify({
         id: opp.id,
         category: opp.category,
@@ -180,7 +184,9 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         match_score: m.score,
         match_reasons: m.reasons,
         saved_status: (savedRow as { status?: string } | null)?.status ?? null,
-        description: opp.description?.slice(0, 4500) ?? "",
+        ...(structured
+          ? { structured_details: structured, summary: structuredToReadableText(structured).slice(0, 2000) }
+          : { description: opp.description?.slice(0, 4500) ?? "" }),
       });
     },
     {

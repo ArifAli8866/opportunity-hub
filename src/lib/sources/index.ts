@@ -50,7 +50,11 @@ export function isTier(v: string | null): v is Tier {
   return v === "all" || (v != null && v in TIERS);
 }
 
-function sourcesFor(tier: Tier): [string, () => Promise<OpportunityInput[]>][] {
+function sourcesFor(tier: Tier, onlySources?: string[]): [string, () => Promise<OpportunityInput[]>][] {
+  if (onlySources?.length) {
+    const allowed = new Set(onlySources);
+    return Object.entries(SOURCES).filter(([name]) => allowed.has(name));
+  }
   const names: readonly string[] = tier === "all" ? Object.keys(SOURCES) : TIERS[tier];
   return Object.entries(SOURCES).filter(([name]) => names.includes(name));
 }
@@ -70,8 +74,11 @@ function withTimeout<T>(p: Promise<T>, ms: number, name: string): Promise<T> {
 
 export type SourceResult = { source: string; ok: boolean; count: number; error?: string };
 
-export async function fetchAllSources(tier: Tier = "all"): Promise<{ items: OpportunityInput[]; results: SourceResult[] }> {
-  const entries = sourcesFor(tier);
+export async function fetchAllSources(
+  tier: Tier = "all",
+  onlySources?: string[],
+): Promise<{ items: OpportunityInput[]; results: SourceResult[] }> {
+  const entries = sourcesFor(tier, onlySources);
   const settled = await Promise.allSettled(entries.map(([name, fn]) => withTimeout(fn(), SOURCE_TIMEOUT_MS, name)));
   const items: OpportunityInput[] = [];
   const results: SourceResult[] = settled.map((r, i) => {

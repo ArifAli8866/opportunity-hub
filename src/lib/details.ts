@@ -488,7 +488,7 @@ export function proseDetails(text: string, extra: Partial<OpportunityDetails> = 
       ? "Stipend"
       : undefined;
   const duration = text.match(/\b(\d{1,2}|one|two|three|six|twelve)[- ](week|month|year)s?\b/i)?.[0];
-  const eligibility = text.match(/\b(?:for|open to)\s+((?:outstanding |international |women |female |pakistani |young |students?|graduates?|undergraduates?|applicants|researchers|leaders|developers|professionals)[^.;]{0,140})/i)?.[1];
+  const eligibility = positiveText.match(/\b(?:for|open to)\s+((?:outstanding |international |women |female |pakistani |young |students?|graduates?|undergraduates?|applicants|researchers|leaders|developers|professionals)[^.;]{0,140})/i)?.[1];
   const sentences = text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length > 12);
 
   const points: string[] = [];

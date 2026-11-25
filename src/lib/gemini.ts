@@ -1,11 +1,20 @@
 import "server-only";
 import { GoogleGenAI } from "@google/genai";
+import {
+  OPPORTUNITY_BATCH_JSON_SCHEMA,
+  OPPORTUNITY_JSON_SCHEMA,
+  parseStructuredDescription,
+  type EnrichableInput,
+  type StructuredOpportunityPayload,
+} from "./opportunity-schema";
 import { CATEGORIES, type Opportunity, type Profile, type ResumeAnalysis } from "./types";
 
 // Fast, generally-available models first; newer "flash" models are often overloaded (503) or slow.
 // Each attempt gets its own time limit so one hung model can't eat the whole request.
 const MODELS = [
   process.env.GEMINI_MODEL,
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
   "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
   "gemini-3.5-flash",
@@ -37,6 +46,13 @@ let pool: PooledKey[] | null = null;
 let cursor = 0;
 
 export const GEMINI_MODELS = MODELS;
+
+export function hasGeminiConfigured(): boolean {
+  const keys = [process.env.GEMINI_API_KEY, ...(process.env.GEMINI_API_KEYS ?? "").split(/[\s,]+/)]
+    .map((k) => k?.trim())
+    .filter((k): k is string => !!k);
+  return keys.length > 0;
+}
 
 export function getGeminiApiKeys(): string[] {
   const keys = [process.env.GEMINI_API_KEY, ...(process.env.GEMINI_API_KEYS ?? "").split(/[\s,]+/)]
@@ -350,6 +366,7 @@ function buildChatPrompt({
   const contextBlocks = [`USER PROFILE:\n${JSON.stringify(userProfile)}`];
 
   if (opportunity) {
+    const structured = parseStructuredDescription(opportunity.description);
     const oppDetails = {
       category: opportunity.category,
       title: opportunity.title,
@@ -364,7 +381,9 @@ function buildChatPrompt({
       url: opportunity.url,
       match_score: opportunity.score ?? null,
       match_reasons: opportunity.reasons ?? [],
-      description: opportunity.description?.slice(0, 4000) ?? "",
+      ...(structured
+        ? { structured_details: structured }
+        : { description: opportunity.description?.slice(0, 4000) ?? "" }),
     };
     contextBlocks.push(`SELECTED OPPORTUNITY (FULL DETAILS):\n${JSON.stringify(oppDetails)}`);
   } else if (topMatches?.length) {
@@ -492,6 +511,89 @@ export async function* streamChatWithAssistant(
   throw lastErr ?? new Error("Gemini did not respond in time");
 }
 
+export type BatchOpportunityResult = {
+  items: Array<{ item_id: string } & StructuredOpportunityPayload>;
+};
+
+const OPPORTUNITY_EXTRACTOR_SYSTEM_PROMPT = [
+  "You are a strict opportunity data normalizer for a tech opportunity-matching engine.",
+  "Read every opportunity's metadata and raw description carefully and return ONLY valid JSON matching the exact schema.",
+  "Extract ALL explicit requirements, required vs preferred skills, minimum/maximum years of experience, education level & fields, student enrollment requirements, language requirements, citizenship/country/residency eligibility rules, work authorization, visa sponsorship, Pakistan eligibility, age/GPA/team limits, compensation/funding details, and deliverables.",
+  "Never hallucinate or invent unstated requirements, salaries, GPA minimums, or restrictions: use null for unknown scalars, 'unknown' for unknown enums, and [] for empty arrays.",
+  "All skills, domains, countries, education fields, and language names must be concise lowercase canonical strings.",
+  "Keep highlights to 2-4 crisp factual points suitable for an opportunity card.",
+].join(" ");
+
+function cleanRawDescriptionForPrompt(description: string | null, maxChars: number): string {
+  const existingJson = parseStructuredDescription(description);
+  const raw = existingJson
+    ? [
+        existingJson.summary,
+        ...existingJson.highlights,
+        ...existingJson.eligibility.rules,
+        ...existingJson.requirements.other_requirements,
+        ...existingJson.deliverables_or_tasks,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : (description ?? "");
+  return raw.slice(0, maxChars);
+}
+
+export async function extractOpportunityStructure(input: EnrichableInput): Promise<StructuredOpportunityPayload> {
+  const payload = {
+    category: input.category,
+    title: input.title,
+    organization: input.organization,
+    location: input.location,
+    is_remote: input.is_remote,
+    is_free: input.is_free,
+    reward: input.reward,
+    tags: input.tags,
+    extracted_hints: input.details ?? null,
+    raw_description: cleanRawDescriptionForPrompt(input.description, 12_000),
+  };
+
+  return generateJSON<StructuredOpportunityPayload>(
+    [{ text: `OPPORTUNITY INPUT:\n${JSON.stringify(payload)}\n\nExtract the complete fixed-syntax JSON structure.` }],
+    OPPORTUNITY_JSON_SCHEMA,
+    OPPORTUNITY_EXTRACTOR_SYSTEM_PROMPT,
+  );
+}
+
+/**
+ * Extracts structured JSON for a BATCH of opportunities in ONE single Gemini API call
+ * (ideal for free-tier Gemini RPM/RPD limits). Returns one object per input `item_id`.
+ */
+export async function extractOpportunityBatchStructure(
+  batch: Array<{ item_id: string; input: EnrichableInput }>,
+): Promise<BatchOpportunityResult> {
+  const perItemDescBudget = Math.max(1200, Math.min(3500, Math.floor(32_000 / Math.max(1, batch.length))));
+  const payload = batch.map(({ item_id, input }) => ({
+    item_id,
+    category: input.category,
+    title: input.title,
+    organization: input.organization,
+    location: input.location,
+    is_remote: input.is_remote,
+    is_free: input.is_free,
+    reward: input.reward,
+    tags: input.tags.slice(0, 12),
+    extracted_hints: input.details?.points?.length ? { points: input.details.points } : null,
+    raw_description: cleanRawDescriptionForPrompt(input.description, perItemDescBudget),
+  }));
+
+  return generateJSON<BatchOpportunityResult>(
+    [
+      {
+        text: `OPPORTUNITIES BATCH (${batch.length} items):\n${JSON.stringify(payload)}\n\nReturn a JSON object with an "items" array containing exactly ${batch.length} objects — one per input item, preserving every exact "item_id". Keep each field concise so the entire batch fits cleanly.`,
+      },
+    ],
+    OPPORTUNITY_BATCH_JSON_SCHEMA,
+    `${OPPORTUNITY_EXTRACTOR_SYSTEM_PROMPT} You are processing a batch of opportunities together in one response: preserve each item_id verbatim and do not skip any item.`,
+  );
+}
+
 export async function generateInsight(profile: Profile, opp: Opportunity): Promise<Insight> {
   const p = {
     type: profile.user_type,
@@ -503,6 +605,7 @@ export async function generateInsight(profile: Profile, opp: Opportunity): Promi
     experience: profile.experience,
     location: profile.location,
   };
+  const structured = parseStructuredDescription(opp.description);
   const o = {
     category: opp.category,
     title: opp.title,
@@ -511,7 +614,9 @@ export async function generateInsight(profile: Profile, opp: Opportunity): Promi
     remote: opp.is_remote,
     reward: opp.reward,
     tags: opp.tags,
-    description: opp.description?.slice(0, 3500),
+    ...(structured
+      ? { structured_details: structured }
+      : { description: opp.description?.slice(0, 3500) }),
   };
   return generateJSON<Insight>(
     [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nOPPORTUNITY:\n${JSON.stringify(o)}` }],
