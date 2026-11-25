@@ -19,51 +19,15 @@ const QA_LIST: QA[] = [
   },
   {
     q: "Where do the opportunities come from?",
-    a: "Official APIs and pages whose rules allow it: Devpost, MLH and Unstop for hackathons; Google Developer Groups chapters across Pakistani cities and universities for events; Codeforces for contests; Microsoft Learn for free courses; Remotive and Arbeitnow for jobs and internships; and a hand-checked list of scholarships and research programs such as HEC, Chevening and Commonwealth. We read each site's robots.txt first, never get around bot protection, and never scrape sites whose terms forbid it, such as LinkedIn, LeetCode or Coursera. Every listing links to the original page so you apply at the source.",
+    a: "Official APIs and pages whose rules allow it: Devpost, MLH and Unstop for hackathons; Google Developer Groups chapters for events; Codeforces for contests; Microsoft Learn for free courses; Remotive and Arbeitnow for jobs and internships; and curated scholarships and research programs such as HEC, Chevening and Commonwealth. Every listing links to the original page so you apply at the source.",
   },
   {
     q: "What happens to my resume?",
     a: "Your resume file is never saved. We extract its plain text in memory from your PDF or Word document (.pdf, .doc, .docx) and send only that text to Gemini once to fill in your profile: skills, level, education and interests. You can edit everything it extracts at any time.",
   },
   {
-    q: "Do I need a resume to start?",
-    a: "No. Skip the upload and enter your level, goals and skills by hand. You can add a resume later from your profile.",
-  },
-  {
     q: "How is the match score calculated?",
     a: "Each listing gets a score from 0 to 100 based on skill overlap with your profile, the categories you follow, location or remote fit, the deadline, and whether the level suits you. Students don't see senior roles ranked high.",
-  },
-  {
-    q: "How often are listings updated?",
-    a: "Every source is synced once a day. New listings are scored for you as soon as they arrive.",
-  },
-  {
-    q: "How do notifications work?",
-    a: "When a new listing scores 70 or more for you, it shows up in your in-app notifications and on your dashboard. Email alerts are coming next.",
-  },
-  {
-    q: "Will I see hackathons near me?",
-    a: "Yes. Add your city and country to your profile and in-person events near you score higher, alongside remote ones if you're open to remote.",
-  },
-  {
-    q: "What is an AI fit analysis?",
-    a: "Open any listing and ask Gemini how well it fits you: your strengths for it, the gaps, and concrete next steps. The free plan includes 5 new analyses a day; ones you've already opened are saved.",
-  },
-  {
-    q: "Is it free?",
-    a: "Yes. Browsing, matching, notifications and saving are free. Pro will add unlimited AI fit analyses and email alerts. It isn't live yet, so nobody is charged today.",
-  },
-  {
-    q: "Is Wayfind only for students?",
-    a: "It's built with students in mind, but professionals can use it too. Choose \"professional\" in your profile and listings aimed at professionals score higher, and senior roles are no longer pushed down.",
-  },
-  {
-    q: "How do I sign in?",
-    a: "With email and password, Google or GitHub. Your profile and saved listings follow you to any device.",
-  },
-  {
-    q: "Can I track what I've applied to?",
-    a: "Yes. Save any listing, then mark it as applied. Your saved page keeps both lists in one place.",
   },
 ];
 
@@ -72,7 +36,7 @@ export function FaqSection() {
   const reduced = useReducedMotion();
 
   return (
-    <section id="faq" aria-labelledby="faq-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+    <section id="faq" aria-labelledby="faq-title" className="scroll-mt-20 px-4 pb-12 pt-6 md:pb-16 md:pt-8">
       <SectionHeading
         id="faq-title"
         eyebrow="FAQ"
@@ -86,7 +50,7 @@ export function FaqSection() {
         subtitle="Everything you need to know before you start, from where listings come from to what happens to your resume."
       />
 
-      <div className="mx-auto mt-14 grid max-w-5xl grid-cols-1 items-start gap-4 md:mt-16 md:grid-cols-2 md:gap-5">
+      <div className="mx-auto mt-8 grid max-w-5xl grid-cols-1 items-start gap-3.5 md:mt-10 md:grid-cols-2 md:gap-4">
         {QA_LIST.map((qa, i) => (
           <FaqCard
             key={qa.q}

@@ -145,7 +145,7 @@ export function ContactSection() {
   }
 
   return (
-    <section id="contact" aria-labelledby="contact-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+    <section id="contact" aria-labelledby="contact-title" className="scroll-mt-20 px-4 pb-12 pt-6 md:pb-16 md:pt-8">
       <SectionHeading
         id="contact-title"
         eyebrow="Contact"
@@ -153,7 +153,7 @@ export function ContactSection() {
         subtitle="Know an opportunity we’re missing, spotted a wrong listing, or want to partner with us? We read every message."
       />
 
-      <div className="mx-auto mt-14 grid max-w-5xl gap-5 md:mt-16 lg:grid-cols-[0.9fr_1.1fr]">
+      <div className="mx-auto mt-8 grid max-w-5xl gap-5 md:mt-10 lg:grid-cols-[0.9fr_1.1fr]">
         {/* Left: who reads it, what helps */}
         <Rise delay={0.1} className="h-full">
           <div className="flex h-full flex-col rounded-[2rem] bg-bg-subtle p-8 md:p-10">
