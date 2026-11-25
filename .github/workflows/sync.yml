@@ -4,6 +4,9 @@
 #   fast tier, every 6 h:  hackathons (Devpost, Unstop), contests (Codeforces, CLIST, Kaggle), jobs
 #   slow tier, every 12 h: GDG Pakistan chapters, MLH, Microsoft Learn, curated programmes
 #
+# Manual dispatch also supports converting ALL existing plain-text descriptions in Supabase into
+# structured Gemini JSON in safe free-tier batches (`mode: backfill_and_sync` or `backfill_only`).
+#
 # Needs (repo → Settings → Secrets and variables → Actions):
 #   secret   CRON_SECRET  same value as CRON_SECRET in Vercel
 #   variable SITE_URL     production URL, e.g. https://your-app.vercel.app (no trailing slash)
@@ -16,24 +19,40 @@ on:
     - cron: "45 3,15 * * *" # slow: 03:45, 15:45 UTC (offset so the two never overlap)
   workflow_dispatch:
     inputs:
+      mode:
+        description: Run mode (sync only, backfill all descriptions to JSON, or both)
+        type: choice
+        options: [sync, backfill_and_sync, backfill_only]
+        default: sync
       tier:
-        description: Which sources to refresh
+        description: Which sources to refresh (used by sync / backfill_and_sync)
         type: choice
         options: [fast, slow, all]
         default: fast
+      batch_size:
+        description: Opportunities packed per single Gemini API call (1-20)
+        type: string
+        default: "10"
+      include_fallback:
+        description: Also upgrade previous rule_fallback rows with Gemini during backfill
+        type: boolean
+        default: false
 
 concurrency:
-  group: sync-${{ github.event.schedule || inputs.tier }}
+  group: sync-${{ github.event.schedule || inputs.mode || inputs.tier }}
   cancel-in-progress: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 35
     env:
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
       SITE_URL: ${{ vars.SITE_URL }}
+      MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'sync' }}
       TIER: ${{ github.event.schedule == '45 3,15 * * *' && 'slow' || inputs.tier || 'fast' }}
+      BATCH_SIZE: ${{ inputs.batch_size || '10' }}
+      INCLUDE_FALLBACK: ${{ inputs.include_fallback && 'true' || 'false' }}
     steps:
       - name: Skip if not configured yet
         id: check
@@ -43,16 +62,73 @@ jobs:
             echo "::warning::CRON_SECRET secret or SITE_URL variable missing; skipping sync."
           fi
 
-      - name: Sync ${{ env.TIER }} tier
-        if: steps.check.outputs.skip != 'true'
+      - name: Backfill existing opportunity descriptions to structured JSON
+        if: steps.check.outputs.skip != 'true' && (env.MODE == 'backfill_only' || env.MODE == 'backfill_and_sync')
         run: |
-          for attempt in 1 2; do
-            code=$(curl -sS -o response.json -w "%{http_code}" --max-time 320 \
-              -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/sync?tier=$TIER" || echo 000)
-            echo "Attempt $attempt: HTTP $code"
-            cat response.json 2>/dev/null | head -c 2000; echo
-            if [ "$code" = "200" ]; then exit 0; fi
-            [ "$attempt" = "1" ] && sleep 60
+          total_updated=0
+          total_gemini=0
+          total_fallback=0
+          for round in $(seq 1 40); do
+            url="$SITE_URL/api/sync?backfill_only=true&limit=40&batch_size=$BATCH_SIZE&include_fallback=$INCLUDE_FALLBACK&skip_refresh=true"
+            code=000
+            for attempt in 1 2; do
+              code=$(curl -sS -o backfill.json -w "%{http_code}" --max-time 320 \
+                -H "Authorization: Bearer $CRON_SECRET" "$url" || echo 000)
+              echo "Round $round (attempt $attempt): HTTP $code"
+              cat backfill.json 2>/dev/null | head -c 1000; echo
+              if [ "$code" = "200" ]; then break; fi
+              [ "$attempt" = "1" ] && sleep 15
+            done
+            if [ "$code" != "200" ]; then
+              echo "::error::Backfill round $round failed with HTTP $code"
+              exit 1
+            fi
+            scanned=$(jq -r '.backfill.scanned // 0' backfill.json)
+            updated=$(jq -r '.backfill.updated // 0' backfill.json)
+            gem=$(jq -r '.backfill.geminiEnriched // 0' backfill.json)
+            fb=$(jq -r '.backfill.fallbackEnriched // 0' backfill.json)
+            stopped=$(jq -r '.backfill.quotaStopped // false' backfill.json)
+            total_updated=$((total_updated + updated))
+            total_gemini=$((total_gemini + gem))
+            total_fallback=$((total_fallback + fb))
+            echo "Progress: scanned=$scanned updated=$updated total_updated=$total_updated total_gemini=$total_gemini total_fallback=$total_fallback quotaStopped=$stopped"
+            if [ "$scanned" -eq 0 ]; then
+              echo "All opportunity descriptions are now structured JSON!"
+              break
+            fi
+            if [ "$stopped" = "true" ]; then
+              echo "::warning::Gemini free-tier quota limit reached after $total_updated updates. Remaining rows will finish on the next run."
+              break
+            fi
+            sleep 3
           done
-          echo "::error::Sync failed for tier $TIER"
-          exit 1
+          if [ "$MODE" = "backfill_only" ] && [ "$total_updated" -gt 0 ]; then
+            echo "Refreshing user matches after backfill_only..."
+            curl -sS -o refresh.json -w "Refresh HTTP %{http_code}\n" --max-time 320 \
+              -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/sync?backfill_only=true&limit=1" || true
+            cat refresh.json 2>/dev/null | head -c 500; echo
+          fi
+
+      - name: Sync ${{ env.TIER }} tier
+        if: steps.check.outputs.skip != 'true' && (env.MODE == 'sync' || env.MODE == 'backfill_and_sync')
+        run: |
+          if [ "$TIER" = "all" ]; then
+            tiers="fast slow"
+          else
+            tiers="$TIER"
+          fi
+          for t in $tiers; do
+            ok=0
+            for attempt in 1 2; do
+              code=$(curl -sS -o response.json -w "%{http_code}" --max-time 320 \
+                -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/sync?tier=$t&batch_size=$BATCH_SIZE" || echo 000)
+              echo "Tier $t attempt $attempt: HTTP $code"
+              cat response.json 2>/dev/null | head -c 2000; echo
+              if [ "$code" = "200" ]; then ok=1; break; fi
+              [ "$attempt" = "1" ] && sleep 60
+            done
+            if [ "$ok" != "1" ]; then
+              echo "::error::Sync failed for tier $t"
+              exit 1
+            fi
+          done

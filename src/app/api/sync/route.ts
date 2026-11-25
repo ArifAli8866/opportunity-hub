@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
 
   const backfillOnly = sp.get("backfill_only") === "true";
   const includeFallback = sp.get("include_fallback") === "true";
+  const skipRefresh = sp.get("skip_refresh") === "true";
   const limitRaw = Number(sp.get("limit") ?? "40");
   const backfillLimit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(1000, Math.floor(limitRaw)) : 40;
   const batchSizeRaw = Number(sp.get("batch_size") ?? "10");
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
 
   if (backfillOnly) {
     const backfill = await backfillLegacyDescriptions(admin, { limit: backfillLimit, batchSize, includeFallback });
-    const refresh = await refreshAllUsers(admin);
+    const refresh = skipRefresh ? { users: 0, skippedRefresh: true } : await refreshAllUsers(admin);
     return NextResponse.json({ ok: true, mode: "backfill_only", ms: Date.now() - started, backfill, ...refresh });
   }
 
