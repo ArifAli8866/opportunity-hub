@@ -130,7 +130,7 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
   };
 
   return (
-    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden px-4 pb-12 pt-6 md:pb-16 md:pt-8">
       {/* soft accent wash behind the cards */}
       <div
         aria-hidden="true"

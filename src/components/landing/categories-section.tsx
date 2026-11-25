@@ -56,7 +56,7 @@ export function CategoriesSection({
   signedIn: boolean;
 }) {
   return (
-    <section id="categories" aria-labelledby="categories-title" className="scroll-mt-20 px-4 pb-24 pt-8 md:pb-32 md:pt-10">
+    <section id="categories" aria-labelledby="categories-title" className="scroll-mt-20 px-4 pb-12 pt-6 md:pb-16 md:pt-8">
       <SectionHeading
         id="categories-title"
         eyebrow="Categories"
@@ -65,7 +65,7 @@ export function CategoriesSection({
           of opportunity in one feed, ranked for you.</>}
       />
 
-      <div className="mx-auto mt-14 grid max-w-6xl gap-4 sm:grid-cols-2 md:mt-16 lg:grid-cols-3 lg:gap-5">
+      <div className="mx-auto mt-8 grid max-w-6xl gap-4 sm:grid-cols-2 md:mt-10 lg:grid-cols-3 lg:gap-5">
         {ITEMS.map(({ cat, text }, i) => (
           <Reveal key={cat} delay={(i % 3) * 0.06}>
             <Link

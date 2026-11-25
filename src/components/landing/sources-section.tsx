@@ -158,7 +158,7 @@ export function SourcesSection() {
   const total = live.length + official.length;
 
   return (
-    <section aria-labelledby="sources-title" className="relative isolate overflow-hidden px-4 py-24 md:py-32">
+    <section aria-labelledby="sources-title" className="relative isolate overflow-hidden px-4 py-12 md:py-16">
       {/* faint glow from above, like light falling on the logos */}
       <div
         aria-hidden="true"
@@ -180,7 +180,7 @@ export function SourcesSection() {
         subtitle={`${live.length} live feeds refresh automatically once a day (09:30 UTC). The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
       />
 
-      <div className="mx-auto mt-12 max-w-6xl md:mt-14">
+      <div className="mx-auto mt-8 max-w-6xl md:mt-10">
         <Hairline narrow />
         <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-6">
           <Row label="Live feeds" items={live} live speed={38} reverse />
