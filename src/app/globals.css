@@ -169,7 +169,5 @@
 @keyframes wf-drop { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .wf-you-ring, .wf-venue { animation: none; } }
 
-/* Anchor links glide everywhere Lenis isn't running (it switches this off while active). */
-@media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-}
+/* Keep native hardware-accelerated scrolling for high-refresh 60/120fps responsiveness */
+

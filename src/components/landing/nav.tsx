@@ -78,11 +78,7 @@ export function Nav({ signedIn }: { signedIn: boolean }) {
       const target = document.querySelector<HTMLElement>(href);
       if (!target) return;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (window.__lenis && !reduced) {
-        window.__lenis.scrollTo(target, { offset: -72 });
-      } else {
-        target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
-      }
+      target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
       window.history.replaceState(null, "", href);
     });
   };
