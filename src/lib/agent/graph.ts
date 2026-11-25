@@ -5,6 +5,7 @@ import { END, START, StateGraph } from "@langchain/langgraph";
 import { ToolNode } from "@langchain/langgraph/prebuilt";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GEMINI_MODELS, getGeminiApiKeys, type ChatMessage } from "@/lib/gemini";
+import { parseStructuredDescription } from "@/lib/opportunity-schema";
 import type { Profile } from "@/lib/types";
 import { MAX_TOOL_STEPS, WayfindAgentState, type WayfindAgentStateType } from "./state";
 import { createWayfindTools, type AttachedOpportunity } from "./tools";
@@ -35,6 +36,7 @@ function buildCompactContext(profile: Profile, attachedOpportunity?: AttachedOpp
   const blocks = [`USER PROFILE SUMMARY:\n${JSON.stringify(summary)}`];
 
   if (attachedOpportunity) {
+    const structured = parseStructuredDescription(attachedOpportunity.description);
     blocks.push(
       `CURRENTLY SELECTED OPPORTUNITY:\n${JSON.stringify({
         id: attachedOpportunity.id,
@@ -50,7 +52,9 @@ function buildCompactContext(profile: Profile, attachedOpportunity?: AttachedOpp
         url: attachedOpportunity.url,
         match_score: attachedOpportunity.score ?? null,
         match_reasons: attachedOpportunity.reasons ?? [],
-        description: attachedOpportunity.description?.slice(0, 3500) ?? "",
+        ...(structured
+          ? { structured_details: structured }
+          : { description: attachedOpportunity.description?.slice(0, 3500) ?? "" }),
       })}`,
     );
   }

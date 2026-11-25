@@ -1,4 +1,5 @@
 import { readFacts } from "./details";
+import { parseStructuredDescription } from "./opportunity-schema";
 import type { Category, Opportunity } from "./types";
 
 /**
@@ -332,6 +333,26 @@ export function opportunityChips(o: Opp): Chip[] {
  * so no card is ever empty.
  */
 export function cardPoints(o: Opp & { description?: string | null }): string[] {
+  const structured = parseStructuredDescription(o.description);
+  if (structured) {
+    const out: string[] = [...structured.highlights];
+    if (out.length < 2) {
+      const extras = [
+        structured.requirements.education_level !== "unknown" ? `Education: ${structured.requirements.education_level}` : "",
+        structured.requirements.min_experience_years !== null ? `Experience: ${structured.requirements.min_experience_years}+ yrs` : "",
+        structured.requirements.required_skills.length ? `Skills: ${structured.requirements.required_skills.slice(0, 4).join(", ")}` : "",
+        structured.compensation.amount_text ? `Reward: ${structured.compensation.amount_text}` : "",
+        structured.summary,
+      ];
+      for (const p of extras) {
+        if (p && !out.some((q) => q.toLowerCase() === p.toLowerCase())) {
+          out.push(p.length > 100 ? `${p.slice(0, 99).trimEnd()}…` : p);
+        }
+        if (out.length >= 4) break;
+      }
+    }
+    return out.slice(0, 4);
+  }
   const { points: stored, body } = readFacts(o.description);
   const points = stored.slice(0, 4);
   if (points.length >= 2) return points;
