@@ -1,9 +1,13 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { buildMatcher } from "./matching";
+import { buildMatcher, type MatchEvaluation } from "./matching";
 import type { Category, Opportunity, Profile } from "./types";
 
-export type ScoredOpportunity = Opportunity & { score: number; reasons: string[] };
+export type ScoredOpportunity = Opportunity & {
+  score: number;
+  reasons: string[];
+  evaluation?: MatchEvaluation;
+};
 export type SavedStatus = "saved" | "applied";
 
 export async function getSavedMap(supabase: SupabaseClient, userId: string) {
@@ -58,8 +62,11 @@ export async function listCategory(
   const { data, error } = await query;
   if (error) throw error;
 
-  const score = buildMatcher(profile);
-  const rows: ScoredOpportunity[] = (data as Opportunity[]).map((o) => ({ ...o, ...score(o) }));
+  const evaluate = buildMatcher(profile);
+  const rows: ScoredOpportunity[] = (data as Opportunity[]).map((o) => {
+    const evaluation = evaluate(o);
+    return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
+  });
 
   const sort = f.sort ?? "match";
   rows.sort((a, b) => {
@@ -73,6 +80,10 @@ export async function listCategory(
       const pb = +new Date(b.posted_at ?? b.created_at);
       return pb - pa;
     }
+    const eligOrder = (s?: string) => (s === "eligible" ? 2 : s === "conditional" ? 1 : 0);
+    const ea = eligOrder(a.evaluation?.eligibility.status);
+    const eb = eligOrder(b.evaluation?.eligibility.status);
+    if (ea !== eb && (ea === 0 || eb === 0)) return eb - ea;
     return b.score - a.score;
   });
 
@@ -86,7 +97,7 @@ export async function listCategory(
 }
 
 /** Stored matches (computed at onboarding / sync) joined with listings. */
-export async function getTopMatches(supabase: SupabaseClient, userId: string, limit = 60) {
+export async function getTopMatches(supabase: SupabaseClient, userId: string, limit = 60, profile?: Profile) {
   const { data, error } = await supabase
     .from("user_matches")
     .select("score, reasons, opportunity:opportunities(*)")
@@ -95,8 +106,26 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
     .limit(limit);
   if (error) throw error;
   const now = Date.now();
-  return (data ?? [])
+  const evaluate = profile ? buildMatcher(profile) : null;
+  const items = (data ?? [])
     .filter((r) => r.opportunity)
-    .map((r) => ({ ...(r.opportunity as unknown as Opportunity), score: r.score, reasons: r.reasons }) as ScoredOpportunity)
-    .filter((o) => (!o.deadline || +new Date(o.deadline) > now) && (!o.ends_at || +new Date(o.ends_at) > now));
+    .map((r) => {
+      const opp = r.opportunity as unknown as Opportunity;
+      if (evaluate) {
+        const evaluation = evaluate(opp);
+        return { ...opp, score: evaluation.score, reasons: evaluation.reasons, evaluation } as ScoredOpportunity;
+      }
+      return { ...opp, score: r.score, reasons: r.reasons } as ScoredOpportunity;
+    })
+    .filter(
+      (o) =>
+        (!o.deadline || +new Date(o.deadline) > now) &&
+        (!o.ends_at || +new Date(o.ends_at) > now) &&
+        o.evaluation?.eligibility.status !== "ineligible",
+    );
+
+  if (evaluate) {
+    items.sort((a, b) => b.score - a.score);
+  }
+  return items;
 }

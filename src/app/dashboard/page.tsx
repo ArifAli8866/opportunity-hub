@@ -29,7 +29,10 @@ function greeting() {
 
 export default async function DashboardHome() {
   const { supabase, profile } = await requireProfile();
-  const [matches, saved] = await Promise.all([getTopMatches(supabase, profile.id, 300), getSavedMap(supabase, profile.id)]);
+  const [matches, saved] = await Promise.all([
+    getTopMatches(supabase, profile.id, 300, profile),
+    getSavedMap(supabase, profile.id),
+  ]);
 
   const first = profile.full_name?.split(" ")[0] ?? "there";
   const strong = matches.filter((m) => m.score >= 70);

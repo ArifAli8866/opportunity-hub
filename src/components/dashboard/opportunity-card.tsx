@@ -11,8 +11,11 @@ import {
   Info,
   Infinity as InfinityIcon,
   MapPin,
+  Prohibit,
   Repeat,
+  ShieldCheck,
   Sparkle,
+  WarningCircle,
   type Icon,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
@@ -33,6 +36,7 @@ import {
   type StatusTone,
   type TileIcon,
 } from "@/lib/opportunity-facts";
+import type { MatchEvaluation } from "@/lib/matching";
 import { createClient } from "@/lib/supabase/client";
 import type { Opportunity } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -45,7 +49,7 @@ const LocationMapDialog = dynamic(() => import("./location-map-dialog").then((m)
 
 const NOT_A_PLACE = /^(online|remote|virtual|worldwide|anywhere|global|tba|tbd|hybrid)$/i;
 
-export type CardOpportunity = Opportunity & { score?: number; reasons?: string[] };
+export type CardOpportunity = Opportunity & { score?: number; reasons?: string[]; evaluation?: MatchEvaluation };
 
 const WARN_INK = "text-[color-mix(in_oklch,var(--warn),var(--fg)_35%)]";
 
@@ -250,8 +254,26 @@ export function OpportunityCard({
         {typeof opp.score === "number" && <ScoreRing score={opp.score} size={42} />}
       </div>
 
-      {/* Location badges */}
+      {/* Location & Eligibility badges */}
       <div className="mt-3 flex min-h-6 flex-wrap items-center gap-1.5">
+        {opp.evaluation?.eligibility.status === "eligible" && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/12 px-2 py-0.5 text-[11px] font-medium leading-5 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+            <ShieldCheck size={11} weight="fill" aria-hidden="true" />
+            Eligible
+          </span>
+        )}
+        {opp.evaluation?.eligibility.status === "conditional" && (
+          <span className={cn("inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[11px] font-medium leading-5", WARN_INK)}>
+            <WarningCircle size={11} weight="fill" aria-hidden="true" />
+            Check reqs
+          </span>
+        )}
+        {opp.evaluation?.eligibility.status === "ineligible" && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-medium leading-5 text-danger">
+            <Prohibit size={11} weight="fill" aria-hidden="true" />
+            Not eligible
+          </span>
+        )}
         {opp.location && mappable && (
           <button
             type="button"
@@ -277,15 +299,32 @@ export function OpportunityCard({
       {/* Concise evidence-based match reasons (only when supported by real matching data) */}
       {reasons.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-label="Match reasons">
-          {reasons.map((r) => (
-            <span
-              key={r}
-              className="inline-flex max-w-full items-center gap-1 rounded-lg bg-accent-soft/65 px-2 py-0.5 text-[11px] font-medium text-accent-ink"
-            >
-              <Sparkle size={10} weight="fill" className="shrink-0" aria-hidden="true" />
-              <span className="truncate">{r}</span>
-            </span>
-          ))}
+          {reasons.map((r) => {
+            const isBlocker = r.startsWith("Not eligible:");
+            const isWarn = r.startsWith("Check:");
+            return (
+              <span
+                key={r}
+                className={cn(
+                  "inline-flex max-w-full items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium",
+                  isBlocker
+                    ? "bg-danger/10 text-danger"
+                    : isWarn
+                      ? `bg-warn/12 ${WARN_INK}`
+                      : "bg-accent-soft/65 text-accent-ink",
+                )}
+              >
+                {isBlocker ? (
+                  <Prohibit size={10} weight="fill" className="shrink-0" aria-hidden="true" />
+                ) : isWarn ? (
+                  <WarningCircle size={10} weight="fill" className="shrink-0" aria-hidden="true" />
+                ) : (
+                  <Sparkle size={10} weight="fill" className="shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">{r}</span>
+              </span>
+            );
+          })}
         </div>
       )}
 

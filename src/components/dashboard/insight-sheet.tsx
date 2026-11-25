@@ -7,7 +7,10 @@ import {
   ChatCircleDots,
   CheckCircle,
   MapPin,
+  Prohibit,
+  ShieldCheck,
   Sparkle,
+  WarningCircle,
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
@@ -20,6 +23,7 @@ import { ScoreRing } from "@/components/ui/score-ring";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CATEGORY_META } from "@/lib/categories";
 import { readFacts } from "@/lib/details";
+import type { MatchEvaluation } from "@/lib/matching";
 import { displayCategory, opportunityChips, opportunityTiming } from "@/lib/opportunity-facts";
 import { parseStructuredDescription } from "@/lib/opportunity-schema";
 import type { Opportunity } from "@/lib/types";
@@ -47,7 +51,7 @@ export function InsightSheet({
 }: {
   open: boolean;
   onClose: () => void;
-  opp: Opportunity & { score?: number; reasons?: string[] };
+  opp: Opportunity & { score?: number; reasons?: string[]; evaluation?: MatchEvaluation };
   status: Status;
   saving?: boolean;
   mappable?: boolean;
@@ -204,19 +208,131 @@ export function InsightSheet({
                 </div>
               </div>
 
-              {/* Evidence-based match reasons (only when supported by real matching data) */}
-              {opp.reasons && opp.reasons.length > 0 && (
-                <section aria-label="Why this matches you" className="mt-5 rounded-2xl border border-accent/25 bg-accent-soft/35 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-accent-ink">Why it matches your profile</p>
-                  <ul className="mt-2.5 grid gap-1.5">
-                    {opp.reasons.map((r) => (
-                      <li key={r} className="flex items-start gap-2 text-[13px] leading-snug text-fg">
-                        <CheckCircle size={15} weight="fill" className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
-                        <span>{r}</span>
-                      </li>
-                    ))}
-                  </ul>
+              {/* 6-Layer Deterministic Eligibility & Score Breakdown (zero LLM calls) */}
+              {opp.evaluation ? (
+                <section aria-label="Eligibility and match breakdown" className="mt-5 rounded-2xl border border-border bg-surface p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+                      Eligibility &amp; match breakdown
+                    </p>
+                    {opp.evaluation.eligibility.status === "eligible" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+                        <ShieldCheck size={12} weight="fill" aria-hidden="true" /> Eligible
+                      </span>
+                    )}
+                    {opp.evaluation.eligibility.status === "conditional" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2.5 py-0.5 text-[11px] font-semibold text-[color-mix(in_oklch,var(--warn),var(--fg)_35%)]">
+                        <WarningCircle size={12} weight="fill" aria-hidden="true" /> Conditional fit
+                      </span>
+                    )}
+                    {opp.evaluation.eligibility.status === "ineligible" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2.5 py-0.5 text-[11px] font-semibold text-danger">
+                        <Prohibit size={12} weight="fill" aria-hidden="true" /> Not eligible
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Layer 1: Hard blockers & soft warnings */}
+                  {(opp.evaluation.eligibility.blockers.length > 0 || opp.evaluation.eligibility.warnings.length > 0) && (
+                    <ul className="mt-3 grid gap-1.5">
+                      {opp.evaluation.eligibility.blockers.map((b) => (
+                        <li
+                          key={`${b.rule}-${b.detail}`}
+                          className="flex items-start gap-2 rounded-xl bg-danger/8 px-2.5 py-1.5 text-[12.5px] leading-snug text-danger"
+                        >
+                          <Prohibit size={14} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            <span className="font-semibold">{b.label}:</span> {b.detail}
+                          </span>
+                        </li>
+                      ))}
+                      {opp.evaluation.eligibility.warnings.map((w) => (
+                        <li
+                          key={`${w.rule}-${w.detail}`}
+                          className="flex items-start gap-2 rounded-xl bg-warn/10 px-2.5 py-1.5 text-[12.5px] leading-snug text-[color-mix(in_oklch,var(--warn),var(--fg)_35%)]"
+                        >
+                          <WarningCircle size={14} weight="fill" className="mt-0.5 shrink-0" aria-hidden="true" />
+                          <span>
+                            <span className="font-semibold">{w.label}:</span> {w.detail}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {/* Layers 2-6 visual score breakdown */}
+                  <div className="mt-3.5 grid gap-2">
+                    {[
+                      { label: "L2 · Skills & tech", data: opp.evaluation.layers.skills },
+                      { label: "L3 · Domain & goals", data: opp.evaluation.layers.domain },
+                      { label: "L4 · Experience & education", data: opp.evaluation.layers.experience },
+                      { label: "L5 · Geography & work mode", data: opp.evaluation.layers.geography },
+                      { label: "L6 · Value & urgency", data: opp.evaluation.layers.value },
+                    ].map(({ label, data }) => {
+                      const pct = data.max > 0 ? Math.min(100, Math.round((data.earned / data.max) * 100)) : 0;
+                      return (
+                        <div key={label} className="grid gap-1">
+                          <div className="flex items-center justify-between text-[11.5px]">
+                            <span className="text-fg-muted">{label}</span>
+                            <span className="font-mono tabular-nums text-fg">
+                              {Math.round(data.earned)} / {data.max}
+                            </span>
+                          </div>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+                            <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Matched vs missing required skills */}
+                  {(opp.evaluation.layers.skills.matchedRequired.length > 0 ||
+                    opp.evaluation.layers.skills.missingRequired.length > 0 ||
+                    opp.evaluation.layers.skills.matchedGaps.length > 0) && (
+                    <div className="mt-3.5 flex flex-wrap gap-1.5 border-t border-border pt-3">
+                      {opp.evaluation.layers.skills.matchedRequired.map((s) => (
+                        <span
+                          key={`req-${s}`}
+                          className="rounded-md bg-emerald-600/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                        >
+                          ✓ {s}
+                        </span>
+                      ))}
+                      {opp.evaluation.layers.skills.matchedGaps.map((s) => (
+                        <span
+                          key={`gap-${s}`}
+                          className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-ink"
+                        >
+                          + learns {s}
+                        </span>
+                      ))}
+                      {opp.evaluation.layers.skills.missingRequired.slice(0, 5).map((s) => (
+                        <span
+                          key={`miss-${s}`}
+                          className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] text-fg-subtle"
+                        >
+                          Missing: {s}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </section>
+              ) : (
+                opp.reasons &&
+                opp.reasons.length > 0 && (
+                  <section aria-label="Why this matches you" className="mt-5 rounded-2xl border border-accent/25 bg-accent-soft/35 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-accent-ink">Why it matches your profile</p>
+                    <ul className="mt-2.5 grid gap-1.5">
+                      {opp.reasons.map((r) => (
+                        <li key={r} className="flex items-start gap-2 text-[13px] leading-snug text-fg">
+                          <CheckCircle size={15} weight="fill" className="mt-0.5 shrink-0 text-accent" aria-hidden="true" />
+                          <span>{r}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )
               )}
 
               {/* Key facts */}

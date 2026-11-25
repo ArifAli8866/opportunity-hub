@@ -361,7 +361,7 @@ async function loadActiveOpportunities(admin: SupabaseClient): Promise<Matchable
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("opportunities")
-      .select("id, category, title, tags, location, is_remote, deadline, posted_at")
+      .select("id, category, title, organization, description, tags, location, is_remote, is_free, reward, starts_at, ends_at, deadline, posted_at")
       .or(`deadline.is.null,deadline.gt.${nowIso}`)
       .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
       .range(from, from + 999);
@@ -379,12 +379,12 @@ export async function refreshMatchesForUser(
   opportunities?: MatchableOpportunity[],
 ) {
   const opps = opportunities ?? (await loadActiveOpportunities(admin));
-  const score = buildMatcher(profile);
+  const evaluate = buildMatcher(profile);
 
   const scored = opps
-    .map((o) => ({ o, ...score(o) }))
-    .filter((m) => m.score >= MATCH_MIN)
-    .sort((a, b) => b.score - a.score)
+    .map((o) => ({ o, eval: evaluate(o) }))
+    .filter((m) => m.eval.eligibility.status !== "ineligible" && m.eval.score >= MATCH_MIN)
+    .sort((a, b) => b.eval.score - a.eval.score)
     .slice(0, MAX_MATCHES);
 
   await admin.from("user_matches").delete().eq("user_id", profile.id);
@@ -392,8 +392,8 @@ export async function refreshMatchesForUser(
     const rows = scored.map((m) => ({
       user_id: profile.id,
       opportunity_id: m.o.id,
-      score: m.score,
-      reasons: m.reasons,
+      score: m.eval.score,
+      reasons: m.eval.reasons,
     }));
     for (let i = 0; i < rows.length; i += 500) {
       const { error } = await admin.from("user_matches").insert(rows.slice(i, i + 500));
@@ -401,16 +401,18 @@ export async function refreshMatchesForUser(
     }
   }
 
-  // Notify about the strongest matches (unique per user+opportunity, so no repeats).
-  const notify = scored.filter((m) => m.score >= NOTIFY_MIN).slice(0, 12);
+  // Notify about the strongest strictly eligible matches (unique per user+opportunity, so no repeats).
+  const notify = scored
+    .filter((m) => m.eval.eligibility.status === "eligible" && m.eval.score >= NOTIFY_MIN)
+    .slice(0, 12);
   if (notify.length) {
     await admin.from("notifications").upsert(
       notify.map((m) => ({
         user_id: profile.id,
         opportunity_id: m.o.id,
         type: "match",
-        title: `${m.score}% match: ${m.o.title}`,
-        body: m.reasons[0] ?? null,
+        title: `${m.eval.score}% match: ${m.o.title}`,
+        body: m.eval.reasons[0] ?? null,
       })),
       { onConflict: "user_id,opportunity_id,type", ignoreDuplicates: true },
     );

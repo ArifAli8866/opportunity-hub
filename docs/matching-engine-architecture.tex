@@ -1,0 +1,500 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.85in,top=0.95in,bottom=0.95in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\usepackage[hidelinks]{hyperref}
+
+\emergencystretch=3em
+\tolerance=2000
+\let\oldunderscore\_
+\renewcommand{\_}{\oldunderscore\allowbreak}
+
+% --- Color Palette (Wayfind Slate + Emerald) ---
+\definecolor{Navy}{HTML}{0F172A}
+\definecolor{Slate}{HTML}{334155}
+\definecolor{Muted}{HTML}{64748B}
+\definecolor{Emerald}{HTML}{059669}
+\definecolor{EmeraldBg}{HTML}{ECFDF5}
+\definecolor{Amber}{HTML}{B45309}
+\definecolor{AmberBg}{HTML}{FFFBEB}
+\definecolor{Danger}{HTML}{B91C1C}
+\definecolor{DangerBg}{HTML}{FEF2F2}
+\definecolor{SoftBg}{HTML}{F8FAFC}
+\definecolor{BorderGray}{HTML}{CBD5E1}
+
+% --- Typography & Spacing ---
+\renewcommand{\familydefault}{\sfdefault}
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+\setlist[itemize]{leftmargin=1.4em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=3pt,topsep=3pt}
+
+% --- Section Headings ---
+\titleformat{\section}
+  {\Large\bfseries\color{Navy}}
+  {\colorbox{Emerald}{\color{white}\small\bfseries\;\thesection\;}}
+  {0.6em}
+  {}
+  [\vspace{2pt}{\color{BorderGray}\titlerule[0.8pt]}]
+
+\titleformat{\subsection}
+  {\large\bfseries\color{Slate}}
+  {\color{Emerald}\thesubsection}
+  {0.5em}
+  {}
+
+% --- Header & Footer ---
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{Muted}\textbf{Wayfind / Opportunity Hub} \;|\; Layered Eligibility \& Matching Engine}
+\fancyhead[R]{\small\color{Muted}Schema v1 Architecture}
+\fancyfoot[L]{\small\color{Muted}Deterministic Zero-LLM Matching Engine Specification}
+\fancyfoot[R]{\small\color{Muted}Page \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+
+% --- Styled Boxes ---
+\newtcolorbox{summarybox}[1][]{
+  colback=SoftBg,
+  colframe=Navy,
+  boxrule=0.8pt,
+  arc=4pt,
+  left=10pt,right=10pt,top=8pt,bottom=8pt,
+  fonttitle=\bfseries\color{white},
+  colbacktitle=Navy,
+  title=#1
+}
+
+\newtcolorbox{layerbox}[2]{
+  colback=white,
+  colframe=#1,
+  colbacktitle=#1,
+  fonttitle=\bfseries\color{white},
+  boxrule=0.9pt,
+  arc=4pt,
+  left=10pt,right=10pt,top=7pt,bottom=7pt,
+  title=#2
+}
+
+\newtcolorbox{formulabox}{
+  colback=EmeraldBg,
+  colframe=Emerald,
+  boxrule=0.7pt,
+  arc=3pt,
+  left=10pt,right=10pt,top=6pt,bottom=6pt
+}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\DeclareRobustCommand{\code}[1]{{\ttfamily\color{Navy}#1}}
+\newcommand{\badgepass}{\colorbox{EmeraldBg}{\color{Emerald}\scriptsize\bfseries\,PASS\,}}
+\newcommand{\badgewarn}{\colorbox{AmberBg}{\color{Amber}\scriptsize\bfseries\,WARN\,}}
+\newcommand{\badgeblock}{\colorbox{DangerBg}{\color{Danger}\scriptsize\bfseries\,BLOCK\,}}
+
+\begin{document}
+
+% ============================================================================
+% TITLE BANNER
+% ============================================================================
+\thispagestyle{empty}
+\begin{tcolorbox}[
+  colback=Navy,
+  colframe=Navy,
+  arc=6pt,
+  left=16pt,right=16pt,top=18pt,bottom=18pt
+]
+  {\raggedright
+  {\color{Emerald}\small\bfseries WAYFIND / OPPORTUNITY HUB \;---\;\; TECHNICAL SPECIFICATION}\\[6pt]
+  {\color{white}\LARGE\bfseries Layered Eligibility \& Opportunity Matching Engine}\\[8pt]
+  {\color{BorderGray}\normalsize A Deterministic 6-Layer Architecture Comparing Structured User Profiles Against Fixed-Syntax Opportunity JSON (\texttt{schema\_version: 1})}\\[12pt]}
+  \begin{tabularx}{\linewidth}{@{}XXXX@{}}
+    \color{BorderGray}\scriptsize\textbf{LLM AT MATCH TIME} &
+    \color{BorderGray}\scriptsize\textbf{EXECUTION SPEED} &
+    \color{BorderGray}\scriptsize\textbf{PIPELINE} &
+    \color{BorderGray}\scriptsize\textbf{OUTPUT SCORE} \\
+    \color{white}\footnotesize Zero Gemini Calls (\$0) &
+    \color{white}\footnotesize $<1$\,ms / opp &
+    \color{white}\footnotesize L0 + Gate + 5 Layers &
+    \color{white}\footnotesize $0$--$100$ + Breakdown
+  \end{tabularx}
+\end{tcolorbox}
+
+\vspace{6pt}
+
+\begin{summarybox}[Executive Overview: How the Engine Works in Simple Terms]
+Every scraped opportunity in Supabase is normalized \textbf{once} at ingestion time (via batched Gemini calls) into a strict JSON object stored in \code{opportunities.description}. Because every requirement, skill, country rule, language requirement, experience floor, and funding attribute is already clean structured data, the matching engine performs \textbf{zero LLM calls at match time}.
+
+Instead, every opportunity passes through a deterministic \textbf{6-layer pipeline}:
+\begin{enumerate}
+  \item \textbf{Layer 0 (Normalization):} Converts the user's profile once into canonical skills, derived experience years, education rank, languages, location, and skill gaps.
+  \item \textbf{Layer 1 (Strict Eligibility Gate --- Runs FIRST):} Checks 7 strict rules (deadline, country/Pakistan access, residency/work authorization, required language, student enrollment, education floor, and experience floor) \emph{before} awarding a normal match score. Hard blockers disqualify the listing from \emph{For You} and Notifications.
+  \item \textbf{Layers 2--6 (Weighted Scoring Layers):} Scores five independent dimensions --- \textbf{Skills}, \textbf{Domain \& Goals}, \textbf{Experience \& Education}, \textbf{Geography \& Work Mode}, and \textbf{Value \& Urgency} --- using \textbf{category-aware weights} that sum strictly to 100.
+\end{enumerate}
+\end{summarybox}
+
+\vspace{8pt}
+\begin{tcolorbox}[colback=EmeraldBg,colframe=Emerald,boxrule=0.7pt,arc=4pt,left=10pt,right=10pt,top=7pt,bottom=7pt]
+\textbf{\color{Emerald}Key Architectural Principle:} Gemini runs \emph{once} at data-ingestion time to turn unstructured web scrapes into clean fixed-syntax JSON, and \emph{once} when a user uploads a CV. Every match evaluation runs in pure deterministic code: instant, reproducible, zero-cost, and 100\% auditable.
+\end{tcolorbox}
+
+\newpage
+
+% ============================================================================
+% SECTION 1: PIPELINE ARCHITECTURE DIAGRAM
+% ============================================================================
+\section{Complete Pipeline Architecture}
+
+\begin{center}
+\begin{tikzpicture}[
+  node distance=0.45cm,
+  box/.style={rectangle, rounded corners=4pt, draw=Navy, fill=SoftBg, text width=14.4cm, align=left, inner sep=7pt, font=\small},
+  gate/.style={rectangle, rounded corners=4pt, draw=Danger, fill=DangerBg, line width=1pt, text width=14.4cm, align=left, inner sep=7pt, font=\small},
+  layer/.style={rectangle, rounded corners=4pt, draw=Emerald, fill=EmeraldBg, text width=14.4cm, align=left, inner sep=6.5pt, font=\small},
+  outbox/.style={rectangle, rounded corners=4pt, draw=Navy, fill=Navy, text=white, text width=14.4cm, align=left, inner sep=8pt, font=\small},
+  arrow/.style={-{Latex[length=2.5mm]}, thick, color=Slate}
+]
+  \node[box] (L0) {\textbf{\color{Navy}LAYER 0 --- Profile \& Opportunity Normalization} \hfill \texttt{\scriptsize normalize.ts + skills-graph.ts}\\
+  \scriptsize Compiles canonical user skills + parent skill graph, derived \texttt{experienceYears}, \texttt{educationRank} (0--5), \texttt{isCurrentlyEnrolled}, \texttt{knownLanguages}, \texttt{country/city}, and \texttt{gapSkills}. Parses structured opportunity JSON once.};
+
+  \node[gate, below=of L0] (L1) {\textbf{\color{Danger}LAYER 1 --- STRICT ELIGIBILITY GATE (Runs Before Scoring)} \hfill \texttt{\scriptsize eligibility.ts}\\
+  \scriptsize Evaluates 7 strict rules: (1) Active Window, (2) Country/Pakistan Access, (3) Residency \& Work Auth, (4) Mandatory Language, (5) Student Enrollment/Audience, (6) Hard Education Floor, (7) Hard Experience Floor.\\
+  \scriptsize $\Rightarrow$ \textbf{Eligible} (cap 100) \;\;|\;\; \textbf{Conditional} (cap 78, $-8$/warn) \;\;|\;\; \textbf{Ineligible} (cap 15, hidden from \emph{For You} \& Notifications)};
+
+  \node[layer, below=of L1] (L2) {\textbf{\color{Emerald}LAYER 2 --- Skills \& Technical Depth} \hfill \texttt{\scriptsize layers/skills.ts \;(15--40 pts)}\\
+  \scriptsize Required skills (75\%) vs. Preferred/Tags/Deliverables (25\%) with alias \& parent-skill credit. Courses use \emph{Gap-Closing Mode}.};
+
+  \node[layer, below=of L2] (L3) {\textbf{\color{Emerald}LAYER 3 --- Domain, Role \& Career Goal Alignment} \hfill \texttt{\scriptsize layers/domain.ts \;(15--30 pts)}\\
+  \scriptsize Category preference (45\%) + Technical domain overlap (35\%) + Career goal keywords \& role intent (20\%).};
+
+  \node[layer, below=of L3] (L4) {\textbf{\color{Emerald}LAYER 4 --- Experience, Level \& Education Fit} \hfill \texttt{\scriptsize layers/experience.ts \;(10--25 pts)}\\
+  \scriptsize Experience years curve / seniority matrix (60\%) + Education rank \& degree field family overlap (40\%).};
+
+  \node[layer, below=of L4] (L5) {\textbf{\color{Emerald}LAYER 5 --- Geography, Work Mode \& Accessibility} \hfill \texttt{\scriptsize layers/geography.ts \;(10--30 pts)}\\
+  \scriptsize City/Country/Pakistan/Worldwide access (55\%) + Remote/Online/Onsite work mode \& visa sponsorship (45\%).};
+
+  \node[layer, below=of L5] (L6) {\textbf{\color{Emerald}LAYER 6 --- Value, Funding \& Urgency} \hfill \texttt{\scriptsize layers/value.ts \;(10--20 pts)}\\
+  \scriptsize Funding/salary/stipend/free status \& perks (50\%) + Deadline urgency window \& posting freshness (50\%).};
+
+  \node[outbox, below=of L6] (OUT) {\textbf{AGGREGATOR \& EXPLAINABILITY OUTPUT} \hfill \texttt{\scriptsize engine/index.ts}\\
+  \scriptsize Applies Zero-Skill Guard + Layer 1 penalties/caps $\rightarrow$ \texttt{score (0--100)}, \texttt{tier}, \texttt{eligibility}, \texttt{layers}, \texttt{matched/missing skills}, \texttt{reasons[]}.};
+
+  \draw[arrow] (L0) -- (L1);
+  \draw[arrow] (L1) -- (L2);
+  \draw[arrow] (L2) -- (L3);
+  \draw[arrow] (L3) -- (L4);
+  \draw[arrow] (L4) -- (L5);
+  \draw[arrow] (L5) -- (L6);
+  \draw[arrow] (L6) -- (OUT);
+\end{tikzpicture}
+\end{center}
+
+\newpage
+
+% ============================================================================
+% SECTION 2: DATA COMPARISON MAP
+% ============================================================================
+\section{What We Compare: User Profile vs. Opportunity JSON}
+
+Before looking at individual formulas, Table~\ref{tab:inputs} summarizes the exact fields compared across the user profile (\code{profiles}) and each opportunity's structured JSON (\code{opportunities.description}).
+
+\begin{table}[ht!]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}lYYl@{}}
+\toprule
+\textbf{Dimension} & \textbf{User Profile Source} & \textbf{Opportunity JSON Source} & \textbf{Used In} \\
+\midrule
+Skills \& Tech & \code{skills[]}, \code{ai\_profile.skills[]}, \code{ai\_profile.gaps[]} & \code{requirements.required\_skills}, \code{preferred\_skills}, \code{tags}, \code{deliverables\_or\_tasks} & Layer 0, 2 \\
+Domains \& Goals & \code{interests[]}, \code{preferred\_categories[]}, \code{goals}, \code{headline} & \code{category}, \code{classification.domains}, \code{employment\_type}, \code{summary} & Layer 3 \\
+Experience & \code{current\_level}, \code{experience[].period/title}, \code{user\_type} & \code{requirements.min/max\_experience\_years}, \code{classification.experience\_level} & Layer 1, 4 \\
+Education & \code{education}, \code{current\_level}, \code{user\_type} & \code{requirements.education\_level}, \code{education\_fields}, \code{enrollment\_required} & Layer 1, 4 \\
+Geography \& Visa & \code{country}, \code{location}, \code{open\_to\_remote} & \code{eligibility.open\_to\_pakistan}, \code{eligible/excluded\_countries}, \code{must\_reside\_in}, \code{work\_authorization\_required}, \code{visa\_sponsorship}, \code{work\_mode} & Layer 1, 5 \\
+Languages & Derived from \code{country}, \code{skills}, \code{education}, \code{resume\_summary} & \code{requirements.languages[]} (\code{language}, \code{level}, \code{required}) & Layer 1 \\
+Funding \& Timing & \code{user\_type}, current UTC timestamp & \code{compensation.funding\_type}, \code{is\_paid}, \code{is\_free\_to\_apply}, \code{perks}, \code{deadline}, \code{ends\_at}, \code{posted\_at} & Layer 1, 6 \\
+\bottomrule
+\end{tabularx}
+\caption{End-to-end mapping of user profile attributes to structured opportunity JSON fields.}
+\label{tab:inputs}
+\end{table}
+
+% ============================================================================
+% SECTION 3: LAYER 0
+% ============================================================================
+\section{Layer 0: Feature Normalization (Pre-Computation)}
+
+Layer 0 runs \textbf{once per user} before any opportunity is evaluated, ensuring uniform, canonical comparisons across all subsequent layers:
+
+\begin{itemize}
+  \item \textbf{Canonical Skill Graph (\code{skills-graph.ts}):} Maps synonyms (e.g., \code{next.js} $\rightarrow$ \code{nextjs}, \code{py} $\rightarrow$ \code{python}, \code{k8s} $\rightarrow$ \code{kubernetes}) and expands parent skills/domains automatically (e.g., knowing \code{pytorch} implies \code{python}, \code{machine learning}, \code{deep learning}, and \code{ai}).
+  \item \textbf{Experience Years Derivation:} Extracts explicit durations from \code{current\_level}/\code{headline} (e.g., \emph{``4 yrs''}) and calculates date ranges from \code{experience[].period}. Short student internships are weighted at $0.4\times$ full-time equivalents so a student with one 3-month internship is never misclassified as a mid-level full-time engineer.
+  \item \textbf{Education Rank Scale:} Maps education strings to an integer hierarchy:
+  \[
+    \text{none } (0) < \text{high\_school } (1) < \text{undergraduate } (2) < \text{bachelors } (3) < \text{masters } (4) < \text{phd } (5)
+  \]
+  and extracts canonical degree fields (e.g., \code{computer science}, \code{software engineering}, \code{artificial intelligence}, \code{data science}, \code{electrical engineering}).
+  \item \textbf{Enrollment \& Seniority Tier:} Sets \code{isCurrentlyEnrolled = true} for active students and maps the user onto \code{beginner / intern / entry / mid / senior / lead}.
+  \item \textbf{Known Languages:} Defaults to \code{english}, adds local national language where applicable (e.g., \code{urdu} for Pakistan), plus any language explicitly mentioned in the user's profile or resume summary.
+  \item \textbf{Target Skill Gaps (\code{gapSkills}):} Extracts skills listed in \code{ai\_profile.gaps} that are \emph{not yet} in the user's \code{exactSkills}, used in Layer 2 to recommend high-value courses that close real skill gaps.
+\end{itemize}
+
+% ============================================================================
+% SECTION 4: LAYER 1 (STRICT ELIGIBILITY GATE)
+% ============================================================================
+\newpage
+\section{Layer 1: Strict Eligibility Gate (Before Matching)}
+
+\begin{layerbox}{Danger}{Purpose of Layer 1: Hard Requirement Verification First}
+Before calculating how well an opportunity matches a user's interests or skills, Layer 1 checks whether the user is \textbf{actually allowed to apply}. Every opportunity is tested against \textbf{7 strict rules}. Each rule outputs \badgepass, \badgewarn (soft risk), or \badgeblock (hard disqualifier).
+\end{layerbox}
+
+\begin{table}[ht!]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.24}
+\begin{tabularx}{\textwidth}{@{}c >{\raggedright\arraybackslash}p{2.1cm} >{\raggedright\arraybackslash}p{3.6cm} Y Y@{}}
+\toprule
+\textbf{\#} & \textbf{Rule} & \textbf{What We Compare} & \textbf{\badgeblock\; Hard Disqualifier} & \textbf{\badgewarn\; Soft Warning} \\
+\midrule
+1 & \textbf{Active Window} & \code{deadline}, \code{ends\_at} vs.\ current UTC time & Deadline or event end time already passed. & --- (handled as urgency in Layer 6). \\
+2 & \textbf{Country \& Pakistan Access} & \code{excluded\_countries}, \code{open\_to\_pakistan}, \code{eligible\_countries} vs.\ \code{user.country} & User's country is excluded; OR Pakistani user \& \code{open\_to\_pakistan="no"}; OR restricted to other countries without visa sponsorship. & Restricted country list, but \code{visa\_sponsorship="yes"}. \\
+3 & \textbf{Residency \& Work Auth} & \code{must\_reside\_in}, \code{work\_authorization\_required}, \code{visa\_sponsorship} vs.\ \code{user.country} & Must reside elsewhere without visa sponsorship; OR foreign work permit required \& \code{visa\_sponsorship="no"}. & Relocation required with visa support; OR foreign work permit with \code{visa\_sponsorship="unknown"}. \\
+4 & \textbf{Mandatory Language} & \code{requirements.languages[]} (\code{required=true}) vs.\ \code{user.knownLanguages} & Requires \code{intermediate} / \code{fluent} / \code{native} (or German-language posting) in a language user lacks. & Required language level is \code{basic}. \\
+5 & \textbf{Student Enrollment} & \code{enrollment\_required}, \code{audience} vs.\ \code{isCurrentlyEnrolled}, \code{userType} & \code{enrollment\_required=true} for a non-student professional. & Graduate-only full-time job for student; OR student-only program for a pro with $\ge 2$ yrs exp. \\
+6 & \textbf{Education Floor} & \code{requirements.education\_level} rank vs.\ \code{user.educationRank} & Education gap $\Delta_{\text{edu}} = R_{\text{req}} - R_{\text{user}} \ge 2$ (e.g., Masters/PhD required for Undergrad). & Gap $\Delta_{\text{edu}} = 1$ (e.g., Bachelors required for final-year Undergrad). \\
+7 & \textbf{Experience Floor} & \code{min/max\_experience\_years}, \code{experience\_level} vs.\ \code{experienceYears} & Gap $\Delta_{\text{exp}} = Y_{\min} - Y_{\text{user}} \ge 3$\,yrs; OR \code{senior}/\code{lead} role for student with $<2$\,yrs. & Gap $1 \le \Delta_{\text{exp}} < 3$\,yrs (stretch); OR \code{mid} role for student $<1$\,yr; OR exceeds $Y_{\max}$ by $\ge 2$\,yrs. \\
+\bottomrule
+\end{tabularx}
+\caption{The 7 strict eligibility rules evaluated in Layer 1 before scoring.}
+\label{tab:layer1}
+\end{table}
+
+\begin{formulabox}
+\textbf{Layer 1 Verdict, Score Caps, and Platform Routing:}
+\begin{itemize}
+  \item \textbf{Eligible} ($0$ blockers, $0$ warnings): $\text{scoreCap} = 100$, $\text{softPenalty} = 0$. Appears in \emph{For You}, Notifications (if score $\ge 72$), and Explore with an \textbf{Eligible} badge.
+  \item \textbf{Conditional} ($0$ blockers, $W \ge 1$ warnings): $\text{scoreCap} = 78$, $\text{softPenalty} = \min(20,\; 8W)$. Shown with a \textbf{Check reqs} badge and exact warning reason(s); never triggers top-match notifications.
+  \item \textbf{Ineligible} ($B \ge 1$ blockers): $\text{scoreCap} = 15$, final score compressed to $\min(15,\; \text{round}(0.25 \cdot S_{\text{adj}}))$. \textbf{Strictly excluded} from \emph{For You} (\code{user\_matches}) and Notifications. In \emph{Explore}, sorted below eligible listings with a red \textbf{Not eligible} badge displaying the exact blocker(s).
+\end{itemize}
+\end{formulabox}
+
+% ============================================================================
+% SECTION 5: LAYERS 2 TO 6
+% ============================================================================
+\newpage
+\section{Layers 2--6: Weighted Scoring Layers}
+
+Each scoring layer produces a normalized ratio $r_k \in [0, 1]$ and earns points proportional to its category weight $W_{c,k}$:
+\[
+  E_k = \text{round}_1\!\left(r_k \times W_{c,k}\right), \qquad \sum_{k=2}^{6} W_{c,k} = 100
+\]
+
+% --- LAYER 2 ---
+\subsection{Layer 2: Skills \& Technical Depth}
+\textbf{What we compare:} User's \code{exactSkills} and \code{expandedSkills} (from the Layer 0 skill graph) against \code{requirements.required\_skills}, \code{requirements.preferred\_skills}, \code{tags}, \code{deliverables\_or\_tasks}, and \code{title}.
+
+\textbf{Single-skill match credit $c(s) \in [0, 1]$:}
+\begin{itemize}
+  \item $1.00$ --- exact or canonical alias match (e.g., \code{js} $\leftrightarrow$ \code{javascript}, \code{k8s} $\leftrightarrow$ \code{kubernetes}).
+  \item $0.90$ --- canonical tag extracted inside a multi-word requirement matches user's exact stack.
+  \item $0.65$ --- implied by user's parent skill graph (e.g., user knows \code{nextjs}, listing requires \code{react} or \code{frontend}).
+  \item $0.55$ --- sibling/parent overlap via required skill's parent set.
+  \item $0.00$ --- skill not present (added to \code{missingRequired[]}).
+\end{itemize}
+
+\textbf{Scoring formula (Standard Mode --- all categories except Courses):}
+\begin{formulabox}
+Let $N_{\text{req}} = |\text{required\_skills}|$, $\text{cov} = \frac{1}{N_{\text{req}}} \sum_{s} c(s)$, and $M_{\text{req}}$ be the count of required skills with $c(s) \ge 0.55$:
+\[
+  r_{\text{req}} = \text{clamp}_{0,1}\!\left(0.80 \cdot \text{cov} + 0.20 \cdot \min\!\left(1,\; \frac{M_{\text{req}}}{3}\right)\right), \qquad
+  r_{\text{pref}} = \text{clamp}_{0,1}\!\left(\frac{\sum c_{\text{bonus}}}{\min(3,\; |B|)}\right)
+\]
+\[
+  r_2 = \begin{cases}
+    0.75\,r_{\text{req}} + 0.25\,r_{\text{pref}} & \text{if } N_{\text{req}} > 0, \\[4pt]
+    0.25 + 0.75\,r_{\text{pref}} & \text{if } N_{\text{req}} = 0 \text{ and } |B| > 0, \\[4pt]
+    0.45 & \text{if skill-agnostic listing (} N_{\text{req}} = |B| = 0 \text{).}
+  \end{cases}
+\]
+\end{formulabox}
+
+\textbf{Special Course Gap-Closing Mode (\code{category = "courses"}):} For courses, missing a skill is a \emph{reason to take the course}, not a penalty. Each taught skill earns $1.00$ if it appears in \code{user.gapSkills} (from \code{ai\_profile.gaps}), $0.65$ if it aligns with \code{user.domains} or \code{goalTokens}, and $0.40$ if it deepens an existing skill, normalized by $\max(2,\; \min(4, |T|))$.
+
+% --- LAYER 3 ---
+\subsection{Layer 3: Domain, Role \& Career Goal Alignment}
+\textbf{What we compare:} User's \code{preferred\_categories}, \code{interests}/\code{domains}, \code{goals}, \code{headline}, and \code{userType} against \code{category}, \code{classification.domains}, \code{classification.employment\_type}, \code{classification.audience}, \code{summary}, and \code{deliverables\_or\_tasks}.
+
+\textbf{Scoring formula:}
+\[
+  r_3 = 0.45 \cdot r_{\text{cat}} + 0.35 \cdot r_{\text{dom}} + 0.20 \cdot \bigl(0.55 \cdot r_{\text{goals}} + 0.45 \cdot r_{\text{intent}}\bigr)
+\]
+\begin{itemize}
+  \item \textbf{Category preference ($r_{\text{cat}}$, 45\%):} $1.0$ if category is in \code{preferred\_categories}; $0.50$ if audience fits user type; $0.15$ otherwise.
+  \item \textbf{Domain overlap ($r_{\text{dom}}$, 35\%):} Fraction of listing domains matched by \code{user.domains} or \code{expandedSkills} (normalized against $\min(2, |\text{domains}|)$; neutral $0.50$ if unspecified).
+  \item \textbf{Career goals \& intent ($r_{\text{goals}}, r_{\text{intent}}$, 20\%):} Keyword overlap with user's goals/past titles plus employment-type fit (e.g., \code{internship}/\code{program}/\code{hackathon} $= 1.0$ for students; \code{full\_time}/\code{contract} $= 1.0$ for professionals).
+\end{itemize}
+
+% --- LAYER 4 ---
+\subsection{Layer 4: Experience, Level \& Education Fit}
+\textbf{What we compare:} User's derived \code{experienceYears}, \code{seniority}, \code{educationRank}, and \code{educationFields} against \code{requirements.min/max\_experience\_years}, \code{classification.experience\_level}, \code{requirements.education\_level}, and \code{requirements.education\_fields}.
+
+\textbf{Scoring formula:}
+\[
+  r_4 = 0.60 \cdot r_{\text{exp}} + 0.40 \cdot \bigl(0.60 \cdot r_{\text{eduLevel}} + 0.40 \cdot r_{\text{eduField}}\bigr)
+\]
+\begin{itemize}
+  \item \textbf{Experience curve ($r_{\text{exp}}$, 60\%):} When \code{min\_experience\_years} is given, inside $[Y_{\min}, Y_{\max}] \rightarrow 1.0$; short by $\le 1$\,yr $\rightarrow 0.75$; short by $\le 2$\,yrs $\rightarrow 0.45$; short by $>2$\,yrs $\rightarrow 0.15$; overqualified by $\le 2$\,yrs $\rightarrow 0.80$; $>2$\,yrs $\rightarrow 0.50$. Otherwise uses the seniority distance matrix across \code{beginner/intern/entry/mid/senior/lead} ($d=0 \rightarrow 1.0$, $d=1 \rightarrow 0.80$, $d=2 \rightarrow 0.45$, $d\ge 3 \rightarrow 0.15$; \code{any} $\rightarrow 0.85$).
+  \item \textbf{Education level ($r_{\text{eduLevel}}$):} Meets/exceeds required degree $\rightarrow 1.0$; unspecified $\rightarrow 0.75$; gap of 1 rank $\rightarrow 0.55$; gap $\ge 2 \rightarrow 0.15$.
+  \item \textbf{Education field ($r_{\text{eduField}}$):} Exact field match $\rightarrow 1.0$; broad STEM/computing match $\rightarrow 0.90$; same academic family (e.g., CS $\leftrightarrow$ SE $\leftrightarrow$ AI $\leftrightarrow$ Data Science) $\rightarrow 0.75$; unspecified $\rightarrow 0.75$; unrelated field $\rightarrow 0.35$.
+\end{itemize}
+
+% --- LAYER 5 ---
+\subsection{Layer 5: Geography, Work Mode \& Accessibility}
+\textbf{What we compare:} User's \code{city}, \code{country}, and \code{openToRemote} against \code{location}, \code{is\_remote}, \code{classification.work\_mode}, \code{eligibility.eligible\_countries}, \code{open\_to\_pakistan}, \code{must\_reside\_in}, and \code{visa\_sponsorship}.
+
+\textbf{Scoring formula:}
+\[
+  r_5 = 0.55 \cdot r_{\text{access}} + 0.45 \cdot r_{\text{mode}}
+\]
+\begin{itemize}
+  \item \textbf{Location \& Country Access ($r_{\text{access}}$, 55\%):} Same city (e.g., Lahore/Islamabad/Karachi) $\rightarrow 1.0$; same country or \code{open\_to\_pakistan="yes"} $\rightarrow 0.88$; worldwide/global $\rightarrow 0.78$; visa-sponsored or remote $\rightarrow 0.72$; foreign onsite with no visa $\rightarrow 0.18$.
+  \item \textbf{Work Mode \& Visa ($r_{\text{mode}}$, 45\%):} Remote/online when \code{openToRemote=true} $\rightarrow 1.0$ (else $0.45$); onsite/hybrid in user's city $\rightarrow 1.0$; in user's country $\rightarrow 0.72$; foreign onsite $\rightarrow 0.15$. Explicit \code{visa\_sponsorship="yes"} adds $+0.15$ (clamped to $1.0$).
+\end{itemize}
+
+% --- LAYER 6 ---
+\subsection{Layer 6: Value, Funding \& Urgency}
+\textbf{What we compare:} User's \code{userType} and current time against \code{compensation.funding\_type}, \code{is\_paid}, \code{is\_free\_to\_apply}, \code{perks}, \code{deadline}, \code{starts\_at}, and \code{posted\_at}.
+
+\textbf{Scoring formula:}
+\[
+  r_6 = 0.50 \cdot r_{\text{funding}} + 0.50 \cdot r_{\text{timeliness}}
+\]
+\begin{itemize}
+  \item \textbf{Funding \& Cost ($r_{\text{funding}}$, 50\%):} \code{fully\_funded} $\rightarrow 1.0$; \code{stipend} $\rightarrow 0.92$; \code{salary} $\rightarrow 0.90$; \code{prize} $\rightarrow 0.88$; \code{free\_learning} $\rightarrow 0.85$; \code{partial\_funding} $\rightarrow 0.72$; \code{unpaid} $\rightarrow 0.35$ ($0.65$ for events/hackathons/contests). Paid-entry fee subtracts $0.25$ for students ($0.12$ for pros); explicit perks add $+0.08$.
+  \item \textbf{Deadline Urgency \& Freshness ($r_{\text{timeliness}}$, 50\%):} Closing in $2$--$14$ days $\rightarrow 1.0$; $15$--$45$ days $\rightarrow 0.82$; $<2$ days $\rightarrow 0.70$; $>45$ days or rolling $\rightarrow 0.58$; starting in $\le 21$ days (events/contests) $\rightarrow 0.92$. Freshness adds $+0.18$ if posted within $7$ days or $+0.10$ within $14$ days (clamped to $1.0$).
+\end{itemize}
+
+% ============================================================================
+% SECTION 6: CATEGORY-AWARE WEIGHT MATRIX & AGGREGATION
+% ============================================================================
+\section{Category-Aware Weight Matrix \& Final Score Equation}
+
+Because a \textbf{Job}, a \textbf{Scholarship}, a \textbf{Course}, and a \textbf{Local Event} have very different success criteria, each category applies its own weight vector $W_c$ (every row sums strictly to $100$):
+
+\begin{table}[ht!]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}l *{5}{>{\centering\arraybackslash}X} c@{}}
+\toprule
+\textbf{Category} & \textbf{L2: Skills} & \textbf{L3: Domain} & \textbf{L4: Exp/Edu} & \textbf{L5: Geo/Mode} & \textbf{L6: Value/Time} & \textbf{Total} \\
+\midrule
+\textbf{Jobs} & \textbf{40} & 15 & \textbf{20} & 15 & 10 & 100 \\
+\textbf{Internships} & \textbf{35} & 15 & \textbf{20} & 15 & 15 & 100 \\
+\textbf{Scholarships} & 15 & \textbf{25} & \textbf{25} & 15 & \textbf{20} & 100 \\
+\textbf{Research} & \textbf{25} & \textbf{25} & \textbf{25} & 15 & 10 & 100 \\
+\textbf{Hackathons} & \textbf{30} & \textbf{25} & 10 & 15 & \textbf{20} & 100 \\
+\textbf{Competitions} & \textbf{35} & \textbf{25} & 10 & 10 & \textbf{20} & 100 \\
+\textbf{Courses} \textit{(gap mode)} & \textbf{35} & \textbf{25} & 15 & 10 & 15 & 100 \\
+\textbf{Events} & 15 & \textbf{30} & 10 & \textbf{30} & 15 & 100 \\
+\bottomrule
+\end{tabularx}
+\caption{Category-aware weight matrix (\code{CATEGORY\_WEIGHTS} in \code{src/lib/engine/types.ts}).}
+\label{tab:weights}
+\end{table}
+
+\begin{formulabox}
+\textbf{Final Score Calculation, Zero-Skill Guard \& Tiers:}
+\begin{align*}
+  S_{\text{raw}} &= \text{clamp}_{0,100}\!\left(\text{round}\!\left(E_2 + E_3 + E_4 + E_5 + E_6\right)\right) \\[4pt]
+  S_{\text{adj}} &= \begin{cases}
+    \min(S_{\text{raw}},\; 42) & \text{Zero-Skill Guard: job/internship, } N_{\text{req}} \ge 2,\; M_{\text{req}} = M_{\text{pref}} = 0 \\
+    S_{\text{raw}} & \text{otherwise}
+  \end{cases} \\[4pt]
+  S_{\text{final}} &= \begin{cases}
+    \min\bigl(15,\; \text{round}(0.25 \cdot S_{\text{adj}})\bigr) & \text{if Layer 1 status} = \textbf{ineligible} \\
+    \text{clamp}_{0,78}\!\left(S_{\text{adj}} - \min(20,\; 8W)\right) & \text{if Layer 1 status} = \textbf{conditional} \\
+    S_{\text{adj}} & \text{if Layer 1 status} = \textbf{eligible}
+  \end{cases}
+\end{align*}
+\textbf{Match Tiers:} \code{ineligible} (blocked in Layer 1) \;|\; \code{strong} ($S_{\text{final}} \ge 70$) \;|\; \code{good} ($45 \le S_{\text{final}} < 70$) \;|\; \code{stretch} ($S_{\text{final}} < 45$).
+\end{formulabox}
+
+% ============================================================================
+% SECTION 7: WORKED EXAMPLES
+% ============================================================================
+\section{Worked End-to-End Examples}
+
+Consider a \textbf{3rd-Year BSCS Student in Lahore, Pakistan} with the following normalized profile:
+\begin{itemize}
+  \item \textbf{Identity \& Level:} \code{user\_type = "student"}, \code{experienceYears = 0.2}, \code{educationRank = 2} (\code{undergraduate}), \code{open\_to\_remote = true}.
+  \item \textbf{Skills \& Interests:} Skills \code{python}, \code{nextjs}, \code{typescript}, \code{pytorch}, \code{sql}, \code{git}; interests \code{ai}, \code{ml}, \code{backend}, \code{cloud}; languages \code{english}, \code{urdu}.
+  \item \textbf{Preferred Categories:} \code{internships}, \code{hackathons}, \code{scholarships}, \code{events}, \code{courses}.
+\end{itemize}
+
+\subsection*{Case A: Remote AI Engineering Intern (Open to Pakistan, Paid Stipend)}
+\begin{itemize}
+  \item \textbf{Layer 1 (Strict Gate):} Active deadline \badgepass, \code{open\_to\_pakistan="yes"} \badgepass, English \badgepass, \code{enrollment\_required=true} \badgepass, \code{undergraduate} \badgepass, \code{0+ yrs} \badgepass $\;\Rightarrow\;$ \textbf{\color{Emerald}ELIGIBLE} (cap 100, penalty 0).
+  \item \textbf{Layer 2 (Skills, max 35):} Required \code{[python, pytorch, sql, docker]} $\rightarrow$ 3/4 matched ($r_{\text{req}} = 0.80$), bonus tag \code{ai} matched ($r_{\text{pref}} = 1.0$) $\rightarrow r_2 = 0.85 \Rightarrow \mathbf{29.8 / 35}$.
+  \item \textbf{Layer 3 (Domain, max 15):} Preferred category (\code{internships}), domains \code{[ai, backend]} matched, goal keywords hit $\rightarrow r_3 = 0.96 \Rightarrow \mathbf{14.4 / 15}$.
+  \item \textbf{Layer 4 (Exp/Edu, max 20):} \code{intern} level + \code{undergraduate} + \code{computer science} $\rightarrow r_4 = 1.00 \Rightarrow \mathbf{20.0 / 20}$.
+  \item \textbf{Layer 5 (Geo/Mode, max 15):} \code{open\_to\_pakistan="yes"} + \code{remote} $\rightarrow r_5 = 0.93 \Rightarrow \mathbf{14.0 / 15}$.
+  \item \textbf{Layer 6 (Value/Time, max 15):} \code{stipend} + closes in 10 days $\rightarrow r_6 = 0.96 \Rightarrow \mathbf{14.4 / 15}$.
+  \item \textbf{Final Output:} $S_{\text{final}} = \mathbf{93\%}$ (\textbf{\color{Emerald}Strong Match · Eligible}), with missing skill cleanly surfaced as \code{Missing: docker}.
+\end{itemize}
+
+\subsection*{Case B: Senior Backend Engineer --- Munich, Germany (Onsite, German Fluent, 5+ yrs)}
+\begin{itemize}
+  \item \textbf{Layer 1 (Strict Gate):} Fails \textbf{3 hard rules immediately}:
+    \begin{enumerate}
+      \item \badgeblock\; \textbf{Pakistan Eligibility:} \code{open\_to\_pakistan="no"} (restricted to Germany/EU).
+      \item \badgeblock\; \textbf{Mandatory Language:} Requires \code{German (fluent)} --- not in \code{user.knownLanguages}.
+      \item \badgeblock\; \textbf{Experience Floor:} Requires \code{5+ yrs} experience (student has $\sim 0.2$\,yrs, gap $= 4.8 \ge 3$).
+    \end{enumerate}
+  \item \textbf{Final Output:} Status = \textbf{\color{Danger}INELIGIBLE}, score compressed and capped at $\mathbf{\le 15\%}$. \textbf{Excluded from \emph{For You} and Notifications}, and displayed in \emph{Explore} with a red \textbf{Not eligible} badge listing the exact blockers.
+\end{itemize}
+
+% ============================================================================
+% SECTION 8: IMPLEMENTATION MAP
+% ============================================================================
+\newpage
+\section{Codebase Architecture \& Integration Map}
+
+\begin{table}[ht!]
+\centering
+\small
+\renewcommand{\arraystretch}{1.22}
+\begin{tabularx}{\textwidth}{@{}l Y@{}}
+\toprule
+\textbf{Module Path} & \textbf{Responsibility} \\
+\midrule
+\code{src/lib/engine/types.ts} & Canonical types (\code{NormalizedUser}, \code{EligibilityReport}, \code{MatchEvaluation}) and \code{CATEGORY\_WEIGHTS}. \\
+\code{src/lib/engine/skills-graph.ts} & Skill alias resolver, parent-domain hierarchy, country canonicalizer, and keyword tokenizer. \\
+\code{src/lib/engine/normalize.ts} & \textbf{Layer 0:} Pre-computes \code{NormalizedUser} once per user and parses opportunity JSON. \\
+\code{src/lib/engine/eligibility.ts} & \textbf{Layer 1:} Runs the 7 strict eligibility checks before scoring and returns blockers/warnings/caps. \\
+\code{src/lib/engine/layers/*.ts} & \textbf{Layers 2--6:} Isolated scoring modules (\code{skills.ts}, \code{domain.ts}, \code{experience.ts}, \code{geography.ts}, \code{value.ts}). \\
+\code{src/lib/engine/index.ts} & Orchestrates Layers 0--6, applies Zero-Skill Guard and Layer 1 caps, and builds concise \code{reasons[]}. \\
+\code{src/lib/matching.ts} & Backward-compatible facade exporting \code{buildMatcher} across API routes, sync, queries, and assistant tools. \\
+\code{src/lib/sync.ts} & Loads structured \code{description}, filters \code{ineligible} rows out of \code{user\_matches} \& \code{notifications}. \\
+\code{src/lib/queries.ts} & Hydrates live \code{MatchEvaluation} on \emph{For You} and \emph{Explore}, sorting eligible listings above ineligible ones. \\
+\code{src/components/dashboard/*} & Renders \textbf{Eligible / Check reqs / Not eligible} badges on cards and full 6-layer progress bars in \code{InsightSheet}. \\
+\bottomrule
+\end{tabularx}
+\caption{Production implementation layout of the layered matching engine.}
+\label{tab:files}
+\end{table}
+
+\end{document}
