@@ -27,10 +27,10 @@ export function SectionHeading({
   size?: "lg" | "md";
 }) {
   return (
-    <div className={cn("mx-auto flex max-w-3xl flex-col items-center text-center", className)}>
+    <div className={cn("mx-auto flex max-w-4xl flex-col items-center text-center", className)}>
       {connector && (
-        <span aria-hidden="true" className="mb-5 flex flex-col items-center">
-          <span className="h-14 w-px bg-gradient-to-b from-transparent via-border-strong to-accent/70" />
+        <span aria-hidden="true" className="mb-3.5 flex flex-col items-center">
+          <span className="h-9 w-px bg-gradient-to-b from-transparent via-border-strong to-accent/70" />
           <span className="size-1.5 rounded-full bg-accent shadow-[0_0_0_4px_var(--accent-soft),0_0_18px_var(--accent)]" />
         </span>
       )}
@@ -45,8 +45,8 @@ export function SectionHeading({
           <h2
             id={id}
             className={cn(
-              "mt-5 text-balance font-semibold tracking-tighter",
-              size === "md" ? "text-2xl leading-[1.15] md:text-4xl" : "text-4xl leading-[1.04] md:text-6xl",
+              "mt-3.5 text-balance font-semibold tracking-tighter",
+              size === "md" ? "text-2xl leading-[1.15] md:text-4xl" : "text-3xl leading-[1.06] sm:text-4xl md:text-5xl",
             )}
           >
             {title}
@@ -55,7 +55,7 @@ export function SectionHeading({
       )}
       {subtitle && (
         <Reveal delay={0.12}>
-          <p className="mx-auto mt-5 max-w-xl text-pretty text-lg leading-relaxed text-fg-muted">{subtitle}</p>
+          <p className="mx-auto mt-3.5 max-w-2xl text-pretty text-base leading-relaxed text-fg-muted md:text-[17px]">{subtitle}</p>
         </Reveal>
       )}
     </div>

@@ -6,10 +6,9 @@ import { CardGrid } from "@/components/dashboard/card-grid";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { buttonClass } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user-avatar";
-import { CATEGORY_META } from "@/lib/categories";
+import { CATEGORY_META, getAllowedCategories } from "@/lib/categories";
 import { getSavedMap, getTopMatches } from "@/lib/queries";
 import { requireProfile } from "@/lib/session";
-import { CATEGORIES } from "@/lib/types";
 import { cn, daysUntil } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "For you" };
@@ -29,9 +28,11 @@ function greeting() {
 
 export default async function DashboardHome() {
   const { supabase, profile } = await requireProfile();
+  const allowedCategories = getAllowedCategories(profile.preferred_categories);
+  const primaryCat = allowedCategories[0]!;
   const [matches, saved] = await Promise.all([
     getTopMatches(supabase, profile.id, 300, profile),
-    getSavedMap(supabase, profile.id),
+    getSavedMap(supabase, profile.id, profile),
   ]);
 
   const first = profile.full_name?.split(" ")[0] ?? "there";
@@ -39,7 +40,8 @@ export default async function DashboardHome() {
   const allClosing = matches
     .filter((m) => (daysUntil(m.deadline) ?? Infinity) < 7)
     .sort((a, b) => +new Date(a.deadline!) - +new Date(b.deadline!));
-  const byCat = CATEGORIES.map((c) => ({ c, n: matches.filter((m) => m.category === c).length }));
+  const byCat = allowedCategories.map((c) => ({ c, n: matches.filter((m) => m.category === c).length }));
+  const activeCatCount = byCat.filter((b) => b.n).length;
   const maxCat = Math.max(1, ...byCat.map((b) => b.n));
   const savedCount = Object.keys(saved).length;
   const ai = profile.ai_profile;
@@ -52,7 +54,7 @@ export default async function DashboardHome() {
   const closingUnique = allClosing.filter((m) => !shownIds.has(m.id)).slice(0, 6);
   for (const m of closingUnique) shownIds.add(m.id);
 
-  const categorySections = profile.preferred_categories
+  const categorySections = allowedCategories
     .map((c) => {
       const all = matches.filter((m) => m.category === c);
       const unique = all.filter((m) => !shownIds.has(m.id)).slice(0, 3);
@@ -101,7 +103,7 @@ export default async function DashboardHome() {
                 <span className="text-fg-subtle" aria-hidden="true">·</span>
                 <span>
                   {matches.length
-                    ? `${strong.length} strong matches across ${byCat.filter((b) => b.n).length} categories`
+                    ? `${strong.length} strong matches across ${activeCatCount} ${activeCatCount === 1 ? "category" : "categories"}`
                     : "We are still collecting opportunities for you"}
                 </span>
               </p>
@@ -127,8 +129,8 @@ export default async function DashboardHome() {
               <Link href="/dashboard/profile" className={buttonClass("primary")}>
                 Edit profile
               </Link>
-              <Link href="/dashboard/internships" className={buttonClass("outline")}>
-                Browse internships
+              <Link href={`/dashboard/${primaryCat}`} className={buttonClass("outline")}>
+                Browse {CATEGORY_META[primaryCat].label.toLowerCase()}
               </Link>
             </div>
           }
@@ -143,7 +145,11 @@ export default async function DashboardHome() {
                   icon={<Sparkle size={18} weight="duotone" />}
                   title="Top matches"
                   count={matches.length}
-                  sub="The highest-scoring listings across every category"
+                  sub={
+                    allowedCategories.length === 1
+                      ? `The highest-scoring ${CATEGORY_META[primaryCat].label.toLowerCase()} for you`
+                      : "The highest-scoring listings across your selected categories"
+                  }
                 />
                 <CardGrid items={topMatches} saved={saved} showCategory />
               </section>
@@ -214,9 +220,11 @@ export default async function DashboardHome() {
                         <li key={g}>{g}</li>
                       ))}
                     </ul>
-                    <Link href="/dashboard/courses" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline">
-                      Find courses <ArrowRight size={11} aria-hidden="true" />
-                    </Link>
+                    {allowedCategories.includes("courses") && (
+                      <Link href="/dashboard/courses" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline">
+                        Find courses <ArrowRight size={11} aria-hidden="true" />
+                      </Link>
+                    )}
                   </div>
                 ) : null}
               </div>

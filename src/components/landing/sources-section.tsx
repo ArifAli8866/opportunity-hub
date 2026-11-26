@@ -131,7 +131,7 @@ function Hairline({ narrow = false }: { narrow?: boolean }) {
   return (
     <div
       aria-hidden="true"
-      className={`mx-auto h-px w-full bg-border [mask-image:linear-gradient(to_right,transparent,black,transparent)] ${narrow ? "max-w-sm" : "max-w-5xl"}`}
+      className={`mx-auto h-px w-full bg-border [mask-image:linear-gradient(to_right,transparent,black,transparent)] ${narrow ? "max-w-sm" : "max-w-full"}`}
     />
   );
 }
@@ -140,8 +140,8 @@ function Row({ label, items, reverse, live, speed }: { label: string; items: Sou
   return (
     // min-w-0: the marquee track is thousands of px wide; without it the grid item stretches to fit it.
     <div className="min-w-0">
-      <p className="mb-1 text-center text-[11px] font-medium uppercase tracking-[0.16em] text-fg-subtle">{label}</p>
-      <div className="overflow-hidden py-4 [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
+      <p className="mb-0.5 text-center text-[11px] font-medium uppercase tracking-[0.16em] text-fg-subtle">{label}</p>
+      <div className="overflow-hidden py-3 [mask-image:linear-gradient(to_right,transparent,black_10%,black_90%,transparent)]">
         <InfiniteSlider gap={44} reverse={reverse} speed={speed} speedOnHover={14}>
           {items.map((s) => (
             <SourceMark key={s.name} s={s} live={live} />
@@ -158,7 +158,7 @@ export function SourcesSection() {
   const total = live.length + official.length;
 
   return (
-    <section aria-labelledby="sources-title" className="relative isolate overflow-hidden px-4 py-12 md:py-16">
+    <section aria-labelledby="sources-title" className="relative isolate overflow-hidden px-4 pb-10 pt-6 sm:px-6 md:pb-12 md:pt-8 lg:px-10 xl:px-14">
       {/* faint glow from above, like light falling on the logos */}
       <div
         aria-hidden="true"
@@ -180,16 +180,16 @@ export function SourcesSection() {
         subtitle={`${live.length} live feeds refresh automatically once a day (09:30 UTC). The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
       />
 
-      <div className="mx-auto mt-8 max-w-6xl md:mt-10">
+      <div className="mx-auto mt-6 w-full max-w-[1680px] md:mt-8">
         <Hairline narrow />
-        <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-6">
+        <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4">
           <Row label="Live feeds" items={live} live speed={38} reverse />
           <Hairline />
           <Row label="Scholarships" items={SCHOLARSHIPS} speed={32} />
           <Hairline />
           <Row label="Research, programmes, learning & contests" items={[...PROGRAMMES, ...LEARNING]} speed={36} reverse />
         </div>
-        <div className="mt-6">
+        <div className="mt-4">
           <Hairline />
         </div>
       </div>

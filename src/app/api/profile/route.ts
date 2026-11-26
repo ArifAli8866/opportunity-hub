@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { getAllowedCategories } from "@/lib/categories";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { refreshMatchesForUser } from "@/lib/sync";
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
     ...parsed.data,
     skills: dedupe(parsed.data.skills),
     interests: dedupe(parsed.data.interests),
+    preferred_categories: getAllowedCategories(parsed.data.preferred_categories),
     onboarded: true,
   };
 

@@ -7,7 +7,7 @@ import { CardGrid } from "@/components/dashboard/card-grid";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { Filters } from "@/components/dashboard/filters";
 import { buttonClass } from "@/components/ui/button";
-import { CATEGORY_META, isCategory } from "@/lib/categories";
+import { CATEGORY_META, isCategory, isCategoryAllowed } from "@/lib/categories";
 import { getSavedMap, listCategory } from "@/lib/queries";
 import { requireProfile } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,29 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]![0] : sp[k]) as string | undefined;
 
   const { supabase, profile } = await requireProfile();
+  const meta = CATEGORY_META[category];
+
+  if (!isCategoryAllowed(category, profile.preferred_categories)) {
+    return (
+      <div className="grid gap-6 sm:gap-8">
+        <EmptyState
+          title={`${meta.label} is not enabled for your portal`}
+          body={`You haven't selected ${meta.label.toLowerCase()} in your portal preferences. Enable it in your profile settings to browse and match with ${meta.label.toLowerCase()}.`}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link href="/dashboard/profile#categories" className={buttonClass("primary")}>
+                Manage portal categories
+              </Link>
+              <Link href="/dashboard" className={buttonClass("outline")}>
+                Back to For You
+              </Link>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
+
   const q = one("q")?.trim();
   const sort = one("sort");
   const remote = !!one("remote");
@@ -38,9 +61,8 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
       free,
       page: Number(one("page") ?? 1) || 1,
     }),
-    getSavedMap(supabase, profile.id),
+    getSavedMap(supabase, profile.id, profile),
   ]);
-  const meta = CATEGORY_META[category];
 
   const pageHref = (p: number) => {
     const s = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));

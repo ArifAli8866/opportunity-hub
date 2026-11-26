@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { Sparkle } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
+import type { Category } from "@/lib/types";
 import { ChatbotPanel, type ChatEntry } from "./chatbot-panel";
 import type { CardOpportunity } from "./opportunity-card";
 
@@ -49,17 +50,23 @@ export function ChatbotProvider({
   firstName,
   plan = "free",
   initialInsightsUsed = 0,
+  allowedCategories,
   children,
 }: {
   firstName: string;
   plan?: "free" | "pro";
   initialInsightsUsed?: number;
+  allowedCategories?: Category[];
   children: React.ReactNode;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const reduced = useReducedMotion();
   const onProfile = usePathname()?.startsWith("/dashboard/profile") ?? false;
-  const [activeOpportunity, setActiveOpportunity] = useState<CardOpportunity | null>(null);
+  const [rawActiveOpportunity, setActiveOpportunity] = useState<CardOpportunity | null>(null);
+  const activeOpportunity =
+    rawActiveOpportunity && allowedCategories && !allowedCategories.includes(rawActiveOpportunity.category)
+      ? null
+      : rawActiveOpportunity;
   const [insightsUsed, setInsightsUsed] = useState(initialInsightsUsed);
   const [threads, setThreads] = useState<Record<string, ChatEntry[]>>({});
   const [loadingByKey, setLoadingByKey] = useState<Record<string, boolean>>({});

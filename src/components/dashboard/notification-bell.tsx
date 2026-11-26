@@ -9,10 +9,16 @@ import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { emitNotificationSync, onNotificationSync } from "@/lib/client-events";
 import { createClient } from "@/lib/supabase/client";
-import type { Notification } from "@/lib/types";
+import type { Category, Notification } from "@/lib/types";
 import { cn, timeAgo } from "@/lib/utils";
 
-export function NotificationBell({ initialUnread }: { initialUnread: number }) {
+export function NotificationBell({
+  initialUnread,
+  allowedCategories,
+}: {
+  initialUnread: number;
+  allowedCategories: Category[];
+}) {
   const router = useRouter();
   const popoverId = useId();
   const [open, setOpen] = useState(false);
@@ -55,25 +61,34 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
     }
   }, []);
 
+  const allowedKey = allowedCategories.join(",");
+
   const fetchNotifications = useCallback(async () => {
     setLoadError(null);
     try {
+      const allowedSet = new Set(allowedKey.split(",").filter(Boolean));
       const { data, error } = await createClient()
         .from("notifications")
-        .select("*")
+        .select("*, opportunity:opportunities(category)")
         .order("created_at", { ascending: false })
-        .limit(8);
+        .limit(40);
       if (error) {
         setLoadError("Could not load notifications.");
         setItems([]);
         return;
       }
-      setItems((data as Notification[]) ?? []);
+      const filtered = ((data ?? []) as Array<Notification & { opportunity?: { category?: Category } | Array<{ category?: Category }> | null }>)
+        .filter((n) => {
+          const opp = Array.isArray(n.opportunity) ? n.opportunity[0] : n.opportunity;
+          return !opp?.category || allowedSet.has(opp.category);
+        })
+        .slice(0, 8);
+      setItems(filtered);
     } catch {
       setLoadError("Could not reach the server. Please try again.");
       setItems([]);
     }
-  }, []);
+  }, [allowedKey]);
 
   useEffect(() => {
     if (!open) return;

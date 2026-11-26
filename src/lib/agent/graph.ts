@@ -4,6 +4,7 @@ import { AIMessage, HumanMessage, SystemMessage, type BaseMessage } from "@langc
 import { END, START, StateGraph } from "@langchain/langgraph";
 import { ToolNode } from "@langchain/langgraph/prebuilt";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { getAllowedCategories } from "@/lib/categories";
 import { GEMINI_MODELS, getGeminiApiKeys, type ChatMessage } from "@/lib/gemini";
 import { parseStructuredDescription } from "@/lib/opportunity-schema";
 import type { Profile } from "@/lib/types";
@@ -16,10 +17,12 @@ const RETRY_DELAY_MS = 1_200;
 
 const SYSTEM_PROMPT = [
   "You are **Wayfind Assistant**, a professional, personalized opportunity advisor. Understand the user's queries and use their profile, conversation history, and available opportunity data to provide relevant guidance. Help them explore opportunities, evaluate their skills and eligibility, identify gaps, and suggest improvements when asked. Answer only what the user asks—be concise, accurate, and never invent information. Don't overwhelm them with unsolicited details. End with one natural, relevant follow-up question to guide their next step.",
-  "Tool guidance: Decide automatically whether you can answer directly from the context below or need to call a database tool. Use `search_opportunities` to find live internships, jobs, hackathons, scholarships, research programs, courses, competitions or events (DevFests, workshops, meetups) and include clickable Markdown links (`[Title](url)`) when recommending where to apply. Use `get_opportunity_details` for full listing descriptions, `get_top_matches` for best matches, `get_user_profile` for full resume/experience details, `get_saved_opportunities` to check saved/applied items, `save_opportunity` only when the user asks to save/bookmark/mark applied/unsave a listing, and `get_recent_notifications` for recent alerts. You may call tools across multiple steps if needed, then give a concise final answer.",
+  "Portal access rule: Strictly respect the user's enabled portal categories (`allowed_categories` in the profile summary). Only search, recommend, or discuss opportunities within those categories. If the user asks about a category that is not enabled, let them know it is currently disabled in their portal and that they can turn it on under Profile -> Portal categories.",
+  "Tool guidance: Decide automatically whether you can answer directly from the context below or need to call a database tool. Use `search_opportunities` to find live opportunities within the user's enabled categories and include clickable Markdown links (`[Title](url)`) when recommending where to apply. Use `get_opportunity_details` for full listing descriptions, `get_top_matches` for best matches, `get_user_profile` for full resume/experience details, `get_saved_opportunities` to check saved/applied items, `save_opportunity` only when the user asks to save/bookmark/mark applied/unsave a listing, and `get_recent_notifications` for recent alerts. You may call tools across multiple steps if needed, then give a concise final answer.",
 ].join("\n\n");
 
 function buildCompactContext(profile: Profile, attachedOpportunity?: AttachedOpportunity | null): string {
+  const allowedCategories = getAllowedCategories(profile.preferred_categories);
   const summary = {
     full_name: profile.full_name,
     user_type: profile.user_type,
@@ -30,7 +33,8 @@ function buildCompactContext(profile: Profile, attachedOpportunity?: AttachedOpp
     goals: profile.goals,
     skills: profile.skills.slice(0, 20),
     interests: profile.interests.slice(0, 10),
-    preferred_categories: profile.preferred_categories,
+    preferred_categories: allowedCategories,
+    allowed_categories: allowedCategories,
   };
 
   const blocks = [`USER PROFILE SUMMARY:\n${JSON.stringify(summary)}`];

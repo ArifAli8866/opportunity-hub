@@ -1,4 +1,4 @@
-import type { Category } from "./types";
+import { CATEGORIES, type Category } from "./types";
 
 export const CATEGORY_META: Record<
   Category,
@@ -81,4 +81,18 @@ export const CATEGORY_META: Record<
 
 export function isCategory(v: string): v is Category {
   return v in CATEGORY_META;
+}
+
+/**
+ * Returns the user's selected/accessible portal categories in canonical order.
+ * Falls back to all categories only if a legacy profile has no valid categories saved.
+ */
+export function getAllowedCategories(preferred?: readonly string[] | null): Category[] {
+  const valid = new Set((preferred ?? []).filter((c): c is Category => isCategory(c)));
+  if (valid.size === 0) return [...CATEGORIES];
+  return CATEGORIES.filter((c) => valid.has(c));
+}
+
+export function isCategoryAllowed(category: Category, preferred?: readonly string[] | null): boolean {
+  return getAllowedCategories(preferred).includes(category);
 }

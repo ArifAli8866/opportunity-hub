@@ -1,10 +1,9 @@
 "use client";
 
-// Pricing (after the 21st.dev "pricing" block): three cards with the popular one in the
-// middle, lifted and outlined; on desktop the side cards settle in slightly smaller,
-// tilted toward the centre. A Monthly / Annual switch rolls the prices (NumberFlow) and
-// bursts emerald confetti when annual is turned on. Built on the project's own pieces
-// (motion, phosphor icons, theme tokens) rather than shadcn/radix/lucide.
+// Pricing: two side-by-side cards (Free and Pro), with Pro highlighted and outlined.
+// A Monthly / Annual switch rolls the prices (NumberFlow) and bursts emerald confetti
+// when annual is turned on. Built on the project's own pieces (motion, phosphor icons,
+// theme tokens) rather than shadcn/radix/lucide.
 
 import { ArrowRight, Check, Star } from "@phosphor-icons/react";
 import NumberFlow from "@number-flow/react";
@@ -18,10 +17,10 @@ import { cn } from "@/lib/utils";
 type Plan = {
   id: string;
   name: string;
-  /** Monthly price in USD; null = custom. */
-  monthly: number | null;
+  /** Monthly price in USD. */
+  monthly: number;
   /** Per-month price when billed annually. */
-  yearly: number | null;
+  yearly: number;
   note: { monthly: string; yearly: string };
   features: string[];
   description: string;
@@ -70,42 +69,14 @@ const PLANS: Plan[] = [
     popular: true,
     badge: "Coming soon",
   },
-  {
-    id: "campus",
-    name: "Campus & partners",
-    monthly: null,
-    yearly: null,
-    note: { monthly: "tailored to you", yearly: "tailored to you" },
-    features: [
-      "We list your events, hackathons and programmes",
-      "Shown to students whose profile matches",
-      "Reach students across Pakistan and beyond",
-      "A direct line to the Wayfind team",
-    ],
-    description: "For universities, societies and organisers.",
-    cta: "Contact us",
-    href: "#contact",
-  },
 ];
 
 const EMERALD = ["#10b981", "#34d399", "#6ee7b7", "#a7f3d0", "#047857"];
 
 const noop = () => () => {};
-function useIsDesktop() {
-  return useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia("(min-width: 768px)");
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia("(min-width: 768px)").matches,
-    () => false,
-  );
-}
 
 export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
   const [annual, setAnnual] = useState(false);
-  const isDesktop = useIsDesktop();
   const switchRef = useRef<HTMLButtonElement>(null);
   const reduced = useSyncExternalStore(noop, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
 
@@ -130,7 +101,7 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
   };
 
   return (
-    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden px-4 pb-12 pt-6 md:pb-16 md:pt-8">
+    <section id="pricing" aria-labelledby="pricing-title" className="relative isolate scroll-mt-20 overflow-hidden px-4 pb-10 pt-4 sm:px-6 md:pb-12 md:pt-6 lg:px-10 xl:px-14">
       {/* soft accent wash behind the cards */}
       <div
         aria-hidden="true"
@@ -155,7 +126,7 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
       />
 
       {/* Billing switch */}
-      <div className="mt-10 flex flex-wrap items-center justify-center gap-3 text-sm font-medium">
+      <div className="mt-7 flex flex-wrap items-center justify-center gap-3 text-sm font-medium">
         <span className={cn("transition-colors", annual ? "text-fg-muted" : "text-fg")}>Monthly ($4/mo)</span>
         <button
           ref={switchRef}
@@ -181,32 +152,19 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
       </div>
 
       {/* Cards */}
-      <div className="mx-auto mt-12 grid max-w-6xl grid-cols-1 gap-5 [perspective:1400px] md:grid-cols-3 md:items-center md:gap-4">
+      <div className="mx-auto mt-8 grid w-full max-w-5xl grid-cols-1 gap-6 md:grid-cols-2 md:items-stretch">
         {PLANS.map((plan, index) => {
-          const side = index !== 1;
           const price = annual ? plan.yearly : plan.monthly;
           return (
             <motion.div
               key={plan.id}
-              initial={reduced ? false : { y: 40, opacity: 1 }}
-              whileInView={
-                isDesktop && !reduced
-                  ? {
-                      y: plan.popular ? -20 : 0,
-                      opacity: 1,
-                      x: index === 2 ? -30 : index === 0 ? 30 : 0,
-                      scale: side ? 0.94 : 1,
-                      rotateY: index === 0 ? 10 : index === 2 ? -10 : 0,
-                    }
-                  : { y: 0 }
-              }
+              initial={reduced ? false : { y: 24, opacity: 0 }}
+              whileInView={{ y: 0, opacity: 1 }}
               viewport={{ once: true, margin: "-10% 0px" }}
-              transition={{ type: "spring", stiffness: 100, damping: 30, delay: reduced ? 0 : 0.2, opacity: { duration: 0.4 } }}
+              transition={{ type: "spring", stiffness: 120, damping: 24, delay: reduced ? 0 : index * 0.08 }}
               className={cn(
-                "relative flex flex-col rounded-[1.75rem] bg-surface p-7 text-center shadow-[var(--shadow)]",
-                plan.popular ? "z-10 ring-2 ring-accent" : "z-0 ring-1 ring-border md:mt-5",
-                index === 0 && "origin-right",
-                index === 2 && "origin-left",
+                "relative flex flex-col rounded-[1.75rem] bg-surface p-7 text-center shadow-[var(--shadow)] md:p-8",
+                plan.popular ? "z-10 ring-2 ring-accent" : "z-0 ring-1 ring-border",
               )}
             >
               {plan.popular && (
@@ -227,19 +185,15 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
 
                 <div className="mt-6 flex items-center justify-center gap-x-2">
                   <span className="text-5xl font-bold tracking-tight">
-                    {price === null ? (
-                      "Custom"
-                    ) : (
-                      <NumberFlow
-                        value={price}
-                        format={{ style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 0 }}
-                        transformTiming={{ duration: 500, easing: "ease-out" }}
-                        willChange
-                        className="tabular-nums"
-                      />
-                    )}
+                    <NumberFlow
+                      value={price}
+                      format={{ style: "currency", currency: "USD", minimumFractionDigits: 0, maximumFractionDigits: 0 }}
+                      transformTiming={{ duration: 500, easing: "ease-out" }}
+                      willChange
+                      className="tabular-nums"
+                    />
                   </span>
-                  {price !== null && price > 0 && (
+                  {price > 0 && (
                     <span className="text-sm font-semibold leading-6 tracking-wide text-fg-muted">/ month</span>
                   )}
                 </div>
@@ -278,7 +232,7 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
         })}
       </div>
 
-      <p className="mx-auto mt-10 max-w-lg text-center text-sm leading-relaxed text-fg-muted">
+      <p className="mx-auto mt-7 max-w-xl text-center text-sm leading-relaxed text-fg-muted">
         Prices in USD. Free accounts include 5 new AI fit analyses per day (previously analyzed listings remain saved and free to reopen). Pro ($4/mo or $36 billed yearly) isn’t live yet, so nobody is charged today.
       </p>
     </section>

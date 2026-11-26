@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { streamWayfindAgent } from "@/lib/agent/graph";
+import { isCategoryAllowed } from "@/lib/categories";
 import { buildMatcher } from "@/lib/matching";
 import { createClient } from "@/lib/supabase/server";
 import type { Opportunity, Profile } from "@/lib/types";
@@ -142,6 +143,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Opportunity not found" }, { status: 404 });
     }
     const opp = oppData as Opportunity;
+    if (!isCategoryAllowed(opp.category, profile.preferred_categories)) {
+      return NextResponse.json(
+        { error: "This opportunity belongs to a category not enabled in your portal." },
+        { status: 403 },
+      );
+    }
     const computed = typeof score === "number" ? { score, reasons: reasons ?? [] } : buildMatcher(profile)(opp);
     opportunity = { ...opp, score: computed.score, reasons: reasons?.length ? reasons : computed.reasons };
   }

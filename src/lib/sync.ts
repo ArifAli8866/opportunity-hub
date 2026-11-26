@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { getAllowedCategories } from "./categories";
 import { buildMatcher, type MatchableOpportunity } from "./matching";
 import { DEFAULT_GEMINI_BATCH_SIZE, enrichOpportunityBatch } from "./opportunity-enrich";
 import { parseStructuredDescription } from "./opportunity-schema";
@@ -378,7 +379,8 @@ export async function refreshMatchesForUser(
   profile: Profile,
   opportunities?: MatchableOpportunity[],
 ) {
-  const opps = opportunities ?? (await loadActiveOpportunities(admin));
+  const allowed = new Set(getAllowedCategories(profile.preferred_categories));
+  const opps = (opportunities ?? (await loadActiveOpportunities(admin))).filter((o) => allowed.has(o.category));
   const evaluate = buildMatcher(profile);
 
   const scored = opps

@@ -28,7 +28,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import { CATEGORY_META } from "@/lib/categories";
 import { onNotificationSync } from "@/lib/client-events";
 import { SITE } from "@/lib/site";
-import { CATEGORIES } from "@/lib/types";
+import type { Category } from "@/lib/types";
 import { useDialog } from "@/lib/use-dialog";
 import { cn } from "@/lib/utils";
 
@@ -82,7 +82,7 @@ function useSyncedUnread(initialUnread: number) {
   return unread;
 }
 
-function useNav(unread: number, compact = false) {
+function useNav(unread: number, allowedCategories: Category[], compact = false) {
   const path = usePathname();
   const iconSize = compact ? 16 : 20;
   const main: NavItem[] = [
@@ -90,7 +90,7 @@ function useNav(unread: number, compact = false) {
     { href: "/dashboard/saved", label: "Saved", icon: <BookmarkSimple size={iconSize} /> },
     { href: "/dashboard/notifications", label: "Notifications", icon: <Bell size={iconSize} />, badge: unread },
   ];
-  const cats: NavItem[] = CATEGORIES.map((c) => ({
+  const cats: NavItem[] = allowedCategories.map((c) => ({
     href: `/dashboard/${c}`,
     label: CATEGORY_META[c].label,
     icon: <CategoryIcon category={c} className={compact ? "size-[15px]" : "size-[18px]"} />,
@@ -162,7 +162,7 @@ function MainLinks({
   onNavigate?: () => void;
   pillId: string;
 }) {
-  const { main, isActive } = useNav(unread, compact);
+  const { main, isActive } = useNav(unread, [], compact);
   return (
     <div className={cn("grid", compact ? "gap-0.5" : "gap-1")}>
       {main.map((i) => {
@@ -204,16 +204,18 @@ function MainLinks({
 
 function ExploreTree({
   unread,
+  allowedCategories,
   compact = false,
   onNavigate,
   pillId,
 }: {
   unread: number;
+  allowedCategories: Category[];
   compact?: boolean;
   onNavigate?: () => void;
   pillId: string;
 }) {
-  const { cats, isActive, inExplore } = useNav(unread, compact);
+  const { cats, isActive, inExplore } = useNav(unread, allowedCategories, compact);
   const [open, setOpen] = useState(true);
   const listId = `${pillId}-explore-list`;
   return (
@@ -300,8 +302,16 @@ function ExploreTree({
 }
 
 /** Collapsed rail: the Explore icon opens a flyout with the categories. */
-function ExploreRail({ unread, pillId }: { unread: number; pillId: string }) {
-  const { cats, isActive, inExplore } = useNav(unread);
+function ExploreRail({
+  unread,
+  allowedCategories,
+  pillId,
+}: {
+  unread: number;
+  allowedCategories: Category[];
+  pillId: string;
+}) {
+  const { cats, isActive, inExplore } = useNav(unread, allowedCategories);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -488,7 +498,11 @@ function focusHeaderSearch() {
 // ---------------------------------------------------------------------------
 // Desktop panel
 // ---------------------------------------------------------------------------
-export function Sidebar({ unread: initialUnread, ...user }: { unread: number } & UserProps) {
+export function Sidebar({
+  unread: initialUnread,
+  allowedCategories,
+  ...user
+}: { unread: number; allowedCategories: Category[] } & UserProps) {
   const unread = useSyncedUnread(initialUnread);
   const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
 
@@ -551,7 +565,11 @@ export function Sidebar({ unread: initialUnread, ...user }: { unread: number } &
           <MainLinks unread={unread} collapsed={collapsed} pillId="nav-active" />
           <div className="my-5 h-px bg-border" />
           <SectionLabel collapsed={collapsed}>{collapsed ? "More" : "Explore"}</SectionLabel>
-          {collapsed ? <ExploreRail unread={unread} pillId="nav-active" /> : <ExploreTree unread={unread} pillId="nav-active" />}
+          {collapsed ? (
+            <ExploreRail unread={unread} allowedCategories={allowedCategories} pillId="nav-active" />
+          ) : (
+            <ExploreTree unread={unread} allowedCategories={allowedCategories} pillId="nav-active" />
+          )}
         </nav>
 
         {/* Profile */}
@@ -566,7 +584,11 @@ export function Sidebar({ unread: initialUnread, ...user }: { unread: number } &
 // ---------------------------------------------------------------------------
 // Phone / tablet drawer (accessible dialog + focus trap + scroll lock + Escape)
 // ---------------------------------------------------------------------------
-export function MobileNav({ unread: initialUnread, ...user }: { unread: number } & UserProps) {
+export function MobileNav({
+  unread: initialUnread,
+  allowedCategories,
+  ...user
+}: { unread: number; allowedCategories: Category[] } & UserProps) {
   const unread = useSyncedUnread(initialUnread);
   const [open, setOpen] = useState(false);
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
@@ -641,7 +663,7 @@ export function MobileNav({ unread: initialUnread, ...user }: { unread: number }
                     <MainLinks unread={unread} collapsed={false} compact onNavigate={close} pillId="nav-active-mobile" />
                     <div className="my-3.5 h-px bg-border/80" />
                     <SectionLabel collapsed={false} compact>Explore</SectionLabel>
-                    <ExploreTree unread={unread} compact onNavigate={close} pillId="nav-active-mobile" />
+                    <ExploreTree unread={unread} allowedCategories={allowedCategories} compact onNavigate={close} pillId="nav-active-mobile" />
                   </nav>
                   <div className="shrink-0 border-t border-border px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5">
                     <ProfileCard user={user} collapsed={false} compact onNavigate={close} />

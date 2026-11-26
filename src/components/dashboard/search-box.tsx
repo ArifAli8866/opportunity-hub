@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CategoryIcon } from "@/components/category-icon";
 import { CATEGORY_META, isCategory } from "@/lib/categories";
-import { CATEGORIES, type Category } from "@/lib/types";
+import type { Category } from "@/lib/types";
 import { useHeaderVisible } from "@/lib/use-scroll-direction";
 import { cn } from "@/lib/utils";
 
@@ -20,9 +20,11 @@ function categoryFromPath(pathname: string | null): Category | null {
  */
 function CategoryDropdown({
   value,
+  options,
   onChange,
 }: {
   value: Category;
+  options: Category[];
   onChange: (c: Category) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -87,7 +89,7 @@ function CategoryDropdown({
             transition={{ duration: 0.14 }}
             className="absolute right-0 top-full z-50 mt-2 grid w-48 gap-0.5 rounded-2xl border border-border bg-surface p-1.5 shadow-[0_18px_40px_-14px_oklch(0.15_0.02_260/0.28)] dark:shadow-[0_18px_40px_-14px_rgba(0,0,0,0.75)]"
           >
-            {CATEGORIES.map((c) => {
+            {options.map((c) => {
               const selected = c === value;
               return (
                 <li key={c} role="option" aria-selected={selected}>
@@ -121,20 +123,27 @@ function CategoryDropdown({
 
 /** Global header search input with single clean border and themed category dropdown. */
 export function SearchBox({
+  allowedCategories,
   className,
   onSearch,
   autoFocus,
   inputId,
 }: {
+  allowedCategories: Category[];
   className?: string;
   onSearch?: () => void;
   autoFocus?: boolean;
   inputId?: string;
-} = {}) {
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [q, setQ] = useState("");
-  const [cat, setCat] = useState<Category>(() => categoryFromPath(pathname) ?? "internships");
+  const [cat, setCat] = useState<Category>(() => {
+    const fromPath = categoryFromPath(pathname);
+    if (fromPath && allowedCategories.includes(fromPath)) return fromPath;
+    return allowedCategories[0] ?? "internships";
+  });
+  const activeCat = allowedCategories.includes(cat) ? cat : (allowedCategories[0] ?? cat);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -151,7 +160,7 @@ export function SearchBox({
       onSubmit={(e) => {
         e.preventDefault();
         const trimmed = q.trim();
-        router.push(trimmed ? `/dashboard/${cat}?q=${encodeURIComponent(trimmed)}` : `/dashboard/${cat}`);
+        router.push(trimmed ? `/dashboard/${activeCat}?q=${encodeURIComponent(trimmed)}` : `/dashboard/${activeCat}`);
         onSearch?.();
       }}
       className={cn(
@@ -184,7 +193,7 @@ export function SearchBox({
           <X size={13} weight="bold" />
         </button>
       )}
-      <CategoryDropdown value={cat} onChange={setCat} />
+      <CategoryDropdown value={activeCat} options={allowedCategories} onChange={setCat} />
     </form>
   );
 }
@@ -198,9 +207,11 @@ export function SearchBox({
  *   so it never overlaps page headings or adds extra nested borders.
  */
 export function DashboardHeader({
+  allowedCategories,
   left,
   right,
 }: {
+  allowedCategories: Category[];
   left: React.ReactNode;
   right: React.ReactNode;
 }) {
@@ -279,7 +290,7 @@ export function DashboardHeader({
               <span className="hidden sm:inline">Search</span>
             </button>
 
-            <SearchBox className="hidden max-w-xl md:flex" />
+            <SearchBox allowedCategories={allowedCategories} className="hidden max-w-xl md:flex" />
           </>
         )}
 
@@ -298,7 +309,7 @@ export function DashboardHeader({
             className="overflow-visible border-t border-border/70 md:hidden"
           >
             <div className="px-3 py-2.5 sm:px-4">
-              <SearchBox autoFocus onSearch={() => setMobileSearchOpen(false)} />
+              <SearchBox allowedCategories={allowedCategories} autoFocus onSearch={() => setMobileSearchOpen(false)} />
             </div>
           </motion.div>
         )}
