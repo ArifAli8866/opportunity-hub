@@ -39,7 +39,7 @@ const PLANS: Plan[] = [
     note: { monthly: "Free forever · no card needed", yearly: "Free forever · no card needed" },
     features: [
       "All eight categories, every source",
-      "Resume analysis with Gemini",
+      "Smart CV & resume analysis",
       "Match scores for every listing",
       "In-app notifications for new matches",
       "Save and track applications",

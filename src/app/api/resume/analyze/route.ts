@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { analyzeResume } from "@/lib/gemini";
+import { analyzeResume, hasGeminiConfigured } from "@/lib/gemini";
 import {
   extractResumeText,
   getResumeExtension,
@@ -11,27 +11,9 @@ export const maxDuration = 120;
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
-function parseInterests(formData: FormData): string[] | undefined {
-  const raw = formData.getAll("interests").filter((v): v is string => typeof v === "string");
-  if (!raw.length) return undefined;
-  if (raw.length === 1) {
-    try {
-      const parsed = JSON.parse(raw[0]);
-      if (Array.isArray(parsed)) {
-        const list = parsed.filter((x): x is string => typeof x === "string" && x.trim().length > 0);
-        return list.length ? list : undefined;
-      }
-    } catch {
-      // Treat as single interest string
-    }
-  }
-  const list = raw.map((s) => s.trim()).filter(Boolean);
-  return list.length ? list : undefined;
-}
-
 /**
  * Extracts pure text in memory from an uploaded .pdf, .doc, or .docx resume
- * (without saving the file anywhere) and sends only the extracted text to Gemini.
+ * (without saving the file anywhere) and extracts only the exact structured fields.
  */
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
@@ -65,10 +47,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "File is over the 10 MB limit." }, { status: 413 });
   }
 
-  const goalsRaw = formData.get("goals");
-  const goals = typeof goalsRaw === "string" && goalsRaw.trim() ? goalsRaw.trim() : undefined;
-  const interests = parseInterests(formData);
-
   const buf = Buffer.from(await file.arrayBuffer());
 
   let extractedText: string;
@@ -93,21 +71,24 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const analysis = await analyzeResume(extractedText, { goals, interests });
+    const analysis = await analyzeResume(extractedText);
 
     await supabase
       .from("profiles")
-      .update({ resume_path: null, resume_summary: analysis.summary, ai_profile: analysis })
+      .update({ resume_path: null, resume_summary: null, ai_profile: analysis })
       .eq("id", user.id);
 
     return NextResponse.json({ analysis });
   } catch (err) {
     console.error("resume analysis failed", err);
-    const msg = String(err);
-    const status = /API key|GEMINI_API_KEY/i.test(msg) ? 500 : 502;
+    const unconfigured = !hasGeminiConfigured();
     return NextResponse.json(
-      { error: status === 500 ? "AI is not configured on the server" : "The AI could not analyze this resume. Please try again." },
-      { status },
+      {
+        error: unconfigured
+          ? "AI is not configured on the server"
+          : "Could not analyze this CV right now. Please try again in a moment.",
+      },
+      { status: unconfigured ? 500 : 502 },
     );
   }
 }

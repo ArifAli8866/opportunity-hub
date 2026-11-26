@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Sparkle } from "@phosphor-icons/react";
+import { Compass } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import type { Category } from "@/lib/types";
@@ -14,6 +14,7 @@ type SaveStatus = "saved" | "applied" | null;
 
 type OpenOpportunityOptions = {
   autoAnalyze?: boolean;
+  initialPrompt?: string;
   status?: SaveStatus;
   onStatusChange?: (next: SaveStatus) => void;
 };
@@ -254,8 +255,15 @@ export function ChatbotProvider({
       const alreadyLoaded = loadedKeysRef.current.has(key);
       const localExisting = threadsRef.current[key] ?? [];
 
+      const customPrompt = options?.initialPrompt?.trim();
+
       if (alreadyLoaded) {
-        if (localExisting.length === 0 && options?.autoAnalyze !== false) {
+        if (customPrompt) {
+          const userMsg: ChatEntry = { id: makeId(), role: "user", content: customPrompt };
+          const nextHistory = [...localExisting, userMsg];
+          updateThread(key, () => nextHistory);
+          void runStreamingRequest(key, opp, nextHistory, false);
+        } else if (localExisting.length === 0 && options?.autoAnalyze !== false) {
           const seed: ChatEntry = { id: makeId(), role: "user", content: AUTO_FIT_PROMPT, hidden: true };
           const nextHistory = [seed];
           updateThread(key, () => nextHistory);
@@ -266,6 +274,13 @@ export function ChatbotProvider({
 
       setLoadingByKey((prev) => ({ ...prev, [key]: true }));
       void loadThreadHistory(key, opp.id).then((saved) => {
+        if (customPrompt) {
+          const userMsg: ChatEntry = { id: makeId(), role: "user", content: customPrompt };
+          const nextHistory = [...saved, userMsg];
+          updateThread(key, () => nextHistory);
+          void runStreamingRequest(key, opp, nextHistory, false);
+          return;
+        }
         if (saved.length > 0) {
           setLoadingByKey((prev) => ({ ...prev, [key]: false }));
           return;
@@ -375,7 +390,7 @@ export function ChatbotProvider({
             className="group fixed bottom-5 right-5 z-40 hidden items-center gap-2 rounded-full bg-fg py-2.5 pl-3 pr-4 text-[13px] font-medium text-bg shadow-[0_14px_32px_-10px_rgba(0,0,0,0.35)] transition-[opacity,transform] hover:opacity-95 active:scale-[0.98] lg:inline-flex"
           >
             <span className="relative grid size-6 place-items-center rounded-full bg-accent text-accent-fg">
-              <Sparkle size={13} weight="fill" aria-hidden="true" />
+              <Compass size={14} weight="fill" aria-hidden="true" />
               {activeOpportunity && (
                 <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-warn ring-2 ring-fg" />
               )}
@@ -418,7 +433,7 @@ export function ChatbotHeaderButton() {
       aria-expanded={isOpen}
       className="relative inline-flex h-10 items-center gap-1.5 rounded-xl bg-bg-subtle px-2.5 text-[13px] font-medium text-fg ring-1 ring-border transition-colors hover:bg-surface-2 active:scale-[0.98] sm:px-3"
     >
-      <Sparkle size={15} weight="duotone" className="text-accent-ink" aria-hidden="true" />
+      <Compass size={16} weight="duotone" className="text-accent-ink" aria-hidden="true" />
       <span className="hidden sm:inline">Assistant</span>
       {activeOpportunity && <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />}
     </button>

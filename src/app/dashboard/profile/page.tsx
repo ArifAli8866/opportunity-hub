@@ -1,4 +1,4 @@
-import { BookmarkSimple, FileText, MapPin, Sparkle, Tag } from "@phosphor-icons/react/dist/ssr";
+import { BookmarkSimple, Compass, FileText, MapPin, Tag } from "@phosphor-icons/react/dist/ssr";
 import type { Metadata } from "next";
 import { ProfileAvatarButton } from "@/components/dashboard/profile-avatar-button";
 import { ProfileEditor } from "@/components/dashboard/profile-editor";
@@ -63,10 +63,10 @@ export default async function ProfilePage() {
               </span>
             </div>
             <p className="mt-1 truncate text-sm text-fg-muted">{profile.email}</p>
-            {(profile.headline || profile.ai_profile?.headline) && (
+            {(profile.goals || profile.education) && (
               <p className="mt-3 flex max-w-3xl items-start gap-1.5 text-[15px] leading-relaxed">
-                <Sparkle size={15} weight="fill" className="mt-1 shrink-0 text-accent" aria-hidden="true" />
-                <span className="min-w-0 break-words">{profile.headline || profile.ai_profile?.headline}</span>
+                <Compass size={16} weight="duotone" className="mt-1 shrink-0 text-accent" aria-hidden="true" />
+                <span className="min-w-0 break-words">{profile.goals || profile.education}</span>
               </p>
             )}
           </div>

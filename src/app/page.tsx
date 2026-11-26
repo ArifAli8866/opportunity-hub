@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { ContactSection } from "@/components/landing/contact-section";
 import { CategoriesSection } from "@/components/landing/categories-section";
 import { Hero } from "@/components/landing/hero";
@@ -18,7 +19,7 @@ import { CATEGORIES, type Category } from "@/lib/types";
 const PREVIEW_CATEGORIES: Category[] = ["hackathons", "events", "research", "competitions", "scholarships"];
 
 async function getLandingData() {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return { signedIn: false, counts: null, preview: null };
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return { counts: null, preview: null };
   try {
     const supabase = await createClient();
     const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000));
@@ -26,8 +27,7 @@ async function getLandingData() {
     const nowIso = new Date().toISOString();
     const open = <T extends { or: (f: string) => T }>(q: T) =>
       q.or(`deadline.is.null,deadline.gt.${nowIso}`).or(`ends_at.is.null,ends_at.gt.${nowIso}`);
-    const [{ data: auth }, previewRows, ...counts] = await Promise.race([timeout, Promise.all([
-      supabase.auth.getUser(),
+    const [previewRows, ...counts] = await Promise.race([timeout, Promise.all([
       Promise.all(
         PREVIEW_CATEGORIES.map((c) =>
           open(
@@ -65,14 +65,29 @@ async function getLandingData() {
         cat: o.category,
         where: o.is_remote && !/online|remote/i.test(o.location ?? "") ? "Remote" : (o.location ?? "Online").split(",").slice(-2).join(",").trim(),
       }));
-    return { signedIn: !!auth.user, counts: total > 0 ? map : null, preview: preview.length >= 3 ? preview : null };
+    return { counts: total > 0 ? map : null, preview: preview.length >= 3 ? preview : null };
   } catch {
-    return { signedIn: false, counts: null, preview: null };
+    return { counts: null, preview: null };
   }
 }
 
 export default async function Home() {
-  const { signedIn, counts, preview } = await getLandingData();
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("onboarded")
+        .eq("id", user.id)
+        .maybeSingle();
+      redirect(profile?.onboarded ? "/dashboard" : "/onboarding");
+    }
+  }
+
+  const { counts, preview } = await getLandingData();
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
 
   return (
@@ -87,7 +102,7 @@ export default async function Home() {
       <SourcesSection />
 
       {/* How it works */}
-      <HowItWorksCanvas signedIn={signedIn} />
+      <HowItWorksCanvas signedIn={false} />
 
       {/* Categories */}
       <CategoriesSection counts={counts} />

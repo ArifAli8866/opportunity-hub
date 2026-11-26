@@ -14,12 +14,12 @@ import {
   Prohibit,
   Repeat,
   ShieldCheck,
-  Sparkle,
   WarningCircle,
   type Icon,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CategoryArt } from "@/components/category-art";
@@ -100,6 +100,7 @@ type Status = "saved" | "applied" | null;
 export function OpportunityCard({
   opp,
   initialStatus = null,
+  showCategory = false,
   index = 0,
 }: {
   opp: CardOpportunity;
@@ -183,9 +184,10 @@ export function OpportunityCard({
     void updateSaved(status === "applied" ? "saved" : "applied");
   };
 
-  const openInChatbot = () => {
+  const openInChatbot = (initialPrompt?: string) => {
     openWithOpportunity(opp, {
-      autoAnalyze: true,
+      autoAnalyze: !initialPrompt,
+      initialPrompt,
       status,
       onStatusChange: (next) => {
         void updateSaved(next);
@@ -201,7 +203,7 @@ export function OpportunityCard({
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 140, damping: 20, delay: Math.min(index, 12) * 0.03 }}
-      className="group relative isolate flex flex-col overflow-hidden rounded-[1.5rem] border border-border bg-surface px-4 pb-4 pt-11 shadow-[0_1px_2px_oklch(0.2_0.01_260/0.05),0_10px_24px_-18px_oklch(0.2_0.01_260/0.22)] transition-[border-color,box-shadow] duration-300 hover:border-border-strong hover:shadow-[0_2px_4px_oklch(0.2_0.01_260/0.06),0_18px_36px_-18px_oklch(0.2_0.01_260/0.3)] dark:shadow-[0_1px_2px_oklch(0_0_0/0.35),0_12px_28px_-18px_oklch(0_0_0/0.7)] dark:hover:shadow-[0_2px_4px_oklch(0_0_0/0.4),0_20px_40px_-18px_oklch(0_0_0/0.8)] sm:px-5 sm:pb-5"
+      className="group relative isolate flex flex-col overflow-hidden rounded-[1.5rem] border border-border bg-surface px-4 pb-4 pt-12 shadow-[0_1px_2px_oklch(0.2_0.01_260/0.05),0_10px_24px_-18px_oklch(0.2_0.01_260/0.22)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-accent/55 hover:shadow-[0_4px_10px_oklch(0.2_0.01_260/0.07),0_20px_38px_-18px_oklch(0.2_0.01_260/0.32)] dark:shadow-[0_1px_2px_oklch(0_0_0/0.35),0_12px_28px_-18px_oklch(0_0_0/0.7)] dark:hover:shadow-[0_4px_10px_oklch(0_0_0/0.45),0_22px_42px_-18px_oklch(0_0_0/0.82)] sm:px-5 sm:pb-5"
     >
       {/* Subtle shading */}
       <div
@@ -219,33 +221,34 @@ export function OpportunityCard({
         <CategoryArt category={kind} />
       </div>
 
-      {/* Corner category tag */}
-      <span
-        title={CATEGORY_META[kind].blurb}
-        className="absolute right-0 top-0 z-10 inline-flex max-w-[82%] items-center gap-2 rounded-bl-2xl border-b border-l border-border/80 bg-surface/75 py-1 pl-1.5 pr-3.5 text-[11px] leading-none text-fg-muted shadow-[0_6px_16px_-12px_oklch(0.15_0.01_260/0.45)] backdrop-blur-md"
+      {/* Clear, clickable portal section badge at top of card */}
+      <Link
+        href={`/dashboard/${opp.category}`}
+        title={`Browse all in ${CATEGORY_META[opp.category].label}`}
+        className="absolute left-4 top-3 z-10 inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-accent/25 bg-accent-soft/75 py-1 pl-2 pr-3 text-[11.5px] leading-none text-accent-ink transition-colors hover:border-accent hover:bg-accent-soft sm:left-5"
       >
-        <span className="grid size-[22px] shrink-0 place-items-center rounded-lg bg-accent-soft">
-          <CategoryIcon category={kind} weight="bold" className="size-3 text-accent-ink" />
-        </span>
-        <span className="font-semibold text-accent-ink">{CATEGORY_META[kind].short}</span>
-        <span aria-hidden="true" className="text-fg-subtle">·</span>
-        <span className="truncate">{CATEGORY_META[kind].tagline}</span>
-      </span>
+        <CategoryIcon category={opp.category} weight="bold" className="size-3.5 shrink-0 text-accent-ink" />
+        <span className="font-semibold tracking-tight">{CATEGORY_META[opp.category].label}</span>
+        <span aria-hidden="true" className="text-accent-ink/50">·</span>
+        <span className="truncate font-medium text-fg-muted">{CATEGORY_META[kind].tagline}</span>
+      </Link>
 
       {/* Title & match score (primary click opens Opportunity Details sheet, NOT chatbot) */}
       <div className="flex items-start gap-3">
         <OpportunityLogo opp={opp} />
         <div className="min-w-0 flex-1">
-          {opp.organization && (
-            <div className="flex items-center gap-1.5 text-xs text-fg-subtle">
-              <span className="truncate">{opp.organization}</span>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-fg-subtle">
+            {opp.organization && <span className="truncate font-medium text-fg-muted">{opp.organization}</span>}
+            {showCategory && opp.organization && <span aria-hidden="true">·</span>}
+            {showCategory && (
+              <span className="font-medium text-accent-ink">{CATEGORY_META[opp.category].singular}</span>
+            )}
+          </div>
           <h3 className="mt-0.5 line-clamp-2 min-h-[2.75em] text-[15px] font-semibold leading-snug tracking-tight">
             <button
               type="button"
               onClick={() => setDetailsOpen(true)}
-              className="rounded-md text-left transition-colors hover:text-accent-ink after:absolute after:inset-0 after:content-['']"
+              className="rounded-md text-left transition-colors group-hover:text-accent-ink hover:text-accent-ink after:absolute after:inset-0 after:content-['']"
             >
               {opp.title}
             </button>
@@ -319,7 +322,7 @@ export function OpportunityCard({
                 ) : isWarn ? (
                   <WarningCircle size={10} weight="fill" className="shrink-0" aria-hidden="true" />
                 ) : (
-                  <Sparkle size={10} weight="fill" className="shrink-0" aria-hidden="true" />
+                  <CheckCircle size={10} weight="fill" className="shrink-0" aria-hidden="true" />
                 )}
                 <span className="truncate">{r}</span>
               </span>
@@ -432,7 +435,7 @@ export function OpportunityCard({
 
         <button
           type="button"
-          onClick={openInChatbot}
+          onClick={() => openInChatbot()}
           aria-label={`Ask AI about ${opp.title}`}
           className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-accent-soft/50 hover:text-accent-ink active:scale-95"
         >

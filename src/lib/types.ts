@@ -80,21 +80,34 @@ export type ExperienceItem = {
   summary?: string;
 };
 
+export const NOT_A_RESUME_HEADLINE = "Not a resume/cv please enter correct cv";
+
+export function isNotResumeAnalysis(a: ResumeAnalysis | null | undefined): boolean {
+  if (!a) return false;
+  if (a.is_resume === false) return true;
+  return /^not a resume/i.test(a.headline?.trim() ?? "");
+}
+
 export type ResumeAnalysis = {
+  is_resume?: boolean;
   full_name: string;
   headline: string;
   user_type: "student" | "professional";
   current_level: string;
   education: string;
+  university?: string;
   location: string;
   country: string;
-  summary: string;
+  goal?: string;
+  experience_years?: number;
   skills: string[];
   interests: string[];
-  experience: ExperienceItem[];
-  suggested_categories: Category[];
-  strengths: string[];
-  gaps: string[];
+  // Legacy optional fields from earlier analyses
+  summary?: string;
+  experience?: ExperienceItem[];
+  suggested_categories?: Category[];
+  strengths?: string[];
+  gaps?: string[];
 };
 
 export type Match = { opportunity_id: string; score: number; reasons: string[] };

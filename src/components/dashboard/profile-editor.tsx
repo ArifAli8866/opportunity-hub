@@ -7,7 +7,7 @@
 // - Profile strength reflects current draft & newly analyzed resume state in real time.
 // - Save bar floats sticky only when there are unsaved changes, an in-flight save, or feedback.
 
-import { Bell, CheckCircle, Circle, FileText, ListChecks, Sparkle, SquaresFour, UserCircle } from "@phosphor-icons/react";
+import { Bell, CheckCircle, Circle, FileText, ListChecks, SquaresFour, UserCircle } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
@@ -23,9 +23,10 @@ import {
   saveProfile,
   type ProfileDraft,
 } from "@/components/onboarding/profile-sections";
+import { ResumeAnalysisSummary } from "@/components/onboarding/resume-analysis-card";
 import { ResumeUploader } from "@/components/onboarding/resume-uploader";
 import { Button } from "@/components/ui/button";
-import type { Profile, ResumeAnalysis } from "@/lib/types";
+import { isNotResumeAnalysis, NOT_A_RESUME_HEADLINE, type Profile, type ResumeAnalysis } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const SECTIONS: { id: string; label: string; short: string; icon: Icon }[] = [
@@ -39,7 +40,7 @@ const SECTIONS: { id: string; label: string; short: string; icon: Icon }[] = [
 function computeStrength(draft: ProfileDraft, resumePath: string | null, analysis: ResumeAnalysis | null) {
   const checks = [
     { label: "Add your name", section: "about", done: !!draft.full_name.trim() },
-    { label: "Upload a resume", section: "resume", done: !!resumePath || (!!analysis && analysis.headline !== "Not a resume") },
+    { label: "Upload a resume", section: "resume", done: !!resumePath || (!!analysis && !isNotResumeAnalysis(analysis)) },
     { label: "Set your current level", section: "about", done: !!draft.current_level.trim() },
     { label: "Add your education", section: "about", done: !!draft.education.trim() },
     { label: "Add your city", section: "about", done: !!draft.location.trim() },
@@ -56,6 +57,8 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
   const router = useRouter();
   const [draft, setDraft] = useState<ProfileDraft>(() => draftFromProfile(profile));
   const [analysis, setAnalysis] = useState<ResumeAnalysis | null>(profile.ai_profile ?? null);
+  const [justAnalyzed, setJustAnalyzed] = useState(false);
+  const [analyzingResume, setAnalyzingResume] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -274,26 +277,26 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
           )}
           <ResumeUploader
             goals={draft.goals}
+            resultKind={justAnalyzed ? (isNotResumeAnalysis(analysis) ? "warning" : "success") : null}
+            onAnalyzingChange={(busy) => setAnalyzingResume(busy)}
             onAnalyzed={(a) => {
               setAnalysis(a);
-              if (a.headline !== "Not a resume") {
+              setJustAnalyzed(true);
+              if (!isNotResumeAnalysis(a)) {
                 setDraft((d) => mergeAnalysis(d, a));
                 setDirty(true);
                 setFeedback(null);
-                toast.success("Resume analyzed. Review your updated fields and save.");
+                toast.success("CV analyzed successfully! Review your updated fields and save.");
               } else {
-                toast.error("That file did not look like a resume.");
+                toast.error(a.headline || NOT_A_RESUME_HEADLINE);
               }
             }}
           />
-          {analysis?.summary && analysis.headline !== "Not a resume" && (
-            <div className="mt-4 rounded-2xl bg-accent-soft/40 p-4 text-[13px] leading-relaxed">
-              <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-accent-ink">
-                <Sparkle size={12} weight="fill" aria-hidden="true" /> AI summary
-              </p>
-              {analysis.summary}
+          {!analyzingResume && justAnalyzed && analysis ? (
+            <div className="mt-4">
+              <ResumeAnalysisSummary analysis={analysis} compact />
             </div>
-          )}
+          ) : null}
         </Section>
 
         <Section id="about" icon={UserCircle} title="About you" sub="Your level, education and where you are. Used to rank and localise listings.">
@@ -306,7 +309,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
 
         <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <Section id="categories" icon={SquaresFour} title="Portal categories" sub="Only the categories you select here are visible and accessible in your portal.">
-            <CategoriesSection draft={draft} set={set} />
+            <CategoriesSection draft={draft} set={set} recommended={analysis?.suggested_categories} />
           </Section>
           <Section id="notifications" icon={Bell} title="Notifications">
             <label className="flex cursor-pointer items-center justify-between gap-4">

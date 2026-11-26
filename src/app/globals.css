@@ -102,6 +102,23 @@
   }
 }
 
+button:not(:disabled):not([class*="cursor-"]),
+[role="button"]:not([aria-disabled="true"]):not([class*="cursor-"]),
+[role="tab"]:not([aria-disabled="true"]):not([class*="cursor-"]),
+[role="switch"]:not([aria-disabled="true"]):not([class*="cursor-"]),
+[role="option"]:not([aria-disabled="true"]):not([class*="cursor-"]),
+a[href]:not([class*="cursor-"]),
+summary:not([class*="cursor-"]),
+select:not([class*="cursor-"]),
+label[for]:not([class*="cursor-"]) {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 .grain::before {
   content: "";
   position: fixed;

@@ -7,14 +7,16 @@ import {
   ArrowSquareOut,
   ArrowUp,
   Check,
+  Compass,
   Copy,
-  Sparkle,
   Stop,
   Trash,
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { CategoryIcon } from "@/components/category-icon";
+import { CATEGORY_META } from "@/lib/categories";
 import { useDialog } from "@/lib/use-dialog";
 import { cn } from "@/lib/utils";
 import type { CardOpportunity } from "./opportunity-card";
@@ -379,9 +381,6 @@ type ChatbotPanelProps = {
 function ChatbotWindow({
   onClose,
   firstName,
-  plan,
-  insightsUsed,
-  insightsLimit,
   opportunity,
   onClearOpportunity,
   messages,
@@ -452,7 +451,6 @@ function ChatbotWindow({
 
   const prompts = opportunity ? OPPORTUNITY_PROMPTS : GENERAL_PROMPTS;
   const showThinking = loading && !streamingId;
-  const remaining = Math.max(0, insightsLimit - insightsUsed);
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby={headingId}>
@@ -518,7 +516,7 @@ function ChatbotWindow({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/80 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink">
-              <Sparkle size={16} weight="duotone" aria-hidden="true" />
+              <Compass size={17} weight="duotone" aria-hidden="true" />
             </span>
             <div className="min-w-0 leading-tight">
               <h2 id={headingId} className="truncate text-[14px] font-semibold tracking-tight text-fg">
@@ -565,7 +563,7 @@ function ChatbotWindow({
 
         {/* Context strip */}
         {opportunity ? (
-          <div className="shrink-0 border-b border-border/70 bg-bg-subtle/60 px-3.5 py-2">
+          <div className="shrink-0 border-b border-border/70 bg-bg-subtle/60 px-3.5 py-2.5">
             <div className="flex items-center gap-2">
               {typeof opportunity.score === "number" && (
                 <span
@@ -580,16 +578,24 @@ function ChatbotWindow({
                 </span>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-medium leading-tight text-fg">{opportunity.title}</p>
-                {opportunity.organization && (
-                  <p className="truncate text-[11px] text-fg-subtle">{opportunity.organization}</p>
-                )}
+                <div className="flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-accent-soft/75 px-1.5 py-0.5 text-[10px] font-semibold text-accent-ink">
+                    <CategoryIcon category={opportunity.category} className="size-2.5" weight="bold" />
+                    {CATEGORY_META[opportunity.category].label}
+                  </span>
+                  {opportunity.organization && (
+                    <span className="truncate text-[11px] text-fg-subtle">{opportunity.organization}</span>
+                  )}
+                </div>
+                <p className="mt-0.5 truncate text-[12.5px] font-semibold leading-tight text-fg">
+                  {opportunity.title}
+                </p>
               </div>
               <a
                 href={opportunity.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                title="Open listing"
+                title="Open original listing"
                 aria-label="Open original listing in new tab"
                 className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
               >
@@ -610,9 +616,7 @@ function ChatbotWindow({
         ) : (
           <div className="shrink-0 border-b border-border/60 bg-bg-subtle/50 px-4 py-1.5">
             <p className="truncate text-[11px] text-fg-muted">
-              {plan === "pro"
-                ? "Pro plan · Unlimited AI fit analyses"
-                : `Free plan · ${remaining} of ${insightsLimit} daily AI fit insights remaining`}
+              Personalized to your profile, skills &amp; active portal categories
             </p>
           </div>
         )}
@@ -688,7 +692,10 @@ function ChatbotWindow({
                   aria-live="polite"
                   className="inline-flex w-fit items-center gap-2 rounded-2xl rounded-tl-md border border-border/80 bg-bg-subtle/60 px-3.5 py-2.5 text-[13px] text-fg-muted"
                 >
-                  <Sparkle size={14} weight="fill" className="animate-pulse text-accent" aria-hidden="true" />
+                  <span className="relative flex size-2.5" aria-hidden="true">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
+                    <span className="relative inline-flex size-2.5 rounded-full bg-accent" />
+                  </span>
                   <span>{opportunity ? "Analyzing your fit…" : "Thinking…"}</span>
                 </div>
               )}

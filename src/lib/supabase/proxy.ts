@@ -2,7 +2,16 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 const PROTECTED = ["/dashboard", "/onboarding"];
-const AUTH_PAGES = ["/login", "/signup"];
+const GUEST_ONLY = ["/login", "/signup"];
+
+function redirectWithCookies(url: URL, source: NextResponse) {
+  const redirectRes = NextResponse.redirect(url);
+  source.cookies.getAll().forEach((cookie) => {
+    redirectRes.cookies.set(cookie);
+  });
+  redirectRes.headers.set("Cache-Control", "private, no-cache, no-store, must-revalidate");
+  return redirectRes;
+}
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -36,18 +45,31 @@ export async function updateSession(request: NextRequest) {
 
   const path = request.nextUrl.pathname;
 
+  // Logged-out users cannot access protected portal routes.
   if (!user && PROTECTED.some((p) => path.startsWith(p))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("next", path);
-    return NextResponse.redirect(url);
+    return redirectWithCookies(url, response);
   }
 
-  if (user && AUTH_PAGES.some((p) => path.startsWith(p))) {
+  // Logged-in users never see the landing page or login/signup again until they log out.
+  if (user && (path === "/" || GUEST_ONLY.some((p) => path.startsWith(p)))) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("onboarded")
+      .eq("id", user.id)
+      .maybeSingle();
+
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    url.pathname = profile?.onboarded ? "/dashboard" : "/onboarding";
     url.search = "";
-    return NextResponse.redirect(url);
+    return redirectWithCookies(url, response);
+  }
+
+  // Prevent bfcache / browser history cache from showing a stale pre-login landing page after signing in.
+  if (path === "/" || GUEST_ONLY.some((p) => path.startsWith(p))) {
+    response.headers.set("Cache-Control", "private, no-cache, no-store, must-revalidate");
   }
 
   return response;

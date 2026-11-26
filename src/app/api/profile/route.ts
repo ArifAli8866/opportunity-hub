@@ -6,24 +6,38 @@ import { createClient } from "@/lib/supabase/server";
 import { refreshMatchesForUser } from "@/lib/sync";
 import { CATEGORIES, type Profile } from "@/lib/types";
 
-const list = z.array(z.string().trim().min(1).max(60)).max(40);
+const tagList = z
+  .array(z.string())
+  .transform((items) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of items) {
+      const cleaned = raw.trim().slice(0, 120);
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(key);
+    }
+    return out;
+  });
 
 const Body = z.object({
-  full_name: z.string().trim().min(1).max(120),
+  full_name: z.string().trim().min(1, "Please enter your full name.").max(160),
   user_type: z.enum(["student", "professional"]),
-  headline: z.string().max(160).nullish(),
-  current_level: z.string().max(160).nullish(),
-  education: z.string().max(240).nullish(),
-  goals: z.string().max(1000).nullish(),
-  location: z.string().max(120).nullish(),
-  country: z.string().max(80).nullish(),
+  headline: z.string().max(240).nullish(),
+  current_level: z.string().max(240).nullish(),
+  education: z.string().max(400).nullish(),
+  goals: z.string().max(2000).nullish(),
+  location: z.string().max(160).nullish(),
+  country: z.string().max(120).nullish(),
   open_to_remote: z.boolean(),
-  skills: list,
-  interests: list,
-  preferred_categories: z.array(z.enum(CATEGORIES)).min(1),
+  skills: tagList,
+  interests: tagList,
+  preferred_categories: z.array(z.enum(CATEGORIES)).min(1, "Select at least one category."),
   experience: z
     .array(z.object({ title: z.string(), organization: z.string(), period: z.string().optional(), summary: z.string().optional() }))
-    .max(20)
+    .max(50)
     .default([]),
   email_notifications: z.boolean().optional(),
 });
@@ -38,13 +52,15 @@ export async function POST(request: NextRequest) {
 
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid profile" }, { status: 400 });
+    const issue = parsed.error.issues[0];
+    const field = issue?.path?.length ? `${issue.path.join(".")}: ` : "";
+    return NextResponse.json(
+      { error: issue ? `${field}${issue.message}` : "Invalid profile details. Please review your entries." },
+      { status: 400 },
+    );
   }
-  const dedupe = (a: string[]) => [...new Set(a.map((s) => s.toLowerCase()))];
   const update = {
     ...parsed.data,
-    skills: dedupe(parsed.data.skills),
-    interests: dedupe(parsed.data.interests),
     preferred_categories: getAllowedCategories(parsed.data.preferred_categories),
     onboarded: true,
   };
