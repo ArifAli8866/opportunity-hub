@@ -6,7 +6,9 @@ import { CardGrid } from "@/components/dashboard/card-grid";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import type { CardOpportunity } from "@/components/dashboard/opportunity-card";
 import { buttonClass } from "@/components/ui/button";
+import { CATEGORY_META } from "@/lib/categories";
 import { onSavedSync } from "@/lib/client-events";
+import type { Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type SavedEntry = {
@@ -26,9 +28,11 @@ const SORTS: { v: SortKey; label: string }[] = [
 export function SavedView({
   initialEntries,
   initialTab,
+  primaryCategory,
 }: {
   initialEntries: SavedEntry[];
   initialTab: "all" | "applied";
+  primaryCategory: Category;
 }) {
   const [prevInitialEntries, setPrevInitialEntries] = useState(initialEntries);
   const [prevInitialTab, setPrevInitialTab] = useState(initialTab);
@@ -164,8 +168,8 @@ export function SavedView({
               <Link href="/dashboard" className={buttonClass("primary")}>
                 Browse matches
               </Link>
-              <Link href="/dashboard/internships" className={buttonClass("outline")}>
-                Explore internships
+              <Link href={`/dashboard/${primaryCategory}`} className={buttonClass("outline")}>
+                Explore {CATEGORY_META[primaryCategory].label.toLowerCase()}
               </Link>
             </div>
           }

@@ -46,7 +46,7 @@ function computeStrength(draft: ProfileDraft, resumePath: string | null, analysi
     { label: "List at least 3 skills", section: "skills", done: draft.skills.length >= 3 },
     { label: "Add an interest", section: "skills", done: draft.interests.length >= 1 },
     { label: "Write your goals", section: "skills", done: !!draft.goals.trim() },
-    { label: "Follow a category", section: "categories", done: draft.preferred_categories.length >= 1 },
+    { label: "Select a portal category", section: "categories", done: draft.preferred_categories.length >= 1 },
   ];
   const done = checks.filter((c) => c.done).length;
   return { pct: Math.round((done / checks.length) * 100), missing: checks.filter((c) => !c.done) };
@@ -101,6 +101,13 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
       setFeedback({ kind: "error", text: msg });
       toast.error(msg);
       jump("about");
+      return;
+    }
+    if (!draft.preferred_categories.length) {
+      const msg = "Select at least one category to show in your portal.";
+      setFeedback({ kind: "error", text: msg });
+      toast.error(msg);
+      jump("categories");
       return;
     }
     setSaving(true);
@@ -298,7 +305,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
         </Section>
 
         <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          <Section id="categories" icon={SquaresFour} title="Categories you follow" sub="Followed categories get a boost in your feed.">
+          <Section id="categories" icon={SquaresFour} title="Portal categories" sub="Only the categories you select here are visible and accessible in your portal.">
             <CategoriesSection draft={draft} set={set} />
           </Section>
           <Section id="notifications" icon={Bell} title="Notifications">

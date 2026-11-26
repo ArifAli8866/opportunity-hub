@@ -36,7 +36,7 @@ const TITLES: Record<Step, { title: string; sub: string }> = {
   upload: { title: "Upload your resume", sub: "Gemini reads the extracted text once and prefills your profile. You review everything before saving." },
   about: { title: "About you", sub: "Check what we filled in and add anything missing." },
   skills: { title: "Skills, interests and goals", sub: "This is the main signal we use to rank opportunities." },
-  categories: { title: "What should we look for?", sub: "Pick the tabs you care about. They rank higher in your feed." },
+  categories: { title: "What should we show in your portal?", sub: "Only the categories you select will be visible and accessible in your portal. You can change this anytime in Profile." },
 };
 
 export function OnboardingWizard({ profile }: { profile: Profile | null }) {
@@ -259,7 +259,7 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
                 <AvatarPicker userId={profile.id} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} />
               </div>
             )}
-            {step === "about" && <AboutSection draft={draft} set={set} />}
+            {step === "about" && <AboutSection draft={draft} set={set} resetCategoriesOnTypeChange />}
             {step === "skills" && <SkillsSection draft={draft} set={set} />}
             {step === "categories" && <CategoriesSection draft={draft} set={set} />}
 

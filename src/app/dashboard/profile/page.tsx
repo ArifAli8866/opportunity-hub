@@ -2,12 +2,15 @@ import { BookmarkSimple, FileText, MapPin, Sparkle, Tag } from "@phosphor-icons/
 import type { Metadata } from "next";
 import { ProfileAvatarButton } from "@/components/dashboard/profile-avatar-button";
 import { ProfileEditor } from "@/components/dashboard/profile-editor";
+import { getAllowedCategories } from "@/lib/categories";
 import { requireProfile } from "@/lib/session";
+import { CATEGORIES } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Profile" };
 
 export default async function ProfilePage() {
   const { profile } = await requireProfile();
+  const allowedCategories = getAllowedCategories(profile.preferred_categories);
   const name = profile.full_name || "Your profile";
   const loc = profile.location?.trim() || "";
   const country = profile.country?.trim() || "";
@@ -17,7 +20,13 @@ export default async function ProfilePage() {
       : loc || country;
   const facts = [
     { icon: <Tag size={14} />, label: `${profile.skills?.length ?? 0} skills` },
-    { icon: <BookmarkSimple size={14} />, label: `${profile.preferred_categories?.length ?? 0} categories followed` },
+    {
+      icon: <BookmarkSimple size={14} />,
+      label:
+        allowedCategories.length === CATEGORIES.length
+          ? `All ${CATEGORIES.length} categories enabled`
+          : `${allowedCategories.length} of ${CATEGORIES.length} categories enabled`,
+    },
     { icon: <FileText size={14} />, label: profile.resume_path || profile.ai_profile ? "Resume analyzed" : "No resume yet" },
     ...(place ? [{ icon: <MapPin size={14} />, label: place }] : []),
   ];

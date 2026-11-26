@@ -1,14 +1,12 @@
 "use client";
 
-// FAQ: big centred heading over a single ordered grid (1 column on mobile, 2 on desktop)
-// so reading and Tab order stay sequential across every viewport.
-// A circular chevron badge sits on the left and smoothly rotates 180° as the answer springs open.
+// Compact FAQ accordion list paired alongside the Contact form on large screens,
+// and stacked separately on mobile/tablet screens.
 
 import { CaretDown } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
-import { SectionHeading } from "@/components/landing/section-heading";
 
 type QA = { q: string; a: string };
 
@@ -29,40 +27,29 @@ const QA_LIST: QA[] = [
     q: "How is the match score calculated?",
     a: "Each listing gets a score from 0 to 100 based on skill overlap with your profile, the categories you follow, location or remote fit, the deadline, and whether the level suits you. Students don't see senior roles ranked high.",
   },
+  {
+    q: "Is Wayfind free, and can I pick my own categories?",
+    a: "Yes. Wayfind is free forever with access to every category and 5 new AI fit analyses per day. During onboarding—and anytime in your Profile—you choose exactly which categories appear in your portal, or click Select all to see everything.",
+  },
 ];
 
-export function FaqSection() {
+export function FaqList() {
   const [open, setOpen] = useState<number | null>(0);
   const reduced = useReducedMotion();
 
   return (
-    <section id="faq" aria-labelledby="faq-title" className="scroll-mt-20 px-4 pb-12 pt-6 md:pb-16 md:pt-8">
-      <SectionHeading
-        id="faq-title"
-        eyebrow="FAQ"
-        title={
-          <>
-            Frequently asked
-            <br />
-            questions
-          </>
-        }
-        subtitle="Everything you need to know before you start, from where listings come from to what happens to your resume."
-      />
-
-      <div className="mx-auto mt-8 grid max-w-5xl grid-cols-1 items-start gap-3.5 md:mt-10 md:grid-cols-2 md:gap-4">
-        {QA_LIST.map((qa, i) => (
-          <FaqCard
-            key={qa.q}
-            qa={qa}
-            open={open === i}
-            onToggle={() => setOpen(open === i ? null : i)}
-            delay={Math.min(i, 6) * 0.03}
-            reduced={!!reduced}
-          />
-        ))}
-      </div>
-    </section>
+    <div className="grid grid-cols-1 gap-2.5">
+      {QA_LIST.map((qa, i) => (
+        <FaqCard
+          key={qa.q}
+          qa={qa}
+          open={open === i}
+          onToggle={() => setOpen(open === i ? null : i)}
+          delay={Math.min(i, 6) * 0.03}
+          reduced={!!reduced}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -82,12 +69,12 @@ function FaqCard({
   const id = useId();
   return (
     <motion.div
-      initial={reduced ? false : { opacity: 0, y: 16 }}
+      initial={reduced ? false : { opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-6% 0px" }}
       transition={{ type: "spring", stiffness: 120, damping: 22, delay }}
       className={cn(
-        "rounded-[1.25rem] transition-colors duration-300",
+        "rounded-[1.15rem] transition-colors duration-300",
         open ? "bg-surface-2 ring-1 ring-border" : "bg-bg-subtle hover:bg-surface-2",
       )}
     >
@@ -96,7 +83,7 @@ function FaqCard({
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={id}
-        className="group flex w-full items-center gap-3 rounded-[1.25rem] px-5 py-5 text-left md:px-6"
+        className="group flex w-full items-center gap-3 rounded-[1.15rem] px-4 py-4 text-left sm:px-5"
       >
         <motion.span
           aria-hidden="true"
@@ -112,7 +99,7 @@ function FaqCard({
         >
           <CaretDown size={13} weight="bold" />
         </motion.span>
-        <span className="text-[15px] font-medium">{qa.q}</span>
+        <span className="text-[14.5px] font-medium sm:text-[15px]">{qa.q}</span>
       </button>
       <AnimatePresence initial={false}>
         {open && (
@@ -128,8 +115,8 @@ function FaqCard({
               initial={{ y: -4, filter: "blur(4px)" }}
               animate={{ y: 0, filter: "blur(0px)" }}
               exit={{ y: -4, filter: "blur(4px)" }}
-              transition={{ duration: 0.25 }}
-              className="pb-5 pl-[3.5rem] pr-6 text-sm leading-relaxed text-fg-muted md:pl-[3.75rem]"
+              transition={{ duration: 0.2 }}
+              className="pb-4 pl-[3.25rem] pr-5 text-[13.5px] leading-relaxed text-fg-muted sm:pl-[3.5rem]"
             >
               {qa.a}
             </motion.p>

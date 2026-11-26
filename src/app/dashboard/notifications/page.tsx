@@ -1,24 +1,35 @@
 import type { Metadata } from "next";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { NotificationList } from "@/components/dashboard/notification-list";
+import { getAllowedCategories } from "@/lib/categories";
 import { requireProfile } from "@/lib/session";
-import type { Notification } from "@/lib/types";
+import type { Category, Notification } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Notifications" };
 
 export default async function NotificationsPage() {
   const { supabase, profile } = await requireProfile();
+  const allowedSet = new Set(getAllowedCategories(profile.preferred_categories));
   const { data } = await supabase
     .from("notifications")
-    .select("*, opportunity:opportunities(url)")
+    .select("*, opportunity:opportunities(url, category)")
     .eq("user_id", profile.id)
     .order("created_at", { ascending: false })
     .limit(100);
 
-  const items = (data ?? []).map((n) => ({
-    ...(n as Notification),
-    url: (n.opportunity as { url: string } | null)?.url ?? null,
-  }));
+  const items = (data ?? [])
+    .filter((n) => {
+      const opp = Array.isArray(n.opportunity) ? n.opportunity[0] : n.opportunity;
+      const cat = (opp as { category?: Category } | null)?.category;
+      return !cat || allowedSet.has(cat);
+    })
+    .map((n) => {
+      const opp = Array.isArray(n.opportunity) ? n.opportunity[0] : n.opportunity;
+      return {
+        ...(n as Notification),
+        url: (opp as { url?: string } | null)?.url ?? null,
+      };
+    });
 
   return (
     <div className="mx-auto grid max-w-3xl gap-6">

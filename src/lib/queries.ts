@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { getAllowedCategories, isCategoryAllowed } from "./categories";
 import { buildMatcher, type MatchEvaluation } from "./matching";
 import type { Category, Opportunity, Profile } from "./types";
 
@@ -10,7 +11,27 @@ export type ScoredOpportunity = Opportunity & {
 };
 export type SavedStatus = "saved" | "applied";
 
-export async function getSavedMap(supabase: SupabaseClient, userId: string) {
+function extractJoinedCategory(opportunity: unknown): Category | null {
+  const row = Array.isArray(opportunity) ? opportunity[0] : opportunity;
+  if (row && typeof row === "object" && "category" in row && typeof (row as { category?: unknown }).category === "string") {
+    return (row as { category: Category }).category;
+  }
+  return null;
+}
+
+export async function getSavedMap(supabase: SupabaseClient, userId: string, profile?: Profile) {
+  if (profile) {
+    const allowedSet = new Set(getAllowedCategories(profile.preferred_categories));
+    const { data } = await supabase
+      .from("saved_opportunities")
+      .select("opportunity_id, status, opportunity:opportunities(category)")
+      .eq("user_id", userId);
+    const filtered = (data ?? []).filter((r) => {
+      const cat = extractJoinedCategory((r as { opportunity?: unknown }).opportunity);
+      return !cat || allowedSet.has(cat);
+    });
+    return Object.fromEntries(filtered.map((r) => [r.opportunity_id, r.status as SavedStatus])) as Record<string, SavedStatus>;
+  }
   const { data } = await supabase.from("saved_opportunities").select("opportunity_id, status").eq("user_id", userId);
   return Object.fromEntries((data ?? []).map((r) => [r.opportunity_id, r.status as SavedStatus])) as Record<string, SavedStatus>;
 }
@@ -43,6 +64,9 @@ export async function listCategory(
   category: Category,
   f: CategoryFilters,
 ) {
+  if (!isCategoryAllowed(category, profile.preferred_categories)) {
+    return { total: 0, page: 1, pages: 1, items: [] as ScoredOpportunity[] };
+  }
   const nowIso = new Date().toISOString();
   let query = supabase
     .from("opportunities")
@@ -106,6 +130,7 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
     .limit(limit);
   if (error) throw error;
   const now = Date.now();
+  const allowedSet = profile ? new Set(getAllowedCategories(profile.preferred_categories)) : null;
   const evaluate = profile ? buildMatcher(profile) : null;
   const items = (data ?? [])
     .filter((r) => r.opportunity)
@@ -119,6 +144,7 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
     })
     .filter(
       (o) =>
+        (!allowedSet || allowedSet.has(o.category)) &&
         (!o.deadline || +new Date(o.deadline) > now) &&
         (!o.ends_at || +new Date(o.ends_at) > now) &&
         o.evaluation?.eligibility.status !== "ineligible",

@@ -2,10 +2,11 @@ import "server-only";
 import { tool } from "@langchain/core/tools";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { getAllowedCategories } from "@/lib/categories";
 import { buildMatcher } from "@/lib/matching";
 import { parseStructuredDescription, structuredToReadableText } from "@/lib/opportunity-schema";
 import { getTopMatches } from "@/lib/queries";
-import { CATEGORIES, type Opportunity, type Profile } from "@/lib/types";
+import { CATEGORIES, type Category, type Opportunity, type Profile } from "@/lib/types";
 
 export type AttachedOpportunity = Opportunity & { score?: number; reasons?: string[] };
 
@@ -47,10 +48,22 @@ function compactOpportunity(
  */
 export function createWayfindTools({ supabase, profile, attachedOpportunity }: ToolDeps) {
   const matcher = buildMatcher(profile);
+  const allowedCategories = getAllowedCategories(profile.preferred_categories);
+  const allowedSet = new Set<Category>(allowedCategories);
 
   // 1. Search opportunities dynamically across categories, keywords, remote/free, deadlines
   const searchOpportunities = tool(
     async ({ category, query, remote_only, free_only, closing_within_days, limit }) => {
+      if (category && !allowedSet.has(category)) {
+        return JSON.stringify({
+          error: `The '${category}' category is not enabled in the user's portal settings.`,
+          allowed_categories: allowedCategories,
+          total_found: 0,
+          showing: 0,
+          opportunities: [],
+        });
+      }
+
       const nowIso = new Date().toISOString();
       const maxRows = Math.min(Math.max(limit ?? 6, 1), 8);
 
@@ -58,10 +71,11 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         .from("opportunities")
         .select("*")
         .or(`deadline.is.null,deadline.gt.${nowIso}`)
-          .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
+        .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
         .limit(400);
 
       if (category) dbQuery = dbQuery.eq("category", category);
+      else dbQuery = dbQuery.in("category", allowedCategories);
       if (remote_only) dbQuery = dbQuery.eq("is_remote", true);
       if (free_only) dbQuery = dbQuery.eq("is_free", true);
 
@@ -165,6 +179,12 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         return JSON.stringify({ error: "Opportunity not found." });
       }
       const opp = oppData as Opportunity;
+      if (!allowedSet.has(opp.category)) {
+        return JSON.stringify({
+          error: "This opportunity belongs to a category not enabled in the user's portal.",
+          allowed_categories: allowedCategories,
+        });
+      }
       const m = matcher(opp);
 
       const structured = parseStructuredDescription(opp.description);
@@ -205,14 +225,24 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
   // 3. Get the user's top precomputed matches (with fallback to live scoring)
   const getTopMatchesTool = tool(
     async ({ category, min_score, limit }) => {
+      if (category && !allowedSet.has(category)) {
+        return JSON.stringify({
+          error: `The '${category}' category is not enabled in the user's portal settings.`,
+          allowed_categories: allowedCategories,
+          total_available: 0,
+          matches: [],
+        });
+      }
+
       const maxRows = Math.min(Math.max(limit ?? 6, 1), 10);
-      let matches = await getTopMatches(supabase, profile.id, 60).catch(() => []);
+      let matches = await getTopMatches(supabase, profile.id, 60, profile).catch(() => []);
 
       if (matches.length === 0) {
         const nowIso = new Date().toISOString();
         const { data } = await supabase
           .from("opportunities")
           .select("*")
+          .in("category", allowedCategories)
           .or(`deadline.is.null,deadline.gt.${nowIso}`)
           .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
           .limit(200);
@@ -254,7 +284,8 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         goals: profile.goals,
         skills: profile.skills,
         interests: profile.interests,
-        preferred_categories: profile.preferred_categories,
+        preferred_categories: allowedCategories,
+        allowed_categories: allowedCategories,
         experience: profile.experience,
         resume_summary: profile.resume_summary,
         ai_strengths: profile.ai_profile?.strengths ?? [],
@@ -282,7 +313,10 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
 
       const filter = status ?? "all";
       const items = (data ?? [])
-        .filter((r) => r.opportunity)
+        .filter((r) => {
+          const opp = r.opportunity as unknown as Opportunity | null;
+          return opp && allowedSet.has(opp.category);
+        })
         .filter((r) => (filter === "all" ? true : r.status === filter))
         .map((r) => {
           const opp = r.opportunity as unknown as Opportunity;
@@ -325,6 +359,12 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       if (oppErr || !oppData) {
         return JSON.stringify({ error: "Opportunity not found." });
       }
+      if (status !== "remove" && !allowedSet.has(oppData.category as Category)) {
+        return JSON.stringify({
+          error: "This opportunity belongs to a category not enabled in the user's portal.",
+          allowed_categories: allowedCategories,
+        });
+      }
 
       if (status === "remove") {
         const { error } = await supabase
@@ -365,17 +405,34 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       const maxRows = Math.min(Math.max(limit ?? 5, 1), 10);
       let query = supabase
         .from("notifications")
-        .select("id, opportunity_id, type, title, body, read_at, created_at")
+        .select("id, opportunity_id, type, title, body, read_at, created_at, opportunity:opportunities(category)")
         .eq("user_id", profile.id)
         .order("created_at", { ascending: false })
-        .limit(maxRows);
+        .limit(Math.max(maxRows * 4, 25));
 
       if (unread_only) query = query.is("read_at", null);
 
       const { data, error } = await query;
       if (error) return JSON.stringify({ error: "Could not read notifications." });
 
-      return JSON.stringify({ count: (data ?? []).length, notifications: data ?? [] });
+      const filtered = (data ?? [])
+        .filter((n) => {
+          const opp = Array.isArray(n.opportunity) ? n.opportunity[0] : n.opportunity;
+          const cat = (opp as { category?: Category } | null)?.category;
+          return !cat || allowedSet.has(cat);
+        })
+        .slice(0, maxRows)
+        .map((n) => ({
+          id: n.id,
+          opportunity_id: n.opportunity_id,
+          type: n.type,
+          title: n.title,
+          body: n.body,
+          read_at: n.read_at,
+          created_at: n.created_at,
+        }));
+
+      return JSON.stringify({ count: filtered.length, notifications: filtered });
     },
     {
       name: "get_recent_notifications",

@@ -75,7 +75,11 @@ export function mergeAnalysis(d: ProfileDraft, a: ResumeAnalysis): ProfileDraft 
 
 type SectionProps = { draft: ProfileDraft; set: (patch: Partial<ProfileDraft>) => void };
 
-export function AboutSection({ draft, set }: SectionProps) {
+export function AboutSection({
+  draft,
+  set,
+  resetCategoriesOnTypeChange = false,
+}: SectionProps & { resetCategoriesOnTypeChange?: boolean }) {
   return (
     <div className="grid gap-5">
       <div className="grid gap-2">
@@ -88,8 +92,9 @@ export function AboutSection({ draft, set }: SectionProps) {
               onClick={() =>
                 set({
                   user_type: t,
-                  preferred_categories:
-                    draft.user_type !== t ? DEFAULT_CATS[t] : draft.preferred_categories,
+                  ...(resetCategoriesOnTypeChange && draft.user_type !== t
+                    ? { preferred_categories: DEFAULT_CATS[t] }
+                    : {}),
                 })
               }
               className={cn(
@@ -160,40 +165,96 @@ export function SkillsSection({ draft, set }: SectionProps) {
 }
 
 export function CategoriesSection({ draft, set }: SectionProps) {
+  const selectedCount = draft.preferred_categories.length;
+  const allSelected = CATEGORIES.every((c) => draft.preferred_categories.includes(c));
+
   const toggle = (c: Category) =>
     set({
       preferred_categories: draft.preferred_categories.includes(c)
         ? draft.preferred_categories.filter((x) => x !== c)
-        : [...draft.preferred_categories, c],
+        : CATEGORIES.filter((x) => x === c || draft.preferred_categories.includes(x)),
     });
+
+  const toggleAll = () =>
+    set({
+      preferred_categories: allSelected ? [] : [...CATEGORIES],
+    });
+
   return (
-    <div className="grid gap-2.5 sm:grid-cols-2">
-      {CATEGORIES.map((c) => {
-        const on = draft.preferred_categories.includes(c);
-        return (
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-bg-subtle/70 px-3.5 py-2.5">
+        <p className="text-xs font-medium text-fg-muted">
+          <span className="font-mono tabular-nums text-fg">{selectedCount}</span> of{" "}
+          <span className="font-mono tabular-nums text-fg">{CATEGORIES.length}</span> selected
+          <span className="hidden sm:inline"> · Only selected categories appear in your portal</span>
+        </p>
+        <div className="flex items-center gap-2">
+          {selectedCount > 0 && !allSelected && (
+            <button
+              type="button"
+              onClick={() => set({ preferred_categories: [] })}
+              className="inline-flex h-8 items-center rounded-xl px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              Clear
+            </button>
+          )}
           <button
-            key={c}
             type="button"
-            onClick={() => toggle(c)}
-            aria-pressed={on}
+            onClick={toggleAll}
+            aria-pressed={allSelected}
             className={cn(
-              "flex items-start gap-3 rounded-2xl border p-4 text-left transition-colors active:scale-[0.99]",
-              on ? "border-accent bg-accent-soft/50" : "border-border bg-surface hover:border-border-strong",
+              "inline-flex h-8 items-center gap-2 rounded-xl border px-3 text-xs font-medium transition-colors active:scale-[0.99]",
+              allSelected
+                ? "border-accent bg-accent-soft text-accent-ink"
+                : "border-border bg-surface text-fg hover:border-border-strong",
             )}
           >
-            <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", on ? "bg-accent text-accent-fg" : "bg-surface-2 text-fg-muted")}>
-              <CategoryIcon category={c} className="size-[18px]" />
+            <span
+              aria-hidden="true"
+              className={cn(
+                "grid size-4 shrink-0 place-items-center rounded-full border",
+                allSelected ? "border-accent bg-accent text-accent-fg" : "border-border-strong",
+              )}
+            >
+              {allSelected && <Check size={9} weight="bold" />}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">{CATEGORY_META[c].label}</span>
-              <span className="block text-xs leading-relaxed text-fg-muted">{CATEGORY_META[c].blurb}</span>
-            </span>
-            <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", on ? "border-accent bg-accent text-accent-fg" : "border-border-strong")}>
-              {on && <Check size={11} weight="bold" />}
-            </span>
+            <span>{allSelected ? "All selected" : "Select all"}</span>
           </button>
-        );
-      })}
+        </div>
+      </div>
+
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {CATEGORIES.map((c) => {
+          const on = draft.preferred_categories.includes(c);
+          return (
+            <button
+              key={c}
+              type="button"
+              onClick={() => toggle(c)}
+              aria-pressed={on}
+              className={cn(
+                "flex items-start gap-3 rounded-2xl border p-4 text-left transition-colors active:scale-[0.99]",
+                on ? "border-accent bg-accent-soft/50" : "border-border bg-surface hover:border-border-strong",
+              )}
+            >
+              <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", on ? "bg-accent text-accent-fg" : "bg-surface-2 text-fg-muted")}>
+                <CategoryIcon category={c} className="size-[18px]" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{CATEGORY_META[c].label}</span>
+                <span className="block text-xs leading-relaxed text-fg-muted">{CATEGORY_META[c].blurb}</span>
+              </span>
+              <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", on ? "border-accent bg-accent text-accent-fg" : "border-border-strong")}>
+                {on && <Check size={11} weight="bold" />}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {selectedCount === 0 && (
+        <p className="text-xs text-danger">Select at least one category to make it accessible in your portal.</p>
+      )}
     </div>
   );
 }

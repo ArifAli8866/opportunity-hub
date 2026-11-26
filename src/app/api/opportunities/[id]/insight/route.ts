@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isCategoryAllowed } from "@/lib/categories";
 import { generateInsight } from "@/lib/gemini";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -16,19 +17,24 @@ export async function POST(_req: NextRequest, ctx: RouteContext<"/api/opportunit
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  const { data: cached } = await supabase
-    .from("ai_insights")
-    .select("content")
-    .eq("user_id", user.id)
-    .eq("opportunity_id", id)
-    .maybeSingle();
-  if (cached) return NextResponse.json({ insight: cached.content, cached: true });
-
-  const [{ data: profile }, { data: opp }] = await Promise.all([
+  const [{ data: profile }, { data: opp }, { data: cached }] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).single(),
     supabase.from("opportunities").select("*").eq("id", id).single(),
+    supabase
+      .from("ai_insights")
+      .select("content")
+      .eq("user_id", user.id)
+      .eq("opportunity_id", id)
+      .maybeSingle(),
   ]);
   if (!profile || !opp) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!isCategoryAllowed((opp as Opportunity).category, (profile as Profile).preferred_categories)) {
+    return NextResponse.json(
+      { error: "This opportunity belongs to a category not enabled in your portal." },
+      { status: 403 },
+    );
+  }
+  if (cached) return NextResponse.json({ insight: cached.content, cached: true });
 
   if ((profile as Profile).plan !== "pro") {
     const since = new Date(Date.now() - 86_400_000).toISOString();

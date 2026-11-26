@@ -1,6 +1,8 @@
-// Categories: centred heading over a three-column grid of soft rounded cards, each
-// with an icon in a white circle, a tight bold title and a short description.
-// Eight categories plus one card pointing to the mixed "For you" feed (a 3 x 3 grid on desktop).
+// Categories:
+// - Tablet (sm/md): 2 x 4 grid of all 8 categories.
+// - Desktop & LED (lg+): 4 x 2 grid (2 rows for all 8 categories).
+// - Mobile (< sm): 4 compact paired cards (Jobs & Internships, Hackathons & Coding Contests,
+//   Scholarships & Research, Courses & Events) so mobile stays short and scannable.
 
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
@@ -14,112 +16,184 @@ import type { Category } from "@/lib/types";
 const ITEMS: { cat: Category; text: string }[] = [
   {
     cat: "internships",
-    text: "Paid and unpaid internships, remote and on-site, from Remotive and Arbeitnow. Students see these first, with senior roles kept out of the way.",
+    text: "Paid and unpaid remote & on-site internships, keeping senior roles out of students’ way.",
   },
   {
     cat: "hackathons",
-    text: "Online and in-person hackathons from Devpost, MLH, Unstop and GDG chapters at Pakistani universities. Events near your city score higher.",
+    text: "Online and in-person hackathons from Devpost, MLH, Unstop and university GDG chapters.",
   },
   {
     cat: "scholarships",
-    text: "Fully and partially funded scholarships such as DAAD, Fulbright and Chevening, with deadlines so you apply in time.",
+    text: "Fully and partially funded scholarships like DAAD, Fulbright and Chevening with clear deadlines.",
   },
   {
     cat: "research",
-    text: "Summer research programs, fellowships and research roles such as Mitacs Globalink, picked for your field.",
+    text: "Summer research programs, fellowships and lab roles such as Mitacs Globalink for your field.",
   },
   {
     cat: "courses",
-    text: "Free courses from Microsoft Learn, freeCodeCamp, Harvard CS50 and Pakistani programmes like PIAIC and NAVTTC, matched to the skills you're missing.",
+    text: "Free courses from Microsoft Learn, CS50, freeCodeCamp, PIAIC and NAVTTC matched to your gaps.",
   },
   {
     cat: "competitions",
-    text: "Upcoming Codeforces rounds, ICPC including the Asia Topi regional at GIKI, plus Kaggle and picoCTF, all in one list.",
+    text: "Upcoming Codeforces rounds, ICPC Asia Topi, Kaggle and picoCTF challenges in one place.",
   },
   {
     cat: "jobs",
-    text: "Full-time, part-time and contract roles for graduates and professionals, ranked by how well your skills fit.",
+    text: "Full-time, part-time and contract roles for graduates and professionals ranked by skill fit.",
   },
   {
     cat: "events",
-    text: "DevFests, Build with AI days, workshops and meetups from Google Developer Groups at NUST, GIKI, NED, FAST, COMSATS and more.",
+    text: "DevFests, Build with AI days, workshops and tech meetups across Pakistani campuses and online.",
   },
 ];
 
-export function CategoriesSection({
-  counts,
-  total,
-  signedIn,
-}: {
-  counts: Record<Category, number> | null;
-  total: number | null;
-  signedIn: boolean;
-}) {
+const MOBILE_GROUPS: {
+  title: string;
+  cats: [Category, Category];
+  text: string;
+}[] = [
+  {
+    title: "Jobs & Internships",
+    cats: ["jobs", "internships"],
+    text: "Full-time, contract, and student internships—remote and on-site, matched to your level.",
+  },
+  {
+    title: "Hackathons & Coding Contests",
+    cats: ["hackathons", "competitions"],
+    text: "Devpost, MLH, Unstop, Codeforces, ICPC, Kaggle and campus build events.",
+  },
+  {
+    title: "Scholarships & Research",
+    cats: ["scholarships", "research"],
+    text: "Funded degrees (DAAD, Fulbright, Chevening) and summer research fellowships like Mitacs.",
+  },
+  {
+    title: "Courses & Events",
+    cats: ["courses", "events"],
+    text: "Free skill-gap courses plus DevFests, Build with AI days, workshops and campus meetups.",
+  },
+];
+
+export function CategoriesSection({ counts }: { counts: Record<Category, number> | null }) {
   return (
-    <section id="categories" aria-labelledby="categories-title" className="scroll-mt-20 px-4 pb-12 pt-6 md:pb-16 md:pt-8">
+    <section
+      id="categories"
+      aria-labelledby="categories-title"
+      className="scroll-mt-20 px-4 pb-6 pt-4 sm:px-6 md:pb-8 md:pt-6 lg:px-10 xl:px-14"
+    >
       <SectionHeading
         id="categories-title"
         eyebrow="Categories"
         title="Built for every next step"
-        subtitle={<>From your first internship to a funded master’s, a weekend hackathon or a new skill, Wayfind keeps every kind
-          of opportunity in one feed, ranked for you.</>}
+        subtitle={
+          <>
+            From your first internship to a funded master’s, a weekend hackathon or a new skill, Wayfind keeps every kind
+            of opportunity in one feed, ranked for you.
+          </>
+        }
       />
 
-      <div className="mx-auto mt-8 grid max-w-6xl gap-4 sm:grid-cols-2 md:mt-10 lg:grid-cols-3 lg:gap-5">
+      {/* Mobile (< sm): 4 compact paired cards to keep phone scrolling short and clean */}
+      <div className="mx-auto mt-6 grid w-full grid-cols-1 gap-3 sm:hidden">
+        {MOBILE_GROUPS.map((g, i) => {
+          const [c1, c2] = g.cats;
+          const groupTotal = counts ? (counts[c1] ?? 0) + (counts[c2] ?? 0) : null;
+          return (
+            <Reveal key={g.title} delay={i * 0.04}>
+              <div className="relative isolate overflow-hidden rounded-[1.25rem] bg-bg-subtle p-4 ring-1 ring-border/60">
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute -right-12 -top-12 -z-20 size-36 rounded-full bg-accent/10 blur-2xl"
+                />
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute right-1.5 top-2 -z-10 w-[96px] text-accent opacity-30 [mask-image:linear-gradient(to_bottom,#000_50%,transparent_90%)] dark:opacity-40"
+                >
+                  <CategoryArt category={c1} />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex -space-x-1.5">
+                    <span className="grid size-9 place-items-center rounded-full bg-surface text-fg shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06)] ring-2 ring-bg-subtle">
+                      <CategoryIcon category={c1} className="size-4" />
+                    </span>
+                    <span className="grid size-9 place-items-center rounded-full bg-accent-soft text-accent-ink shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06)] ring-2 ring-bg-subtle">
+                      <CategoryIcon category={c2} className="size-4" />
+                    </span>
+                  </div>
+                  {groupTotal !== null && (
+                    <span className="rounded-full bg-surface px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-subtle ring-1 ring-border/60">
+                      {groupTotal.toLocaleString()} open
+                    </span>
+                  )}
+                </div>
+
+                <h3 className="mt-3 text-[17px] font-semibold leading-snug tracking-tight">{g.title}</h3>
+                <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">{g.text}</p>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {g.cats.map((c) => (
+                    <Link
+                      key={c}
+                      href={`/dashboard/${c}`}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-surface px-3 text-xs font-medium text-fg ring-1 ring-border/70 transition-colors active:scale-[0.98]"
+                    >
+                      <span>{CATEGORY_META[c].label}</span>
+                      {counts && (
+                        <span className="font-mono text-[10.5px] tabular-nums text-fg-subtle">
+                          {counts[c].toLocaleString()}
+                        </span>
+                      )}
+                      <ArrowRight size={11} className="text-fg-subtle" aria-hidden="true" />
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            </Reveal>
+          );
+        })}
+      </div>
+
+      {/* Tablet & Desktop (sm+): 8 categories in 2 crisp rows on lg+ (4 x 2), 2 x 4 on sm/md */}
+      <div className="mx-auto mt-7 hidden w-full max-w-[1680px] gap-3.5 sm:grid sm:grid-cols-2 md:mt-8 lg:grid-cols-4 lg:gap-4">
         {ITEMS.map(({ cat, text }, i) => (
-          <Reveal key={cat} delay={(i % 3) * 0.06}>
+          <Reveal key={cat} delay={(i % 4) * 0.05}>
             <Link
               href={`/dashboard/${cat}`}
-              className="group relative isolate flex h-full flex-col overflow-hidden rounded-[2rem] bg-bg-subtle p-8 transition-[background-color,transform] duration-300 ease-out hover:-translate-y-1 hover:bg-surface-2 md:p-10"
+              className="group relative isolate flex h-full flex-col overflow-hidden rounded-[1.4rem] bg-bg-subtle p-5 ring-1 ring-border/60 transition-[background-color,transform,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:bg-surface-2 hover:ring-accent/35 xl:p-6"
             >
-              {/* Soft mint wash in the corner so the card isn't flat grey; warms up on hover. */}
+              {/* Soft mint-teal corner wash */}
               <div
                 aria-hidden
-                className="pointer-events-none absolute -right-20 -top-20 -z-20 size-72 rounded-full bg-accent/10 blur-3xl transition-[background-color] duration-500 group-hover:bg-accent/20 dark:bg-accent/10 dark:group-hover:bg-accent/20"
+                className="pointer-events-none absolute -right-16 -top-16 -z-20 size-52 rounded-full bg-accent/10 blur-3xl transition-[background-color] duration-500 group-hover:bg-accent/20"
               />
-              {/* Themed illustration in brand green: translucent fills + line work, fading out before the text. */}
+              {/* Scaled themed illustration */}
               <div
                 aria-hidden
-                className="pointer-events-none absolute right-2 top-3 -z-10 w-[196px] text-accent opacity-45 transition-[opacity,transform] duration-500 ease-out-expo [mask-image:linear-gradient(to_bottom,#000_55%,transparent_92%)] group-hover:opacity-90 motion-safe:group-hover:-translate-y-1 motion-safe:group-hover:scale-[1.03] dark:opacity-55 dark:group-hover:opacity-90 md:w-[220px]"
+                className="pointer-events-none absolute right-1.5 top-2 -z-10 w-[112px] text-accent opacity-35 transition-[opacity,transform] duration-500 ease-out-expo [mask-image:linear-gradient(to_bottom,#000_50%,transparent_90%)] group-hover:opacity-80 motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:scale-[1.03] dark:opacity-45 dark:group-hover:opacity-85 xl:w-[134px]"
               >
                 <CategoryArt category={cat} />
               </div>
-              <div className="flex items-start justify-between">
-                <span className="grid size-16 place-items-center rounded-full bg-surface text-fg shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06)] transition-colors duration-300 group-hover:bg-accent-soft group-hover:text-accent-ink">
-                  <CategoryIcon category={cat} className="size-[22px]" />
+
+              <div className="flex items-start justify-between gap-2">
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06)] transition-colors duration-300 group-hover:bg-accent-soft group-hover:text-accent-ink xl:size-12">
+                  <CategoryIcon category={cat} className="size-[18px] xl:size-[19px]" />
                 </span>
                 {counts && (
-                  <span className="rounded-full bg-surface px-2.5 py-1 font-mono text-[11px] tabular-nums text-fg-subtle">
+                  <span className="rounded-full bg-surface px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-subtle ring-1 ring-border/60">
                     {counts[cat].toLocaleString()} open
                   </span>
                 )}
               </div>
-              <h3 className="mt-6 text-[28px] font-semibold leading-[1.05] tracking-tighter">{CATEGORY_META[cat].label}</h3>
-              <p className="mt-4 text-[15px] leading-relaxed text-fg-muted">{text}</p>
+
+              <h3 className="mt-4 text-[19px] font-semibold leading-snug tracking-tight xl:text-[21px]">
+                {CATEGORY_META[cat].label}
+              </h3>
+              <p className="mt-1.5 text-[13.5px] leading-relaxed text-fg-muted xl:text-[14px]">{text}</p>
             </Link>
           </Reveal>
         ))}
-
-        {/* "For you" card: full width on tablets, the ninth cell of the 3 x 3 grid on desktop */}
-        <Reveal delay={0.12} className="sm:col-span-2 lg:col-span-1">
-          <div className="flex h-full flex-col justify-between gap-8 rounded-[2rem] bg-accent-soft p-8 md:flex-row md:items-end md:p-10 lg:flex-col lg:items-start">
-            <div className="max-w-md">
-              <p className="font-mono text-xs font-semibold uppercase tracking-wider text-accent-ink">For you</p>
-              <h3 className="mt-3 text-[28px] font-semibold leading-[1.05] tracking-tighter">Not sure where to start?</h3>
-              <p className="mt-4 text-[15px] leading-relaxed text-fg-muted">
-                Your For you feed mixes all eight, ranked against your resume
-                {total ? `, from ${total.toLocaleString()} open listings right now` : ""}.
-              </p>
-            </div>
-            <Link
-              href={signedIn ? "/dashboard" : "/signup"}
-              className="group inline-flex h-12 shrink-0 items-center gap-2 self-start rounded-2xl bg-fg px-5 text-[15px] font-semibold text-bg transition-transform active:scale-[0.98] md:self-auto lg:self-start"
-            >
-              {signedIn ? "Open your feed" : "Create free account"}
-              <ArrowRight size={16} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
-            </Link>
-          </div>
-        </Reveal>
       </div>
     </section>
   );
