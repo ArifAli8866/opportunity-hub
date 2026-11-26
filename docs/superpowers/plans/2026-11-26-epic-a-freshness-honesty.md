@@ -89,12 +89,14 @@
   - `syncEnrichPhase` and `backfillLegacyDescriptions` pass `source_description ?? description` to enrichment.
   - After upserting, delete duplicate rows that share any `dedupe_keys` value with a winner but are not the winner `(source, external_id)`. Reassign `saved_opportunities`, `user_matches`, `notifications`, and `ai_insights` to the winner first (upsert with duplicate-ignore), then delete. Best-effort: if reassignment fails, log and do not delete that row.
   - Degrade guard: when `sync_runs` has no last-good count for a source, use the source's current DB row count as the baseline. Zero or <20% of a baseline >=5 is degraded and skips pruning.
+  - Guard the separate stale-curated deletion with the same rule: if `getCurated()` returns 0 or <20% of the existing curated count (baseline >=5), do not delete stale curated rows.
 - `src/lib/opportunity-enrich.ts`: no API change; verify the input description is raw text.
 
 **Fail-first tests (extend `tests/sync-and-queries.test.ts`):**
 - Changed deadline updates the existing row and marks it pending.
 - Unchanged hash does **not** mark the row pending / does not call Gemini, but the upsert still carries the new tags.
 - Empty fetch with no sync-run history but 40 existing rows does not prune.
+- An empty curated result does not delete existing curated rows.
 - A duplicate loser row sharing `dedupe_keys` is deleted after the winner upserts.
 - `syncEnrichPhase` sends `source_description` (not the structured JSON) to the enrichment input.
 
