@@ -49,3 +49,74 @@
 - Add `"test": "node --test tests/*.test.ts"` to `package.json`.
 - Run `npm test`, `npm run lint`, and `npm run build` in `.worktrees/epic-a-trust`.
 - Perform `requesting-code-review` check against Epic A acceptance tests.
+
+---
+
+## Remediation Tasks (found during verification of the baseline)
+
+### Task 7: Harden Trust Helpers (TDD)
+
+**Problem found:** The baseline dedupes only by canonical URL, so the same event on MLH and Devpost (different URLs, same title/org/start day) still produces two cards. `computeSourceHash` omits `tags`, `logo_url`, and `posted_at`, so those fetcher fields never refresh. `deriveOpenToPakistan` has no rule for job-board location text, so USA-only Remotive jobs remain eligible.
+
+**Changes:**
+- `src/lib/opportunity-trust.ts`
+  - Add `canonicalKeys(item): string[]` returning the canonical-URL key and, when title + organization + start day exist, the metadata key. `computeCanonicalKey` keeps returning the primary (URL key when present, else metadata key).
+  - Rewrite `dedupeCrossSource` to union items that share **any** key, keep the richer winner, preserve every contributing `{source, external_id, url}` in `raw_sources`, and store the full key set on the winner as `dedupe_keys`.
+  - Extend `computeSourceHash` to include `tags` (sorted), `logo_url`, and `posted_at`.
+  - Add `inferOpenToPakistanFromLocation(text): OpenToPakistan`:
+    - mentions Pakistan/PK -> `yes`
+    - worldwide/anywhere/global/international -> `yes`
+    - an explicit foreign country or region with no Pakistan/worldwide marker -> `no`
+    - empty/ambiguous ("Remote", "Online", "Hybrid") -> `unknown`
+  - `deriveOpenToPakistan` stays generic (explicit field, Pakistan place, gdg). Job fetchers call the new helper explicitly.
+- `src/lib/types.ts`: add `dedupe_keys?: string[]` to `Opportunity`/`OpportunityInput`.
+
+**Fail-first tests (add to `tests/opportunity-trust.test.ts`):**
+- Two fixtures with different URLs but the same normalized title + organization + start day collapse to one winner and keep both refs.
+- Changing only `tags` changes `computeSourceHash`.
+- `inferOpenToPakistanFromLocation("USA Only") === "no"`, `("Worldwide") === "yes"`, `("Remote") === "unknown"`, `("Lahore, Pakistan") === "yes"`.
+
+### Task 8: Sync Diff, Raw-Description Handoff, DB Dedupe, Degrade Fallback (TDD)
+
+**Problem found:** Unchanged rows only get a heartbeat, so fetcher fields (notably tags) never refresh even though the product decision says they must. Gemini receives the stored structured JSON instead of the raw fetcher description. Duplicate rows from a previous run are never deleted, so a duplicate card survives even after the batch dedupes. On a fresh database with no `sync_runs` history, an empty fetch still prunes.
+
+**Changes:**
+- `supabase/migrations/0007_opportunity_trust.sql` (append; migration is new in this branch): add `source_description text` and `dedupe_keys text[] not null default '{}'`, with a GIN index on `dedupe_keys`.
+- `src/lib/sync.ts`
+  - Always write the fetcher-owned fields for every fetched row: `title, organization, url, logo_url, location, is_remote, is_free, cost_kind, reward, tags, starts_at, ends_at, deadline, deadline_state, posted_at, category, canonical_key, dedupe_keys, open_to_pakistan, raw_sources, source_hash, source_description, last_seen_at, updated_at`.
+  - If `source_hash` is unchanged: preserve the existing `description` and `enrichment_source` (no Gemini).
+  - If new/changed: write the rule-fallback structured description and set `enrichment_source = 'pending'`.
+  - `syncEnrichPhase` and `backfillLegacyDescriptions` pass `source_description ?? description` to enrichment.
+  - After upserting, delete duplicate rows that share any `dedupe_keys` value with a winner but are not the winner `(source, external_id)`. Reassign `saved_opportunities`, `user_matches`, `notifications`, and `ai_insights` to the winner first (upsert with duplicate-ignore), then delete. Best-effort: if reassignment fails, log and do not delete that row.
+  - Degrade guard: when `sync_runs` has no last-good count for a source, use the source's current DB row count as the baseline. Zero or <20% of a baseline >=5 is degraded and skips pruning.
+- `src/lib/opportunity-enrich.ts`: no API change; verify the input description is raw text.
+
+**Fail-first tests (extend `tests/sync-and-queries.test.ts`):**
+- Changed deadline updates the existing row and marks it pending.
+- Unchanged hash does **not** mark the row pending / does not call Gemini, but the upsert still carries the new tags.
+- Empty fetch with no sync-run history but 40 existing rows does not prune.
+- A duplicate loser row sharing `dedupe_keys` is deleted after the winner upserts.
+- `syncEnrichPhase` sends `source_description` (not the structured JSON) to the enrichment input.
+
+### Task 9: GDG Budget, Agent Free Filter, Card Honesty (TDD)
+
+**Problem found:** GDG's total budget (175s) plus one 25s polite fetch can exceed the 200s source timeout, losing the partial list. The chatbot's `free_only` filter still uses `is_free`, so jobs leak into a "free" search. The card shows raw source ids and has no explicit restricted-region badge.
+
+**Changes:**
+- `src/lib/sources/gdg.ts`: chapter budget 100s, total budget 160s; cap each detail fetch's timeout to the remaining budget; keep returning the partial list.
+- `src/lib/agent/tools.ts`: `free_only` filters `cost_kind = 'free_programme'`.
+- `src/lib/opportunity-facts.ts`: add `sourceLabel(source)` with human labels for every registered source.
+- `src/components/dashboard/opportunity-card.tsx`: render `sourceLabel(opp.source)`; when `opp.open_to_pakistan === "no"` show a "Restricted region" badge even if the matcher has no evaluation.
+- No landing/auth/dashboard redesign.
+
+**Fail-first tests:**
+- GDG with a tight budget returns already-parsed events and does not throw.
+- Agent free filter query uses `cost_kind=free_programme`.
+- `sourceLabel("remotive") === "Remotive"`, `sourceLabel("mslearn") === "Microsoft Learn"`.
+- Card-level helper test proves a `open_to_pakistan="no"` row is marked restricted (test the helper, not the JSX).
+
+### Task 10: Epic A Verification & Review
+
+- Run `npm test`, `npm run lint`, `npm run build` in `.worktrees/epic-a-trust`; paste the output in the report.
+- Dispatch a fresh code reviewer against the whole Epic A diff (requesting-code-review).
+- Fix every Critical/Important finding or record a ruling.
