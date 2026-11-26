@@ -83,10 +83,11 @@
 **Changes:**
 - `supabase/migrations/0007_opportunity_trust.sql` (append; migration is new in this branch): add `source_description text` and `dedupe_keys text[] not null default '{}'`, with a GIN index on `dedupe_keys`.
 - `src/lib/sync.ts`
-  - Always write the fetcher-owned fields for every fetched row: `title, organization, url, logo_url, location, is_remote, is_free, cost_kind, reward, tags, starts_at, ends_at, deadline, deadline_state, posted_at, category, canonical_key, dedupe_keys, open_to_pakistan, raw_sources, source_hash, source_description, last_seen_at, updated_at`.
-  - If `source_hash` is unchanged: preserve the existing `description` and `enrichment_source` (no Gemini).
-  - If new/changed: write the rule-fallback structured description and set `enrichment_source = 'pending'`.
-  - `syncEnrichPhase` and `backfillLegacyDescriptions` pass `source_description ?? description` to enrichment.
+  - For every fetched row, write the fetcher-owned fields that are not derived by enrichment: `title, organization, url, logo_url, location, is_remote, is_free, cost_kind, reward, starts_at, ends_at, deadline, deadline_state, posted_at, category, canonical_key, dedupe_keys, open_to_pakistan, raw_sources, source_hash, source_description, last_seen_at, updated_at`.
+  - If `source_hash` is unchanged: preserve the existing `description`, `enrichment_source`, and enriched `tags` (the hash already covers every fetcher field, including tags, so unchanged means the fetcher values did not change); still update `last_seen_at`, `updated_at`, `raw_sources`, `dedupe_keys`, and `canonical_key`.
+  - If new/changed: write all fetcher fields (including fetcher `tags`), write the rule-fallback structured description, and set `enrichment_source = 'pending'`.
+  - `syncEnrichPhase` and `backfillLegacyDescriptions` pass `source_description` to enrichment. For legacy rows with no `source_description`, pass readable text (`structuredToReadableText(parsed)`) rather than the stored JSON envelope.
+  - `src/lib/types.ts`: add `source_description?: string | null`.
   - After upserting, delete duplicate rows that share any `dedupe_keys` value with a winner but are not the winner `(source, external_id)`. Reassign `saved_opportunities`, `user_matches`, `notifications`, and `ai_insights` to the winner first (upsert with duplicate-ignore), then delete. Best-effort: if reassignment fails, log and do not delete that row.
   - Degrade guard: when `sync_runs` has no last-good count for a source, use the source's current DB row count as the baseline. Zero or <20% of a baseline >=5 is degraded and skips pruning.
   - Guard the separate stale-curated deletion with the same rule: if `getCurated()` returns 0 or <20% of the existing curated count (baseline >=5), do not delete stale curated rows.
@@ -94,7 +95,7 @@
 
 **Fail-first tests (extend `tests/sync-and-queries.test.ts`):**
 - Changed deadline updates the existing row and marks it pending.
-- Unchanged hash does **not** mark the row pending / does not call Gemini, but the upsert still carries the new tags.
+- Unchanged hash does **not** mark the row pending / does not call Gemini, preserves the existing enriched tags and description, and still updates `last_seen_at` plus `dedupe_keys`.
 - Empty fetch with no sync-run history but 40 existing rows does not prune.
 - An empty curated result does not delete existing curated rows.
 - A duplicate loser row sharing `dedupe_keys` is deleted after the winner upserts.
@@ -119,7 +120,48 @@
 - `sourceLabel("remotive") === "Remotive"`, `sourceLabel("mslearn") === "Microsoft Learn"`.
 - Card-level helper test proves a `open_to_pakistan="no"` row is marked restricted (test the helper, not the JSX).
 
-### Task 10: Epic A Verification & Review
+### Task 10: Scraper Input Hardening & Partial Results (TDD)
+
+**Problem found:** Several fetchers build `toISOString()` from unvalidated source dates and assume arrays/strings exist. One malformed record throws and loses the whole source. Arbeitnow, Devpost, Unstop and Kaggle lose already-fetched pages when a later page fails or when the outer 200 s source timeout fires. Devpost's `parsePeriod` rejects the en dash the site uses. These are the remaining scraper failure modes behind "missing listings" and "one bad row kills the feed".
+
+**Changes:**
+- Add `src/lib/sources/util.ts`:
+  - `asArray<T>(value: unknown): T[]` — returns the array or `[]`.
+  - `safeDate(value: string | number | null | undefined): Date | null` — parses strings or epoch milliseconds; invalid -> `null`.
+  - `safeIso(value: string | number | null | undefined): string | null` — `safeDate` -> ISO or `null`.
+  - `safeHttpUrl(value: string | null | undefined): string | null` — only absolute `http`/`https` URLs.
+  - `pastBudget(startedAt: number, budgetMs: number): boolean`.
+- `src/lib/sources/arbeitnow.ts`: guard `data.data`; skip records without a title or usable URL; default `tags`/`job_types` to `[]`; use `safeIso` for `posted_at`; add `opts = { fetchJSON?, budgetMs? }` (default budget 150 s); a later page failure logs and returns the pages already fetched; a first-page failure still throws.
+- `src/lib/sources/remotive.ts`: guard `data.jobs`; skip records without a title or usable URL; default tags; use `safeIso`; add a `fetchJSON` test seam.
+- `src/lib/sources/unstop.ts`: guard `res.data.data`; skip invalid deadlines and non-http URLs; add `opts = { fetchJSON?, budgetMs? }` (default budget 150 s); later page failure returns partial; first-page failure throws.
+- `src/lib/sources/devpost.ts`: `parsePeriod` accepts both `-` and `–`; guard `hackathons`/`themes`; skip records without a title or URL; add `opts = { fetchJSON?, budgetMs? }` (default budget 150 s); a failed PK search logs and continues; a failed later global page returns partial.
+- `src/lib/sources/contests.ts`: guard `data.result`, `data.objects` and Kaggle page arrays; Kaggle later page failure returns partial.
+- No new source, no robots/ToS change, no browser impersonation.
+
+**Fail-first tests (new `tests/scrapers-hardening.test.ts`):**
+- `safeIso("not-a-date") === null`; `safeHttpUrl("javascript:alert(1)") === null`; `safeHttpUrl("https://example.com/x")` passes.
+- Remotive with one invalid `publication_date` and one valid job returns the valid job and does not throw.
+- Arbeitnow page 2 rejects -> returns page 1's tech job.
+- Unstop page 2 rejects -> returns page 1's eligible item; invalid deadline is skipped.
+- Devpost one PK search rejects -> global results still returned; `parsePeriod("Oct 30 – Dec 04, 2026")` parses.
+- Kaggle page 2 rejects -> page 1's valid competition is returned.
+- A fetcher with a budget of 1 ms stops before a second page and returns the first page.
+
+### Task 11: Eligibility Text & Fetcher-Wins Merge Honesty (TDD)
+
+**Problem found:** Curated programmes whose own eligibility text names Pakistan (e.g. Fulbright) store `open_to_pakistan = unknown`, and `mergeFetcherOverGemini` replaces a structured `yes` with that `unknown`. That loses a real, hand-checked country rule. Conversely, a fetcher `no` must always beat Gemini.
+
+**Changes:**
+- `src/lib/sources/curated.ts`: when an entry has no explicit `open_to_pakistan`, set `yes` only if its own eligibility/description text names Pakistan/PK; otherwise leave it `undefined` (never invent `no`).
+- `src/lib/opportunity-trust.ts`: in `mergeFetcherOverGemini`, override `structured.eligibility.open_to_pakistan` only when the fetcher value is `yes` or `no`; preserve the structured value when the fetcher is `unknown`.
+- No new listings or deadlines.
+
+**Fail-first tests:**
+- `getCurated()` Fulbright has `open_to_pakistan === "yes"`; DAAD RISE stays `"no"`.
+- `mergeFetcherOverGemini` with fetcher `no` + structured `yes` -> `no`.
+- `mergeFetcherOverGemini` with fetcher `unknown` + structured `yes` -> `yes` (does not erase text-derived eligibility).
+
+### Task 12: Epic A Verification & Review
 
 - Run `npm test`, `npm run lint`, `npm run build` in `.worktrees/epic-a-trust`; paste the output in the report.
 - Dispatch a fresh code reviewer against the whole Epic A diff (requesting-code-review).
