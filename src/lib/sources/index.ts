@@ -20,7 +20,7 @@ import { fetchUnstop } from "./unstop";
  */
 export const SOURCES: Record<string, () => Promise<OpportunityInput[]>> = {
   remotive: fetchRemotive, // official public jobs API
-  arbeitnow: () => fetchArbeitnow(2), // official public jobs API
+  arbeitnow: () => fetchArbeitnow(4), // official public jobs API (4 pages, 1s pause)
   devpost: () => fetchDevpost(), // allowed by robots; global + Pakistan in-person
   mlh: fetchMlh, // allowed by robots; university hackathons
   gdg: fetchGdgPakistan, // allowed by robots (Crawl-delay 2); PK city + campus chapters

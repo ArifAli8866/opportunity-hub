@@ -32,8 +32,16 @@ const CITY_CHAPTERS = [
 ];
 const MAX_CHAPTERS = 60;
 const MAX_SITEMAP_PAGES = 8;
-/** Crawl-delay 2 s x ~45 chapter pages is slow; stop starting new chapters after this and return what we have. */
-const CHAPTER_BUDGET_MS = 150_000;
+/** Crawl-delay 2 s x ~45 chapter pages is slow; cap chapter discovery and total run so partial events are returned cleanly. */
+const CHAPTER_BUDGET_MS = 110_000;
+const TOTAL_BUDGET_MS = 175_000;
+
+type TextFetcher = (url: string, opts?: { accept?: string }) => Promise<string>;
+export type GdgOptions = {
+  fetchText?: TextFetcher;
+  chapterBudgetMs?: number;
+  totalBudgetMs?: number;
+};
 
 type ChapterEvent = { title: string; start_date: string; url: string; event_type_title?: string };
 type EventData = {
@@ -61,13 +69,13 @@ type EventData = {
 };
 
 /** Chapter slugs for Pakistan, discovered from the public chapter sitemap. */
-async function pakistanChapters(): Promise<string[]> {
+async function pakistanChapters(fetchText: TextFetcher): Promise<string[]> {
   const slugs = new Set(CITY_CHAPTERS);
   try {
-    const index = sitemapLocs(await politeText(`${ORIGIN}/sitemap.xml`, { accept: "application/xml,text/xml" }));
+    const index = sitemapLocs(await fetchText(`${ORIGIN}/sitemap.xml`, { accept: "application/xml,text/xml" }));
     const chapterMaps = index.filter((u) => u.includes("sitemap-chapters.xml")).slice(0, MAX_SITEMAP_PAGES);
     for (const sm of chapterMaps) {
-      for (const loc of sitemapLocs(await politeText(sm, { accept: "application/xml,text/xml" }))) {
+      for (const loc of sitemapLocs(await fetchText(sm, { accept: "application/xml,text/xml" }))) {
         const slug = loc.replace(ORIGIN, "").replace(/^\/|\/$/g, "");
         if (/^[a-z0-9-]+-pakistan$/.test(slug)) slugs.add(slug);
       }
@@ -104,8 +112,8 @@ function chapterName(title: string | null | undefined, slug: string): string {
   return slug.replace(/-/g, " ").replace(/\bgdg\b/, "GDG");
 }
 
-async function eventDetails(url: string): Promise<EventData | null> {
-  const html = await politeText(url);
+async function eventDetails(url: string, fetchText: TextFetcher): Promise<EventData | null> {
+  const html = await fetchText(url);
   const data = nextData<{ props?: { pageProps?: { customBlockData?: { eventData?: EventData } } } }>(html);
   const ev = data?.props?.pageProps?.customBlockData?.eventData;
   if (ev?.title && ev.start_date) return ev;
@@ -154,19 +162,22 @@ function parseAgenda(raw: string | null | undefined): string[] {
   }
 }
 
-export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
+export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<OpportunityInput[]> {
+  const fetchText: TextFetcher = opts.fetchText ?? politeText;
+  const chapterBudgetMs = opts.chapterBudgetMs ?? CHAPTER_BUDGET_MS;
+  const totalBudgetMs = opts.totalBudgetMs ?? TOTAL_BUDGET_MS;
   const startedAt = Date.now();
-  const chapters = await pakistanChapters();
+  const chapters = await pakistanChapters(fetchText);
   const upcoming = new Map<string, { ev: ChapterEvent; slug: string }>();
 
   for (const [n, slug] of chapters.entries()) {
-    if (Date.now() - startedAt > CHAPTER_BUDGET_MS) {
-      console.warn(`gdg: time budget reached after ${n}/${chapters.length} chapters; the rest are covered on later runs`);
+    if (Date.now() - startedAt >= Math.min(chapterBudgetMs, totalBudgetMs)) {
+      console.warn(`gdg: chapter budget reached after ${n}/${chapters.length} chapters; proceeding with discovered events`);
       break;
     }
     let html: string;
     try {
-      html = await politeText(`${ORIGIN}/${slug}/`);
+      html = await fetchText(`${ORIGIN}/${slug}/`);
     } catch (e) {
       if ((e as Error).name === "BlockedError") throw e; // stop the whole source on bot protection
       continue; // one missing chapter page should not drop the rest
@@ -182,10 +193,14 @@ export async function fetchGdgPakistan(): Promise<OpportunityInput[]> {
 
   const out: OpportunityInput[] = [];
   for (const { ev: summary, slug } of upcoming.values()) {
+    if (Date.now() - startedAt >= totalBudgetMs) {
+      console.warn(`gdg: total time budget reached; returning ${out.length} checkpointed events`);
+      break;
+    }
     if (isJunkTitle(summary.title)) continue;
     let ev: EventData | null;
     try {
-      ev = await eventDetails(summary.url);
+      ev = await eventDetails(summary.url, fetchText);
     } catch (e) {
       if ((e as Error).name === "BlockedError") throw e;
       continue;

@@ -45,6 +45,8 @@ export async function fetchRemotive(): Promise<OpportunityInput[]> {
       location,
       is_remote: true,
       is_free: true,
+      cost_kind: "free_to_apply",
+      deadline_state: "rolling",
       reward: j.salary || details.salary || null,
       tags: [...new Set([...extractTags(title, j.category, j.tags.join(" "), fullPlain), ...(j.job_type ? [j.job_type.replace("_", " ")] : [])])],
       starts_at: null,

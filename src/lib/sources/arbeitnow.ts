@@ -55,6 +55,8 @@ export async function fetchArbeitnow(pages = 4): Promise<OpportunityInput[]> {
         location,
         is_remote: j.remote,
         is_free: true,
+        cost_kind: "free_to_apply",
+        deadline_state: "rolling",
         reward: details.salary ?? null,
         tags: extractTags(title, j.tags.join(" "), fullPlain),
         details,

@@ -31,6 +31,7 @@ import { emitSavedSync, onSavedSync } from "@/lib/client-events";
 import {
   cardPoints,
   displayCategory,
+  formatCheckedAgo,
   opportunityTiming,
   type DateTile,
   type StatusTone,
@@ -137,6 +138,8 @@ export function OpportunityCard({
   const points = cardPoints(opp);
   const look = STATUS[timing.tone];
   const reasons = (opp.reasons ?? []).filter(Boolean).slice(0, 2);
+  const [nowMs] = useState<number>(() => Date.now());
+  const checkedLabel = formatCheckedAgo(opp.last_seen_at ?? opp.updated_at, nowMs);
 
   const updateSaved = async (next: Status) => {
     if (saving) return;
@@ -242,6 +245,14 @@ export function OpportunityCard({
             {showCategory && opp.organization && <span aria-hidden="true">·</span>}
             {showCategory && (
               <span className="font-medium text-accent-ink">{CATEGORY_META[opp.category].singular}</span>
+            )}
+            {(opp.organization || showCategory) && <span aria-hidden="true">·</span>}
+            <span className="shrink-0 capitalize">{opp.source}</span>
+            {checkedLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span suppressHydrationWarning className="shrink-0">{checkedLabel}</span>
+              </>
             )}
           </div>
           <h3 className="mt-0.5 line-clamp-2 min-h-[2.75em] text-[15px] font-semibold leading-snug tracking-tight">

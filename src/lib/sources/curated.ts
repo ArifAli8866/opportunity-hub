@@ -1,11 +1,12 @@
-import type { Category, OpportunityInput } from "../types";
+import type { Category, OpenToPakistan, OpportunityInput } from "../types";
 import { composeDescription, proseDetails } from "../details";
 import { extractTags } from "../skills";
 
 /**
  * Hand-curated, recurring opportunities for categories that have no public API
  * (scholarships, research programs, flagship free courses). Deadlines change every
- * year, so we keep them null and point users to the official page.
+ * year, so we keep them null with deadline_state = "check_source" and point users
+ * to the official page.
  */
 type Curated = {
   id: string;
@@ -20,6 +21,7 @@ type Curated = {
   remote?: boolean;
   free?: boolean;
   reward?: string;
+  open_to_pakistan?: OpenToPakistan;
   extraTags?: string[];
 };
 
@@ -46,7 +48,7 @@ const ITEMS: Curated[] = [
 
   // ---------------- Research ----------------
   { id: "mitacs-globalink", category: "research", title: "Mitacs Globalink Research Internship", organization: "Mitacs", description: "12-week summer research internship at Canadian universities for senior undergraduates from partner countries. Travel and stipend covered.", eligibility: "Full-time senior undergraduate students (typically 1–3 semesters remaining before graduation) enrolled at accredited universities in partner countries (including Pakistan). Not for graduate students.", requirements: "Strong GPA/CGPA, CV, reference letters and project selection across participating Canadian universities.", url: "https://www.mitacs.ca/our-programs/globalink-research-internship-students/", location: "Canada", reward: "Funded", extraTags: ["engineering", "ai", "data science"] },
-  { id: "daad-rise", category: "research", title: "DAAD RISE Germany", organization: "DAAD", description: "Summer research internships in Germany for undergraduates from North America, the UK and Ireland, working with PhD students.", eligibility: "RESTRICTED REGION: Full-time undergraduate students enrolled at universities in the USA, Canada, UK, or Ireland only (STEM fields). Not open to students studying at universities outside those countries.", requirements: "Completed at least 2 years of undergraduate study by internship start; working language is English.", url: "https://www.daad.de/rise/en/", location: "Germany", reward: "Monthly stipend", extraTags: ["engineering", "healthcare"] },
+  { id: "daad-rise", category: "research", title: "DAAD RISE Germany", organization: "DAAD", description: "Summer research internships in Germany for undergraduates from North America, the UK and Ireland, working with PhD students.", eligibility: "RESTRICTED REGION: Full-time undergraduate students enrolled at universities in the USA, Canada, UK, or Ireland only (STEM fields). Not open to students studying at universities outside those countries.", requirements: "Completed at least 2 years of undergraduate study by internship start; working language is English.", url: "https://www.daad.de/rise/en/", location: "Germany", reward: "Monthly stipend", open_to_pakistan: "no", extraTags: ["engineering", "healthcare"] },
   { id: "caltech-surf", category: "research", title: "Caltech SURF Program", organization: "Caltech", description: "Summer Undergraduate Research Fellowships pairing students with Caltech mentors for a 10-week research project.", eligibility: "Current undergraduate students (Caltech and visiting undergraduates worldwide, including international students with valid US visa eligibility) with GPA typically 2.5+ (competitive is much higher). Not for graduate students.", requirements: "Identify a Caltech faculty mentor in advance and co-write a research proposal; 2 letters of recommendation and transcripts.", url: "https://sfp.caltech.edu/undergraduate-research/programs/surf", location: "Pasadena, USA", reward: "Stipend", extraTags: ["engineering", "ai"] },
   { id: "cern-summer", category: "research", title: "CERN Summer Student Programme", organization: "CERN", description: "Undergraduates in physics, computing and engineering join CERN research teams for 8-13 weeks with lectures from leading scientists.", eligibility: "Bachelor's or Master's students in physics, engineering, computer science or mathematics who have completed at least 3 years of full-time university study and remain enrolled (or graduating the same summer). Open to Member, Associate Member (including Pakistan) and Non-Member states.", requirements: "CV, academic transcript, reference letters and strong English (French optional); not previously a CERN summer student.", url: "https://careers.cern/summer", location: "Geneva, Switzerland", reward: "Paid allowance + travel", extraTags: ["engineering", "c++", "python"] },
   { id: "epfl-summer", category: "research", title: "EPFL Excellence Research Internship", organization: "EPFL", description: "Research internships in EPFL laboratories for top-performing bachelor's and master's students in computer and communication sciences.", eligibility: "Currently enrolled Bachelor's (2nd year+) or Master's students worldwide in Computer Science, Computer Engineering, Telecommunications or Electrical Engineering. Not for already-graduated students or PhD students.", requirements: "CV, transcripts, statement of purpose and selection of up to 3 EPFL research labs.", url: "https://www.epfl.ch/education/international/en/exchange/research-internships/", location: "Lausanne, Switzerland", reward: "Monthly stipend", extraTags: ["ai", "machine learning", "security"] },
@@ -81,7 +83,7 @@ const ITEMS: Curated[] = [
   { id: "softec", category: "events", title: "SOFTEC — Software Exhibition & Competition", organization: "FAST-NUCES Lahore", description: "Annual student tech festival at FAST-NUCES Lahore with programming competitions, a hackathon-style project exhibition and other contests. Dates and registration for each edition are posted on the official site.", eligibility: "University and college students across Pakistan (team sizes and registration fees vary by competition module).", requirements: "In-person attendance at FAST-NUCES Lahore; register team per competition category.", url: "https://softecnu.org/", location: "Lahore, Pakistan", reward: "Prizes", extraTags: ["pakistan", "lahore", "university", "algorithms"] },
 
   // ---------------- Competitions (recurring, no API) ----------------
-  { id: "icpc-asia-topi", category: "competitions", title: "ICPC Asia Topi Regional Contest", organization: "ICPC · GIK Institute", description: "ICPC regional round hosted at the Ghulam Ishaq Khan Institute, Topi, for university teams of three. The route for Pakistani teams toward the ICPC World Finals.", eligibility: "Enrolled university students in Pakistan meeting ICPC eligibility rules (teams of 3 students + 1 university coach from the same institution).", requirements: "Qualify via online preliminary round; in-person finals at GIKI Topi using C++/Java/Python.", url: "https://icpc.global/regionals/finder/Asia-Topi-2026", location: "Topi, Pakistan", reward: "Medals + World Finals slots", extraTags: ["pakistan", "topi", "university", "algorithms", "c++"] },
+  { id: "icpc-asia-topi", category: "competitions", title: "ICPC Asia Topi Regional Contest", organization: "ICPC · GIK Institute", description: "ICPC regional round hosted at the Ghulam Ishaq Khan Institute, Topi, for university teams of three. Edition year is unverified — check the ICPC regional finder for the current season's registration and dates.", eligibility: "Enrolled university students in Pakistan meeting ICPC eligibility rules (teams of 3 students + 1 university coach from the same institution).", requirements: "Qualify via online preliminary round; in-person finals at GIKI Topi using C++/Java/Python.", url: "https://icpc.global/regionals/finder", location: "Topi, Pakistan", reward: "Medals + World Finals slots", open_to_pakistan: "yes", extraTags: ["pakistan", "topi", "university", "algorithms", "c++"] },
   { id: "icpc", category: "competitions", title: "ICPC International Collegiate Programming Contest", organization: "ICPC Foundation", description: "The oldest and most prestigious team programming competition for university students, with regional rounds worldwide.", eligibility: "Enrolled university students (typically undergraduate or early graduate within ICPC age/study-period limits) competing in teams of 3 with a faculty coach.", requirements: "Register through your university for your local ICPC regional contest.", url: "https://icpc.global/", location: "Worldwide", reward: "Medals + prizes", extraTags: ["algorithms", "c++"] },
   { id: "kaggle-comps", category: "competitions", title: "Kaggle Competitions", organization: "Kaggle", description: "Machine learning and data science competitions with cash prizes, from beginner playgrounds to research challenges.", eligibility: "Open worldwide to Kaggle account holders (individual competitions may exclude sanctioned regions or set minimum age 18+ for cash prizes).", requirements: "Submit reproducible ML predictions/notebooks adhering to competition data and team-size rules.", url: "https://www.kaggle.com/competitions", location: "Online", remote: true, reward: "Cash prizes", extraTags: ["machine learning", "data science", "python"] },
   { id: "picoctf", category: "competitions", title: "picoCTF", organization: "Carnegie Mellon University", description: "Free capture-the-flag cybersecurity competition and practice platform for students.", eligibility: "Practice gym is open worldwide to everyone; annual live competition prizes typically have separate US middle/high-school and college/general leaderboards.", requirements: "Free picoCTF account; solve cybersecurity challenges across web, crypto, forensics, reverse engineering and binary exploitation.", url: "https://picoctf.org/", location: "Online", remote: true, reward: "Prizes", extraTags: ["security", "beginner friendly"] },
@@ -109,8 +111,13 @@ function curatedDetails(i: Curated) {
   return { ...d, eligibility: i.eligibility, points: points.map((p) => (p.length > 100 ? `${p.slice(0, 99).trimEnd()}…` : p)) };
 }
 
+function hasKaggleApiConfigured(): boolean {
+  return Boolean(process.env.KAGGLE_API_TOKEN || (process.env.KAGGLE_USERNAME && process.env.KAGGLE_KEY));
+}
+
 export function getCurated(): OpportunityInput[] {
-  return ITEMS.map((i) => ({
+  const skipKaggleCard = hasKaggleApiConfigured();
+  return ITEMS.filter((i) => !(skipKaggleCard && i.id === "kaggle-comps")).map((i) => ({
     source: "curated",
     external_id: i.id,
     category: i.category,
@@ -126,6 +133,9 @@ export function getCurated(): OpportunityInput[] {
     location: i.location,
     is_remote: i.remote ?? /online|remote/i.test(i.location),
     is_free: i.free ?? true,
+    cost_kind: i.free === false ? "paid" : "free_programme",
+    deadline_state: "check_source",
+    open_to_pakistan: i.open_to_pakistan,
     reward: i.reward ?? null,
     tags: [...new Set([...extractTags(i.title, i.description, i.eligibility, i.requirements), ...(i.extraTags ?? [])])],
     // Facts read from the entry's own text and fields (level, funding, who it is for, cost).

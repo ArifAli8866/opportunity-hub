@@ -138,10 +138,13 @@ async function paced<T>(host: string, gapMs: number, run: () => Promise<T>): Pro
   }
 }
 
-function looksLikeChallenge(res: Response, body: string): boolean {
+export function looksLikeChallenge(res: Response, body: string): boolean {
   if (res.headers.get("cf-mitigated") === "challenge") return true;
-  if (res.status === 403 || res.status === 429 || res.status === 503) {
-    return /just a moment|cf-chl|challenge-platform|attention required|captcha/i.test(body) || res.status !== 503;
+  if (res.status === 403 || res.status === 429) {
+    return /just a moment|cf-chl|challenge-platform|attention required|captcha/i.test(body) || res.status === 403 || res.status === 429;
+  }
+  if (res.status === 503) {
+    return /just a moment|cf-chl|challenge-platform|attention required|captcha/i.test(body);
   }
   return false;
 }
