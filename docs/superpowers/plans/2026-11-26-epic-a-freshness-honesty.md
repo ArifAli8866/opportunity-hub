@@ -100,10 +100,11 @@
 
 ### Task 9: GDG Budget, Agent Free Filter, Card Honesty (TDD)
 
-**Problem found:** GDG's total budget (175s) plus one 25s polite fetch can exceed the 200s source timeout, losing the partial list. The chatbot's `free_only` filter still uses `is_free`, so jobs leak into a "free" search. The card shows raw source ids and has no explicit restricted-region badge.
+**Problem found:** GDG's total budget (175s) plus one 25s polite fetch can exceed the 200s source timeout, losing the partial list. The chatbot's `free_only` filter still uses `is_free`, so jobs leak into a "free" search. The card shows raw source ids and has no explicit restricted-region badge. Remotive's `candidate_required_location` (e.g. "USA Only") is stored only as `location`, so `deriveOpenToPakistan` returns `unknown` and USA-only jobs stay in "For you".
 
 **Changes:**
 - `src/lib/sources/gdg.ts`: chapter budget 100s, total budget 160s; cap each detail fetch's timeout to the remaining budget; keep returning the partial list.
+- `src/lib/opportunity-trust.ts`: for `remotive` and `arbeitnow`, `deriveOpenToPakistan` applies `inferOpenToPakistanFromLocation(location)` before returning `unknown`. Explicit fetcher values still win.
 - `src/lib/agent/tools.ts`: `free_only` filters `cost_kind = 'free_programme'`.
 - `src/lib/opportunity-facts.ts`: add `sourceLabel(source)` with human labels for every registered source.
 - `src/components/dashboard/opportunity-card.tsx`: render `sourceLabel(opp.source)`; when `opp.open_to_pakistan === "no"` show a "Restricted region" badge even if the matcher has no evaluation.
@@ -112,6 +113,7 @@
 **Fail-first tests:**
 - GDG with a tight budget returns already-parsed events and does not throw.
 - Agent free filter query uses `cost_kind=free_programme`.
+- `deriveOpenToPakistan` for `source: "remotive"` returns `no` for "USA Only", `yes` for "Worldwide", and `unknown` for "Remote".
 - `sourceLabel("remotive") === "Remotive"`, `sourceLabel("mslearn") === "Microsoft Learn"`.
 - Card-level helper test proves a `open_to_pakistan="no"` row is marked restricted (test the helper, not the JSX).
 
