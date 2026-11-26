@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   canonicalizeUrl,
+  canonicalKeys,
   computeCanonicalKey,
   computeSourceHash,
   dedupeCrossSource,
   deriveCostKind,
   deriveDeadlineState,
   deriveOpenToPakistan,
+  inferOpenToPakistanFromLocation,
   isSourceDegraded,
   mergeFetcherOverGemini,
 } from "../src/lib/opportunity-trust";
@@ -55,6 +57,41 @@ describe("opportunity-trust helpers", () => {
     assert.equal(computeCanonicalKey(a), computeCanonicalKey(b));
   });
 
+  it("canonicalKeys returns URL and metadata keys, and computeCanonicalKey prefers URL", () => {
+    const item = baseItem({ url: "https://mlh.com/events/hack-x/" });
+    const keys = canonicalKeys(item);
+    assert.equal(keys.length, 2);
+    assert.equal(keys[0], computeCanonicalKey(item));
+    assert.equal(canonicalKeys(baseItem({ starts_at: null })).length, 1);
+  });
+
+  it("dedupeCrossSource unions different URLs sharing title + organization + start day", () => {
+    const poor = baseItem({
+      source: "mlh",
+      external_id: "mlh-42",
+      url: "https://mlh.com/events/global-ai-hackathon",
+      deadline: null,
+      description: "Short.",
+    });
+    const rich = baseItem({
+      source: "devpost",
+      external_id: "dp-42",
+      url: "https://devpost.com/opportunities/global-ai-hackathon",
+      deadline: "2026-12-10T23:59:00.000Z",
+      description: "A".repeat(500),
+    });
+    const result = dedupeCrossSource([poor, rich]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0]!.source, "devpost");
+    assert.equal(result[0]!.external_id, "dp-42");
+    assert.deepEqual(
+      result[0]!.raw_sources?.map((r) => `${r.source}:${r.external_id}`).sort(),
+      ["devpost:dp-42", "mlh:mlh-42"],
+    );
+    assert.equal(result[0]!.dedupe_keys?.length, 3);
+    assert.equal(result[0]!.canonical_key, computeCanonicalKey(rich));
+  });
+
   it("dedupeCrossSource collapses same URL and keeps richer record + raw_sources", () => {
     const poor = baseItem({
       source: "mlh",
@@ -82,6 +119,29 @@ describe("opportunity-trust helpers", () => {
     const c = baseItem({ deadline: "2026-12-25T23:59:00.000Z" });
     assert.equal(computeSourceHash(a), computeSourceHash(b));
     assert.notEqual(computeSourceHash(a), computeSourceHash(c));
+  });
+
+  it("computeSourceHash covers tags (order-insensitive), logo_url, and posted_at", () => {
+    const base = baseItem();
+    assert.notEqual(computeSourceHash(base), computeSourceHash(baseItem({ tags: ["ai", "ml"] })));
+    assert.notEqual(computeSourceHash(base), computeSourceHash(baseItem({ logo_url: "https://cdn.example/logo.png" })));
+    assert.notEqual(computeSourceHash(base), computeSourceHash(baseItem({ posted_at: "2026-11-20T00:00:00.000Z" })));
+    assert.equal(
+      computeSourceHash(baseItem({ tags: ["ai", "ml"] })),
+      computeSourceHash(baseItem({ tags: ["ml", "ai"] })),
+    );
+  });
+
+  it("inferOpenToPakistanFromLocation reads country and remote markers", () => {
+    assert.equal(inferOpenToPakistanFromLocation("USA Only"), "no");
+    assert.equal(inferOpenToPakistanFromLocation("Worldwide"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("Remote"), "unknown");
+    assert.equal(inferOpenToPakistanFromLocation("Lahore, Pakistan"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("EMEA"), "no");
+    assert.equal(inferOpenToPakistanFromLocation("Anywhere"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("Remote - Europe"), "no");
+    assert.equal(inferOpenToPakistanFromLocation(""), "unknown");
+    assert.equal(inferOpenToPakistanFromLocation(null), "unknown");
   });
 
   it("deriveCostKind distinguishes free_to_apply jobs from free_programme courses", () => {

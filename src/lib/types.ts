@@ -37,6 +37,8 @@ export type Opportunity = {
   source_hash?: string | null;
   last_seen_at?: string | null;
   canonical_key?: string | null;
+  /** Every dedupe key this row matched on (canonical URL and/or title+org+start day). */
+  dedupe_keys?: string[];
   enrichment_source?: EnrichmentSource;
   open_to_pakistan?: OpenToPakistan;
   raw_sources?: RawSourceRef[];

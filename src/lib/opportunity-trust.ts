@@ -36,18 +36,39 @@ function normalizeText(s: string | null | undefined): string {
   return (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+function hashKey(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+
+/**
+ * Every deterministic key an item can be deduplicated on:
+ * - canonical URL, when the URL is usable;
+ * - normalized title + organization + start day, when all three are present.
+ */
+export function canonicalKeys(item: Pick<OpportunityInput, "url" | "title" | "organization" | "starts_at">): string[] {
+  const keys: string[] = [];
+  const cleanUrl = canonicalizeUrl(item.url);
+  if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+    keys.push(hashKey(`url:${cleanUrl}`));
+  }
+  const title = normalizeText(item.title);
+  const organization = normalizeText(item.organization);
+  const startDay = item.starts_at ? item.starts_at.slice(0, 10) : "";
+  if (title && organization && startDay) {
+    keys.push(hashKey(`meta:${title}|${organization}|${startDay}`));
+  }
+  return keys;
+}
+
 /**
  * Deterministic cross-source deduplication key.
  * Primary: canonicalized URL. Fallback when URL is absent: normalized title|org|start_day.
  */
 export function computeCanonicalKey(item: Pick<OpportunityInput, "url" | "title" | "organization" | "starts_at">): string {
-  const cleanUrl = canonicalizeUrl(item.url);
-  if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
-    return createHash("sha256").update(`url:${cleanUrl}`).digest("hex").slice(0, 32);
-  }
+  const primary = canonicalKeys(item)[0];
+  if (primary) return primary;
   const startDay = item.starts_at ? item.starts_at.slice(0, 10) : "";
-  const raw = `meta:${normalizeText(item.title)}|${normalizeText(item.organization)}|${startDay}`;
-  return createHash("sha256").update(raw).digest("hex").slice(0, 32);
+  return hashKey(`meta:${normalizeText(item.title)}|${normalizeText(item.organization)}|${startDay}`);
 }
 
 /** Deterministic hash of raw fetcher fields + description to detect upstream changes. */
@@ -67,6 +88,9 @@ export function computeSourceHash(
     | "deadline"
     | "description"
     | "category"
+    | "tags"
+    | "logo_url"
+    | "posted_at"
   >,
 ): string {
   const payload = JSON.stringify({
@@ -74,14 +98,17 @@ export function computeSourceHash(
     title: item.title.trim(),
     organization: item.organization?.trim() ?? null,
     url: item.url.trim(),
+    logo_url: item.logo_url?.trim() ?? null,
     location: item.location?.trim() ?? null,
     is_remote: item.is_remote,
     is_free: item.is_free,
     cost_kind: item.cost_kind ?? deriveCostKind(item as OpportunityInput),
     reward: item.reward?.trim() ?? null,
+    tags: [...(item.tags ?? [])].map((tag) => tag.trim()).filter(Boolean).sort(),
     starts_at: item.starts_at ?? null,
     ends_at: item.ends_at ?? null,
     deadline: item.deadline ?? null,
+    posted_at: item.posted_at ?? null,
     description: (item.description ?? "").trim(),
   });
   return createHash("sha256").update(payload).digest("hex");
@@ -119,6 +146,119 @@ export function deriveOpenToPakistan(
   return "unknown";
 }
 
+const WORLDWIDE_LOCATION_RE = /\b(worldwide|anywhere|global|international)\b/i;
+
+const FOREIGN_LOCATION_RE = new RegExp(
+  `(?<![a-z0-9])(?:${[
+    "usa",
+    "u\\.s\\.a?",
+    "united states(?: of america)?",
+    "america",
+    "canada",
+    "mexico",
+    "brazil",
+    "argentina",
+    "chile",
+    "colombia",
+    "peru",
+    "uk",
+    "u\\.k\\.",
+    "united kingdom",
+    "england",
+    "scotland",
+    "wales",
+    "ireland",
+    "europe",
+    "eu",
+    "emea",
+    "eea",
+    "nordics",
+    "germany",
+    "france",
+    "spain",
+    "italy",
+    "netherlands",
+    "belgium",
+    "switzerland",
+    "austria",
+    "sweden",
+    "norway",
+    "denmark",
+    "finland",
+    "poland",
+    "portugal",
+    "greece",
+    "india",
+    "bangalore",
+    "bengaluru",
+    "delhi",
+    "mumbai",
+    "pune",
+    "chennai",
+    "china",
+    "beijing",
+    "shanghai",
+    "shenzhen",
+    "japan",
+    "tokyo",
+    "south korea",
+    "seoul",
+    "singapore",
+    "malaysia",
+    "indonesia",
+    "philippines",
+    "vietnam",
+    "thailand",
+    "australia",
+    "sydney",
+    "melbourne",
+    "new zealand",
+    "uae",
+    "united arab emirates",
+    "dubai",
+    "abu dhabi",
+    "saudi arabia",
+    "qatar",
+    "israel",
+    "turkey",
+    "egypt",
+    "south africa",
+    "nigeria",
+    "kenya",
+    "russia",
+    "ukraine",
+    "iran",
+    "afghanistan",
+    "bangladesh",
+    "sri lanka",
+    "nepal",
+    "asia",
+    "africa",
+    "middle east",
+    "latam",
+    "apac",
+    "north america",
+    "south america",
+    "hong kong",
+    "taiwan",
+  ].join("|")})(?![a-z0-9])`,
+  "i",
+);
+
+/**
+ * Country rule for job-board location text. Job fetchers call this explicitly because
+ * their location field is free text ("USA Only", "Worldwide", "Remote") rather than a place.
+ * Pakistan wins over a foreign marker; "Remote"/"Online"/"Hybrid" alone stay unknown.
+ */
+export function inferOpenToPakistanFromLocation(text: string | null | undefined): OpenToPakistan {
+  const location = (text ?? "").trim();
+  if (!location) return "unknown";
+  if (pakistanPlace(location)) return "yes";
+  if (WORLDWIDE_LOCATION_RE.test(location)) return "yes";
+  if (FOREIGN_LOCATION_RE.test(location) || /\bUS\b/.test(location)) return "no";
+  return "unknown";
+}
+
 function richnessScore(item: OpportunityInput): number {
   let s = 0;
   if (item.deadline) s += 4;
@@ -130,29 +270,72 @@ function richnessScore(item: OpportunityInput): number {
 }
 
 /**
- * Collapse cross-source duplicates sharing a canonical_key, preferring the richer record
- * and preserving all contributing (source, external_id, url) refs in `raw_sources`.
+ * Collapse cross-source duplicates that share ANY canonical key (URL or title+org+start day),
+ * preferring the richer record, preserving every contributing (source, external_id, url) ref
+ * in `raw_sources`, and storing the union of matched keys on the winner as `dedupe_keys`.
  */
 export function dedupeCrossSource(items: OpportunityInput[]): OpportunityInput[] {
-  const groups = new Map<string, { winner: OpportunityInput; refs: RawSourceRef[] }>();
-  for (const item of items) {
-    const key = item.canonical_key ?? computeCanonicalKey(item);
-    const ref: RawSourceRef = { source: item.source, external_id: item.external_id, url: item.url };
-    const existing = groups.get(key);
-    if (!existing) {
-      groups.set(key, { winner: { ...item, canonical_key: key }, refs: [ref] });
-      continue;
+  const parent = items.map((_, index) => index);
+  const find = (index: number): number => {
+    let root = index;
+    while (parent[root] !== root) root = parent[root]!;
+    let cursor = index;
+    while (parent[cursor] !== cursor) {
+      const next = parent[cursor]!;
+      parent[cursor] = root;
+      cursor = next;
     }
-    const alreadyRef = existing.refs.some((r) => r.source === ref.source && r.external_id === ref.external_id);
-    if (!alreadyRef) existing.refs.push(ref);
-    if (richnessScore(item) > richnessScore(existing.winner)) {
-      existing.winner = { ...item, canonical_key: key };
+    return root;
+  };
+  const union = (a: number, b: number): void => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  };
+
+  const keysByItem: string[][] = [];
+  const ownerByKey = new Map<string, number>();
+  items.forEach((item, index) => {
+    const keys = canonicalKeys(item);
+    keysByItem.push(keys);
+    // Items with no usable key stay alone: their grouping key is unique to this position.
+    const groupingKeys = keys.length ? keys : [`ref:${item.source}:${item.external_id}:${index}`];
+    for (const key of groupingKeys) {
+      const owner = ownerByKey.get(key);
+      if (owner === undefined) ownerByKey.set(key, index);
+      else union(owner, index);
     }
-  }
-  return [...groups.values()].map(({ winner, refs }) => ({
-    ...winner,
-    raw_sources: refs,
-  }));
+  });
+
+  const groups = new Map<number, { members: number[]; keys: Set<string> }>();
+  items.forEach((_, index) => {
+    const root = find(index);
+    const group = groups.get(root);
+    if (group) group.members.push(index);
+    else groups.set(root, { members: [index], keys: new Set() });
+    for (const key of keysByItem[index]!) groups.get(root)!.keys.add(key);
+  });
+
+  return [...groups.values()].map(({ members, keys }) => {
+    let winnerIndex = members[0]!;
+    for (const index of members) {
+      if (richnessScore(items[index]!) > richnessScore(items[winnerIndex]!)) winnerIndex = index;
+    }
+    const winner = items[winnerIndex]!;
+    const refs: RawSourceRef[] = [];
+    for (const index of members) {
+      const item = items[index]!;
+      if (!refs.some((ref) => ref.source === item.source && ref.external_id === item.external_id)) {
+        refs.push({ source: item.source, external_id: item.external_id, url: item.url });
+      }
+    }
+    return {
+      ...winner,
+      canonical_key: winner.canonical_key ?? computeCanonicalKey(winner),
+      raw_sources: refs,
+      dedupe_keys: [...keys].sort(),
+    };
+  });
 }
 
 /**
