@@ -31,7 +31,9 @@ const SKILL_ALIASES: Record<string, string> = {
   "machine learning/ai": "machine learning",
   ml: "machine learning",
   dl: "deep learning",
-  cv: "computer vision",
+  "computer vision": "computer vision",
+  "comp vision": "computer vision",
+  "computer-vision": "computer vision",
   "natural language processing": "nlp",
   "data structures": "algorithms",
   "data structures and algorithms": "algorithms",
@@ -176,8 +178,21 @@ export function expandSkillSet(rawSkills: string[]): {
   const derivedDomains = new Set<string>();
 
   for (const raw of rawSkills) {
-    const canon = canonicalizeSkill(raw);
+    let canon = canonicalizeSkill(raw);
     if (!canon) continue;
+
+    // Disambiguate ambiguous acronym 'cv': only treat as 'computer vision' if AI/vision context exists
+    if (canon === "cv") {
+      const hasVisionContext = rawSkills.some((s) =>
+        /\b(?:ai|ml|machine\s+learning|deep\s+learning|yolo|opencv|image\s+processing|vision|cnn|pytorch|tensorflow)\b/i.test(s),
+      );
+      if (hasVisionContext) {
+        canon = "computer vision";
+      } else {
+        continue; // Discard 'cv' as it refers to a resume/curriculum vitae
+      }
+    }
+
     exact.add(canon);
     expanded.add(canon);
     if (DOMAIN_SET.has(canon)) derivedDomains.add(canon);
@@ -275,6 +290,27 @@ const COUNTRY_ALIASES: Record<string, string> = {
   sa: "saudi arabia",
   ksa: "saudi arabia",
   tr: "turkey",
+  turkiye: "turkey",
+  bd: "bangladesh",
+  lk: "sri lanka",
+  np: "nepal",
+  eg: "egypt",
+  ng: "nigeria",
+  ke: "kenya",
+  my: "malaysia",
+  id: "indonesia",
+  ph: "philippines",
+  vn: "vietnam",
+  pl: "poland",
+  ro: "romania",
+  ua: "ukraine",
+  ee: "estonia",
+  ie: "ireland",
+  qa: "qatar",
+  kw: "kuwait",
+  bh: "bahrain",
+  om: "oman",
+  br: "brazil",
   global: "worldwide",
   anywhere: "worldwide",
   international: "worldwide",

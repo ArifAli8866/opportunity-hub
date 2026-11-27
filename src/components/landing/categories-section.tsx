@@ -44,7 +44,7 @@ const ITEMS: { cat: Category; text: string }[] = [
   },
   {
     cat: "events",
-    text: "DevFests, Build with AI days, workshops and tech meetups across Pakistani campuses and online.",
+    text: "DevFests, Build with AI days, workshops and tech meetups across global campuses and online.",
   },
 ];
 

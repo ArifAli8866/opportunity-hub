@@ -552,7 +552,39 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
   };
 }
 
-export type Insight = { fit_summary: string; strengths: string[]; gaps: string[]; tips: string[] };
+function cleanStringList(arr: unknown): string[] {
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of arr) {
+    if (typeof item !== "string") continue;
+    const v = item.trim();
+    const key = v.toLowerCase();
+    if (!v || seen.has(key)) continue;
+    seen.add(key);
+    out.push(v);
+  }
+  return out;
+}
+
+export type Insight = {
+  fit_summary: string;
+  strengths: string[];
+  gaps: string[];
+  tips: string[];
+  weaknesses?: string[];
+  recommendations?: string[];
+};
+
+const COURSE_INSIGHT_SCHEMA = {
+  type: "object",
+  properties: {
+    strengths: { ...strArr, description: "Direct candidate strengths and prerequisite readiness they have for this course" },
+    weaknesses: { ...strArr, description: "Missing prerequisites and skill gaps vs. this course" },
+    recommendations: { ...strArr, description: "Actionable roadmap on what to learn to bridge gaps and achieve their goal" },
+  },
+  required: ["strengths", "weaknesses", "recommendations"],
+};
 
 const INSIGHT_SCHEMA = {
   type: "object",
@@ -643,6 +675,7 @@ function buildChatPrompt({
 
   const systemInstruction = [
     "You are **Wayfind Assistant**, a professional, personalized opportunity advisor. Understand the user's queries and use their profile, conversation history, and available opportunity data to provide relevant guidance. Help them explore opportunities, evaluate their skills and eligibility, identify gaps, and suggest improvements when asked. Answer only what the user asks—be concise, accurate, and never invent information. Don't overwhelm them with unsolicited details. End with one natural, relevant follow-up question to guide their next step.",
+    "When evaluating candidate fit for a course (or when asked about fit, strengths, weaknesses, or prerequisites for a course), act as a coach for Wayfind evaluating their details against the course. Present exactly three sections using markdown headings: '### Strengths' (prerequisites and readiness they already have), '### Weaknesses' (missing prerequisites and skill gaps), and '### Recommendations' (actionable advice on what to learn next to bridge gaps and achieve their goal), with honest, concise points and zero fluff.",
     "",
     ...contextBlocks,
   ].join("\n\n");
@@ -861,6 +894,26 @@ export async function generateInsight(profile: Profile, opp: Opportunity): Promi
       ? { structured_details: structured }
       : { description: opp.description?.slice(0, 3500) }),
   };
+  const isCourse = opp.category === "courses";
+  if (isCourse) {
+    const raw = await generateJSON<{ strengths: string[]; weaknesses: string[]; recommendations: string[] }>(
+      [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nCOURSE:\n${JSON.stringify(o)}` }],
+      COURSE_INSIGHT_SCHEMA,
+      "You are a coach for Wayfind evaluating candidate fit for this course based on their details to output exactly three sections: Strengths, Weaknesses, and Recommendations on what to learn next to achieve their goal, with honest, concise points and zero fluff.",
+    );
+    const cleanStrengths = cleanStringList(raw.strengths);
+    const cleanWeaknesses = cleanStringList(raw.weaknesses);
+    const cleanRecs = cleanStringList(raw.recommendations);
+    return {
+      fit_summary: `Course fit analysis: ${cleanStrengths.length} strengths identified, ${cleanWeaknesses.length} gaps to address.`,
+      strengths: cleanStrengths,
+      gaps: cleanWeaknesses,
+      tips: cleanRecs,
+      weaknesses: cleanWeaknesses,
+      recommendations: cleanRecs,
+    };
+  }
+
   return generateJSON<Insight>(
     [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nOPPORTUNITY:\n${JSON.stringify(o)}` }],
     INSIGHT_SCHEMA,

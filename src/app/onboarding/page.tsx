@@ -5,12 +5,14 @@ import { OnboardingWizard } from "@/components/onboarding/wizard";
 import { SmartHeader } from "@/components/smart-header";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { getSession } from "@/lib/session";
+import { isProfileOnboarded } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Set up your profile" };
 
 export default async function OnboardingPage() {
   const { user, profile } = await getSession();
   if (!user) redirect("/login?next=/onboarding");
+  if (isProfileOnboarded(profile)) redirect("/dashboard");
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-x-clip">

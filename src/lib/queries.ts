@@ -84,7 +84,7 @@ export async function listCategory(
   const nowMs = Date.now();
   const evaluate = buildMatcher(profile);
 
-  // 1) Filter to open listings and score each listing against the user's profile
+  // 1) Filter to open listings, score each listing against the user's profile, and exclude strictly ineligible items
   let rows: ScoredOpportunity[] = (data as Opportunity[])
     .filter((o) => {
       if (o.deadline && +new Date(o.deadline) <= nowMs) return false;
@@ -94,7 +94,8 @@ export async function listCategory(
     .map((o) => {
       const evaluation = evaluate(o);
       return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
-    });
+    })
+    .filter((o) => o.evaluation?.eligibility.status !== "ineligible");
 
   // 2) Apply deterministic in-memory filters (works identically on SQLite & Postgres without PostgREST .or() clobbering)
   if (f.q?.trim()) {
@@ -150,14 +151,12 @@ export async function listCategory(
 
   if (f.local) {
     const userCity = profile.location?.trim().toLowerCase() || "";
-    const userCountry = profile.country?.trim().toLowerCase() || "pakistan";
+    const userCountry = profile.country?.trim().toLowerCase() || "";
     rows = rows.filter((o) => {
       const locText = `${o.location ?? ""} ${(o.tags ?? []).join(" ")} ${o.title} ${o.organization ?? ""}`.toLowerCase();
-      return (
-        locText.includes("pakistan") ||
-        (userCity.length >= 3 && locText.includes(userCity)) ||
-        (userCountry.length >= 3 && locText.includes(userCountry))
-      );
+      const matchCity = userCity.length >= 3 && locText.includes(userCity);
+      const matchCountry = userCountry.length >= 3 && locText.includes(userCountry);
+      return matchCity || matchCountry || (!userCountry && o.location && !o.is_remote);
     });
   }
 
@@ -226,7 +225,7 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
         (!allowedSet || allowedSet.has(o.category)) &&
         (!o.deadline || +new Date(o.deadline) > now) &&
         (!o.ends_at || +new Date(o.ends_at) > now) &&
-        o.evaluation?.eligibility.status !== "ineligible",
+        (!o.evaluation || o.evaluation.eligibility.status !== "ineligible"),
     );
 
   if (evaluate) {

@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
     .from("profiles")
     .select("*")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
   if (profileErr || !profileData) {
     return NextResponse.json({ error: "Profile not found" }, { status: 404 });
   }
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
       .from("opportunities")
       .select("*")
       .eq("id", opportunityId)
-      .single();
+      .maybeSingle();
     if (oppErr || !oppData) {
       return NextResponse.json({ error: "Opportunity not found" }, { status: 404 });
     }

@@ -158,7 +158,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
   if (eligible) {
     activeChips.push({
       key: "eligible",
-      label: "Eligible for me",
+      label: "Fully eligible",
       onRemove: () => update({ eligible: null }),
     });
   }
@@ -172,7 +172,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
   if (local) {
     activeChips.push({
       key: "local",
-      label: "Pakistan / Local",
+      label: "Local / In-person",
       onRemove: () => update({ local: null }),
     });
   }
@@ -320,7 +320,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           )}
         >
           <ShieldCheck size={13} weight="duotone" aria-hidden="true" />
-          <span>Eligible for me</span>
+          <span>Fully eligible</span>
         </button>
 
         {/* Category-contextual filter (Paid / Prizes / Funded / Free course / This month) */}
@@ -339,7 +339,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           <span>{contextual.label}</span>
         </button>
 
-        {/* Local / Pakistan filter */}
+        {/* Local / In-person filter */}
         <button
           type="button"
           onClick={() => toggleFlag("local")}
@@ -352,7 +352,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           )}
         >
           <MapPin size={13} weight="duotone" aria-hidden="true" />
-          <span>Pakistan / Local</span>
+          <span>Local / In-person</span>
         </button>
 
         {activeChips.length > 0 && (
