@@ -3,7 +3,6 @@ import { scoreDomainLayer } from "./layers/domain";
 import { scoreExperienceLayer } from "./layers/experience";
 import { scoreGeographyLayer } from "./layers/geography";
 import { scoreSkillsLayer } from "./layers/skills";
-import { scoreValueLayer } from "./layers/value";
 import { getStructuredOpportunity, normalizeUser } from "./normalize";
 import {
   CATEGORY_WEIGHTS,
@@ -19,13 +18,13 @@ export { normalizeUser, getStructuredOpportunity } from "./normalize";
 export { evaluateEligibility } from "./eligibility";
 
 /**
- * Evaluates a single opportunity against an already-normalized user profile across all 6 layers:
- *   Layer 1: Strict Eligibility Gate (7 rules -> eligible | conditional | ineligible)
+ * Evaluates a single opportunity against an already-normalized user profile across core qualification layers:
+ *   Layer 0: Normalization & Pre-Processing
+ *   Layer 1: Strict Eligibility Gate (Hard checks -> eligible | conditional | ineligible)
  *   Layer 2: Skills & Technical Depth (or Gap-Closing mode for courses)
  *   Layer 3: Domain, Role & Career Goal Alignment
  *   Layer 4: Experience, Level & Education Fit
  *   Layer 5: Geography, Work Mode & Accessibility
- *   Layer 6: Value, Funding & Urgency
  */
 export function evaluateOpportunityForUser(
   user: NormalizedUser,
@@ -38,17 +37,16 @@ export function evaluateOpportunityForUser(
   // LAYER 1 — Strict Eligibility Gate (runs FIRST, before scoring)
   const eligibility = evaluateEligibility(user, ctx);
 
-  // LAYERS 2–6 — Category-weighted scoring layers
+  // LAYERS 2–5 — Category-weighted scoring layers
   const weights = CATEGORY_WEIGHTS[opp.category] ?? CATEGORY_WEIGHTS.jobs;
   const skills = scoreSkillsLayer(user, ctx, weights.skills);
   const domain = scoreDomainLayer(user, ctx, weights.domain);
   const experience = scoreExperienceLayer(user, ctx, weights.experience);
   const geography = scoreGeographyLayer(user, ctx, weights.geography);
-  const value = scoreValueLayer(user, ctx, weights.value);
 
   const rawScore = Math.max(
     0,
-    Math.min(100, Math.round(skills.earned + domain.earned + experience.earned + geography.earned + value.earned)),
+    Math.min(100, Math.round(skills.earned + domain.earned + experience.earned + geography.earned)),
   );
 
   // Zero-skill guard for technical jobs/internships with explicit required skills:
@@ -99,7 +97,6 @@ export function evaluateOpportunityForUser(
     addReason(geography.note);
     addReason(domain.note);
     addReason(experience.note);
-    addReason(value.note);
     if (eligibility.status === "conditional" && eligibility.warnings.length > 0) {
       addReason(`Check: ${eligibility.warnings[0]!.detail}`);
     }
@@ -110,7 +107,7 @@ export function evaluateOpportunityForUser(
     rawScore,
     tier,
     eligibility,
-    layers: { skills, domain, experience, geography, value },
+    layers: { skills, domain, experience, geography },
     reasons: reasons.slice(0, 4),
   };
 }

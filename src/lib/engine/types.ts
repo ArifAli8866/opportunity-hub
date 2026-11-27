@@ -131,7 +131,6 @@ export type MatchEvaluation = {
     domain: DomainLayerScore;
     experience: LayerScore;
     geography: LayerScore;
-    value: LayerScore;
   };
   reasons: string[];
 };
@@ -141,19 +140,18 @@ export type CategoryWeights = {
   domain: number;
   experience: number;
   geography: number;
-  value: number;
 };
 
 /** Category-aware weight matrix. Every row sums strictly to 100. */
 export const CATEGORY_WEIGHTS: Record<Category, CategoryWeights> = {
-  jobs: { skills: 40, domain: 15, experience: 20, geography: 15, value: 10 },
-  internships: { skills: 35, domain: 15, experience: 20, geography: 15, value: 15 },
-  scholarships: { skills: 15, domain: 25, experience: 25, geography: 15, value: 20 },
-  research: { skills: 25, domain: 25, experience: 25, geography: 15, value: 10 },
-  hackathons: { skills: 30, domain: 25, experience: 10, geography: 15, value: 20 },
-  competitions: { skills: 35, domain: 25, experience: 10, geography: 10, value: 20 },
-  courses: { skills: 35, domain: 25, experience: 15, geography: 10, value: 15 },
-  events: { skills: 15, domain: 30, experience: 10, geography: 30, value: 15 },
+  jobs: { skills: 45, domain: 15, experience: 25, geography: 15 },
+  internships: { skills: 40, domain: 20, experience: 25, geography: 15 },
+  scholarships: { skills: 20, domain: 30, experience: 35, geography: 15 },
+  research: { skills: 30, domain: 30, experience: 25, geography: 15 },
+  hackathons: { skills: 40, domain: 35, experience: 10, geography: 15 },
+  competitions: { skills: 50, domain: 30, experience: 10, geography: 10 },
+  courses: { skills: 45, domain: 30, experience: 15, geography: 10 },
+  events: { skills: 15, domain: 40, experience: 10, geography: 35 },
 };
 
 export type NormalizedOpportunityContext = {
