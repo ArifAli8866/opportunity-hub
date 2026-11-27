@@ -3,10 +3,10 @@ import { fetchArbeitnow, fetchArbeitnowWithCheckpoint } from "./arbeitnow";
 import { fetchClist, fetchCodeforces, fetchKaggle } from "./contests";
 import { getCurated } from "./curated";
 import { fetchDevpost } from "./devpost";
-import { fetchGdgPakistan } from "./gdg";
+import { fetchGdgPakistan, fetchGdgPakistanWithCheckpoint } from "./gdg";
 import { fetchMlh } from "./mlh";
 import { fetchMicrosoftLearn } from "./mslearn";
-import { normalizeFetcherOutput, runWorkerPool, type SourceFetchContext, type SourceFetcherFn } from "./pool";
+import { normalizeFetcherOutput, runWorkerPool, type SeenUrlRecord, type SourceFetchContext, type SourceFetcherFn } from "./pool";
 import { fetchRemotive } from "./remotive";
 import { fetchUnstop } from "./unstop";
 
@@ -35,6 +35,12 @@ export const SOURCES: Record<string, () => Promise<OpportunityInput[]>> = {
 
 export const CHECKPOINT_SOURCES: Partial<Record<keyof typeof SOURCES, SourceFetcherFn>> = {
   arbeitnow: (ctx) => fetchArbeitnowWithCheckpoint(4, { budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
+  gdg: (ctx) =>
+    fetchGdgPakistanWithCheckpoint({
+      totalBudgetMs: ctx.budgetMs,
+      cursor: ctx.cursor,
+      seenHashes: ctx.seenHashes,
+    }),
 };
 
 /**
@@ -87,6 +93,7 @@ export type SourceResult = {
   partial?: boolean;
   nextCursor?: string | null;
   skippedReason?: string;
+  seenUrls?: SeenUrlRecord[];
 };
 
 export type FetchAllSourcesOptions = {
@@ -94,6 +101,7 @@ export type FetchAllSourcesOptions = {
   concurrency?: number;
   routeBudgetMs?: number;
   checkpoints?: Map<string, string | null>;
+  seenHashesBySource?: Map<string, ReadonlySet<string>>;
   sourceOverrides?: Record<string, SourceFetcherFn>;
 };
 
@@ -182,6 +190,7 @@ export async function fetchAllSources(
             cursor: savedCursor,
             budgetMs: cooperativeBudgetMs,
             deadlineAt: Date.now() + cooperativeBudgetMs,
+            seenHashes: opts.seenHashesBySource?.get(source),
           }),
         ).then(normalizeFetcherOutput),
         hardTimeoutMs,
@@ -195,6 +204,7 @@ export async function fetchAllSources(
           count: out.items.length,
           partial: out.partial,
           nextCursor: out.nextCursor,
+          ...(out.seenUrls?.length ? { seenUrls: out.seenUrls } : {}),
         } satisfies SourceResult,
       };
     } catch (err) {

@@ -21,6 +21,8 @@ import {
   mergeFetcherOverGemini,
 } from "./opportunity-trust";
 import { fetchAllSources, sourceNamesFor, SOURCES, TIERS, type SourceResult, type Tier } from "./sources";
+import { urlHash } from "./sources/sitemap";
+import { canonicalizeUrl } from "./opportunity-trust";
 import { verifiedCategory } from "./source-categories";
 import { isTechRole } from "./tech";
 import type { Category, Opportunity, OpportunityInput, Profile } from "./types";
@@ -156,6 +158,53 @@ async function upsertSyncCheckpoint(
   }
 }
 
+async function loadSeenHashesBySource(admin: SupabaseClient, sourceNames: string[]): Promise<Map<string, Set<string>>> {
+  const map = new Map<string, Set<string>>();
+  if (!sourceNames.length) return map;
+  try {
+    const cutoff24h = Date.now() - 86_400_000;
+    const cutoff7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const { data, error } = await admin
+      .from("seen_urls")
+      .select("source_id, url_hash, last_status, last_seen_at")
+      .in("source_id", sourceNames)
+      .gte("last_seen_at", cutoff7d);
+    if (error || !Array.isArray(data)) return map;
+    for (const row of data as Array<{ source_id: string; url_hash: string; last_status: string; last_seen_at: string }>) {
+      // Cache past/irrelevant/blocked/disallowed URLs so they aren't re-crawled; keep active `ok` events fresh.
+      if (row.last_status === "ok") continue;
+      if (!map.has(row.source_id)) map.set(row.source_id, new Set());
+      map.get(row.source_id)!.add(row.url_hash);
+    }
+  } catch {
+    // Gracefully skip in minimal unit test mocks.
+  }
+  return map;
+}
+
+async function upsertSeenUrls(
+  admin: SupabaseClient,
+  sourceId: string,
+  entries: NonNullable<SourceResult["seenUrls"]>,
+  nowIso: string,
+): Promise<void> {
+  if (!entries.length) return;
+  try {
+    const rows = entries.map((e) => ({
+      source_id: sourceId,
+      url_hash: urlHash(e.url),
+      canonical_url: canonicalizeUrl(e.url) || e.url,
+      last_seen_at: nowIso,
+      last_status: e.status,
+    }));
+    for (let i = 0; i < rows.length; i += 200) {
+      await admin.from("seen_urls").upsert(rows.slice(i, i + 200), { onConflict: "source_id,url_hash" });
+    }
+  } catch {
+    // Gracefully skip in minimal unit test mocks.
+  }
+}
+
 /**
  * Phase 1 (fetch):
  *  - Fetches sources, filters tech/category rules, and collapses cross-source duplicates.
@@ -224,9 +273,10 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
 
   const { data: run } = await admin.from("sync_runs").insert({}).select("id").single();
   const targetSources = sourceNamesFor(tier, opts.sources);
-  const [lastGoodCounts, checkpointMap] = await Promise.all([
+  const [lastGoodCounts, checkpointMap, seenHashesBySource] = await Promise.all([
     loadLastGoodCounts(admin),
     loadSyncCheckpoints(admin, targetSources),
+    loadSeenHashesBySource(admin, targetSources),
   ]);
   const cursorBySource = new Map<string, string | null>(
     targetSources.map((s) => [s, checkpointMap.get(s)?.cursor ?? null]),
@@ -239,6 +289,7 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
         concurrency: opts.concurrency,
         routeBudgetMs: opts.routeBudgetMs,
         checkpoints: cursorBySource,
+        seenHashesBySource,
       });
 
   const fixed: string[] = [];
@@ -507,8 +558,14 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
       }
     }
 
+    if (r.seenUrls?.length) {
+      await upsertSeenUrls(admin, r.source, r.seenUrls, nowIso);
+    }
+
+    const telemetryEntry = { ...r };
+    delete telemetryEntry.seenUrls;
     telemetry.push({
-      ...r,
+      ...telemetryEntry,
       inserted: insertedBySource.get(r.source) ?? 0,
       updated: updatedBySource.get(r.source) ?? 0,
       pruned,

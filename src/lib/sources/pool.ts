@@ -1,15 +1,20 @@
 import type { OpportunityInput } from "../types";
 
+export type SeenUrlStatus = "ok" | "past_or_irrelevant" | "disallowed" | "blocked" | "error";
+export type SeenUrlRecord = { url: string; status: SeenUrlStatus };
+
 export type SourceFetchContext = {
   cursor: string | null;
   budgetMs: number;
   deadlineAt: number;
+  seenHashes?: ReadonlySet<string>;
 };
 
 export type SourceFetchOutput = {
   items: OpportunityInput[];
   nextCursor: string | null;
   partial?: boolean;
+  seenUrls?: SeenUrlRecord[];
 };
 
 export type SourceFetcherFn = (ctx: SourceFetchContext) => Promise<OpportunityInput[] | SourceFetchOutput>;
@@ -23,6 +28,7 @@ export function normalizeFetcherOutput(raw: OpportunityInput[] | SourceFetchOutp
     items: raw.items,
     nextCursor: raw.nextCursor ?? null,
     partial: Boolean(raw.partial || raw.nextCursor),
+    seenUrls: raw.seenUrls,
   };
 }
 

@@ -2,7 +2,9 @@ import type { Category, OpportunityInput } from "../types";
 import { composeDescription, eligibilityLinesFrom, factDetails, htmlToText } from "../details";
 import { extractTags } from "../skills";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
-import { jsonLd, nextData, politeText, sitemapLocs } from "./polite";
+import type { SeenUrlRecord, SourceFetchOutput } from "./pool";
+import { BlockedError, DisallowedError, jsonLd, nextData, politeText, sitemapLocs } from "./polite";
+import { discoverSitemapUrls } from "./sitemap";
 
 /*
  * Google Developer Groups in Pakistan: city chapters (GDG Lahore, Kolachi, Islamabad,
@@ -41,7 +43,42 @@ export type GdgOptions = {
   fetchText?: TextFetcher;
   chapterBudgetMs?: number;
   totalBudgetMs?: number;
+  cursor?: string | null;
+  seenHashes?: ReadonlySet<string>;
+  now?: Date;
 };
+
+const PK_GDG_CHAPTER_TOKENS =
+  /(?:^|-)(pakistan|lahore|karachi|kolachi|islamabad|rawalpindi|peshawar|quetta|multan|faisalabad|sialkot|gujranwala|abbottabad|bahawalpur|hyderabad|topi|giki|nust|lums|comsats|szabist|ned|fast|uet|itu|iba|pieas|bahria|air-university)(?:-|$)/i;
+
+/** Allow only current-month through +3-months GDG event sitemaps. */
+export function isUpcomingGdgEventSitemap(url: string, now = new Date()): boolean {
+  const m = url.match(/^https:\/\/gdg\.community\.dev\/sitemap-events-(\d{4})-(\d{2})\.xml$/);
+  if (!m) return false;
+  const ym = Number(m[1]) * 12 + (Number(m[2]) - 1);
+  const curYm = now.getUTCFullYear() * 12 + now.getUTCMonth();
+  return ym >= curYm && ym <= curYm + 3;
+}
+
+/** True when a GDG event detail URL belongs to a Pakistani chapter (rejects false friends like `parnaiba`). */
+export function isPakistanGdgEventUrl(url: string): boolean {
+  if (!url.startsWith(`${ORIGIN}/events/details/`)) return false;
+  const slug = url.slice(`${ORIGIN}/events/details/`.length).replace(/\/+$/, "").toLowerCase();
+  const chapterPart = slug.includes("-presents-") ? slug.split("-presents-")[0]! : slug;
+  return PK_GDG_CHAPTER_TOKENS.test(chapterPart);
+}
+
+function parseGdgCursor(cursor?: string | null): number {
+  const m = cursor?.match(/^idx:(\d+)$/);
+  const n = m ? Number(m[1]) : 0;
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+function chapterSlugFromEventUrl(url: string): string {
+  const slug = url.replace(`${ORIGIN}/events/details/`, "").replace(/\/+$/, "");
+  const chapterPart = slug.includes("-presents-") ? slug.split("-presents-")[0]! : slug;
+  return chapterPart.replace(/^google-/, "");
+}
 
 type ChapterEvent = { title: string; start_date: string; url: string; event_type_title?: string };
 type EventData = {
@@ -162,65 +199,107 @@ function parseAgenda(raw: string | null | undefined): string[] {
   }
 }
 
-export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<OpportunityInput[]> {
+export async function fetchGdgPakistanWithCheckpoint(opts: GdgOptions = {}): Promise<SourceFetchOutput> {
   const fetchText: TextFetcher = opts.fetchText ?? politeText;
   const chapterBudgetMs = opts.chapterBudgetMs ?? CHAPTER_BUDGET_MS;
   const totalBudgetMs = opts.totalBudgetMs ?? TOTAL_BUDGET_MS;
+  const now = opts.now ?? new Date();
   const startedAt = Date.now();
-  const chapters = await pakistanChapters(fetchText);
-  const upcoming = new Map<string, { ev: ChapterEvent; slug: string }>();
+  const startIdx = parseGdgCursor(opts.cursor);
 
-  for (const [n, slug] of chapters.entries()) {
-    if (Date.now() - startedAt >= Math.min(chapterBudgetMs, totalBudgetMs)) {
-      console.warn(`gdg: chapter budget reached after ${n}/${chapters.length} chapters; proceeding with discovered events`);
-      break;
+  const targets: Array<{ url: string; slug: string; titleHint?: string }> = [];
+  const seenUrls: SeenUrlRecord[] = [];
+
+  // Primary discovery: monthly event sitemaps (`sitemap-events-YYYY-MM.xml`), robots-allowed with Crawl-delay: 2.
+  try {
+    const sitemapRes = await discoverSitemapUrls({
+      indexUrl: `${ORIGIN}/sitemap.xml`,
+      childSitemapFilter: (u) => isUpcomingGdgEventSitemap(u, now),
+      urlFilter: isPakistanGdgEventUrl,
+      seenHashes: opts.seenHashes,
+      fetchText,
+      deadlineAt: startedAt + Math.min(chapterBudgetMs, totalBudgetMs),
+    });
+    for (const u of sitemapRes.urls) {
+      targets.push({ url: u, slug: chapterSlugFromEventUrl(u) });
     }
-    let html: string;
-    try {
-      html = await fetchText(`${ORIGIN}/${slug}/`);
-    } catch (e) {
-      if ((e as Error).name === "BlockedError") throw e; // stop the whole source on bot protection
-      continue; // one missing chapter page should not drop the rest
+  } catch (e) {
+    if (e instanceof BlockedError || (e as Error).name === "BlockedError") throw e;
+    console.warn("gdg: event sitemap discovery failed, falling back to chapter crawl:", (e as Error).message);
+  }
+
+  // Fallback for chapter-only mocks or when event sitemaps yield 0 unseen URLs on a fresh un-resumed pass.
+  if (targets.length === 0 && startIdx === 0 && !(opts.seenHashes && opts.seenHashes.size > 0)) {
+    const chapters = await pakistanChapters(fetchText);
+    const upcoming = new Map<string, { ev: ChapterEvent; slug: string }>();
+
+    for (const [n, slug] of chapters.entries()) {
+      if (Date.now() - startedAt >= Math.min(chapterBudgetMs, totalBudgetMs)) {
+        console.warn(`gdg: chapter budget reached after ${n}/${chapters.length} chapters; proceeding with discovered events`);
+        break;
+      }
+      let html: string;
+      try {
+        html = await fetchText(`${ORIGIN}/${slug}/`);
+      } catch (e) {
+        if ((e as Error).name === "BlockedError") throw e;
+        continue;
+      }
+      const data = nextData<{
+        props?: { pageProps?: { prerenderData?: { upcomingEvents?: { results?: ChapterEvent[] } } } };
+      }>(html);
+      for (const ev of data?.props?.pageProps?.prerenderData?.upcomingEvents?.results ?? []) {
+        if (ev?.url && !upcoming.has(ev.url)) upcoming.set(ev.url, { ev, slug });
+      }
     }
-    const data = nextData<{
-      props?: { pageProps?: { prerenderData?: { upcomingEvents?: { results?: ChapterEvent[] } } } };
-    }>(html);
-    for (const ev of data?.props?.pageProps?.prerenderData?.upcomingEvents?.results ?? []) {
-      // Cohosted events appear on several chapters; keep the first.
-      if (ev?.url && !upcoming.has(ev.url)) upcoming.set(ev.url, { ev, slug });
+    for (const { ev, slug } of upcoming.values()) {
+      targets.push({ url: ev.url, slug, titleHint: ev.title });
     }
   }
 
   const out: OpportunityInput[] = [];
-  for (const { ev: summary, slug } of upcoming.values()) {
+  for (let i = startIdx; i < targets.length; i++) {
+    const target = targets[i]!;
     const remainingMs = totalBudgetMs - (Date.now() - startedAt);
     if (remainingMs <= 0) {
       console.warn(`gdg: total time budget reached; returning ${out.length} checkpointed events`);
-      break;
+      return { items: out, nextCursor: `idx:${i}`, partial: true, seenUrls };
     }
-    if (isJunkTitle(summary.title)) continue;
+    if (target.titleHint && isJunkTitle(target.titleHint)) continue;
     let ev: EventData | null;
     try {
-      ev = await eventDetails(summary.url, (u, o) => fetchText(u, { ...o, timeoutMs: Math.min(25_000, remainingMs) }));
+      ev = await eventDetails(target.url, (u, o) => fetchText(u, { ...o, timeoutMs: Math.min(25_000, remainingMs) }));
     } catch (e) {
-      if ((e as Error).name === "BlockedError") throw e;
+      if (e instanceof DisallowedError || (e as Error).name === "DisallowedError") {
+        seenUrls.push({ url: target.url, status: "disallowed" });
+        continue;
+      }
+      if (e instanceof BlockedError || (e as Error).name === "BlockedError") {
+        seenUrls.push({ url: target.url, status: "blocked" });
+        throw e;
+      }
+      seenUrls.push({ url: target.url, status: "error" });
       continue;
     }
-    if (!ev || ev.is_hidden || ev.completed) continue;
+    if (!ev || ev.is_hidden || ev.completed) {
+      seenUrls.push({ url: target.url, status: "past_or_irrelevant" });
+      continue;
+    }
 
     const start = new Date(ev.start_date);
-    if (isNaN(+start) || start.getTime() < Date.now()) continue;
+    if (isNaN(+start) || start.getTime() < now.getTime()) {
+      seenUrls.push({ url: target.url, status: "past_or_irrelevant" });
+      continue;
+    }
+    seenUrls.push({ url: target.url, status: "ok" });
     const end = ev.end_date ? new Date(ev.end_date) : null;
 
-    // audience_type is authoritative: in-person DevFests often also set is_virtual_event
-    // (they livestream), e.g. DevFest Peshawar at Convocation Hall.
     const virtual = ev.audience_type ? ev.audience_type === "VIRTUAL" : Boolean(ev.is_virtual_event);
     const hybrid = ev.audience_type === "HYBRID";
     const rawCity = ev.hide_location ? null : real(ev.venue_city);
-    // Prefer the standard spelling ("islamabad" -> "Islamabad") when it is a known Pakistani city.
     const known = rawCity ? pakistanPlace(rawCity) : null;
     const city = known && known !== "Pakistan" ? known : rawCity;
-    const place = pakistanPlace(city, ev.chapter_title, slug.replace(/-/g, " ")) ?? "Pakistan";
+    const place = pakistanPlace(city, ev.chapter_title, target.slug.replace(/-/g, " ")) ?? "Pakistan";
     const venue = ev.hide_location ? null : [real(ev.venue_name), real(ev.venue_address)].filter(Boolean).join(", ") || null;
     const location = virtual
       ? "Online"
@@ -228,10 +307,10 @@ export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<Opportuni
 
     const tags = ev.tags ?? [];
     const category = categorize(ev.title, tags);
-    const organizer = chapterName(ev.chapter_title, slug);
+    const organizer = chapterName(ev.chapter_title, target.slug);
     const mode = virtual ? "Online" : hybrid ? "Hybrid" : "In-person";
     const when = start.toLocaleString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-    const isCampus = slug.includes("on-campus");
+    const isCampus = target.slug.includes("on-campus");
     const regNote = /paid|ticket/i.test(ev.event_type_title ?? "")
       ? "Ticketed"
       : /external/i.test(ev.event_type_title ?? "")
@@ -252,7 +331,7 @@ export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<Opportuni
 
     out.push({
       source: "gdg",
-      external_id: String(ev.id || summary.url),
+      external_id: String(ev.id || target.url),
       category,
       title: ev.title.trim(),
       organization: organizer,
@@ -264,7 +343,7 @@ export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<Opportuni
         ],
         4000,
       ),
-      url: ev.url || summary.url,
+      url: ev.url || target.url,
       logo_url: null,
       location,
       is_remote: virtual,
@@ -276,13 +355,11 @@ export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<Opportuni
           ...tags.map((t) => t.toLowerCase()),
           "gdg",
           ...(isCampus ? ["university", "gdg on campus"] : []),
-          // Every chapter here is Pakistani, so online events are tagged too (no city for those).
           ...(virtual ? ["pakistan"] : pakistanTags(place)),
         ]),
       ],
       details: factDetails(
         [
-          // event_type_title is the registration type ("Free registration", "External registration", ...).
           `${mode} ${category === "hackathons" ? "hackathon" : category === "competitions" ? "competition" : "event"} · ${
             /paid|ticket/i.test(ev.event_type_title ?? "") ? "ticketed" : /external/i.test(ev.event_type_title ?? "") ? "register on the organiser's site" : "free registration"
           }`,
@@ -298,5 +375,10 @@ export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<Opportuni
       posted_at: null,
     });
   }
-  return out;
+  return { items: out, nextCursor: null, partial: false, seenUrls };
+}
+
+export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<OpportunityInput[]> {
+  const res = await fetchGdgPakistanWithCheckpoint(opts);
+  return res.items;
 }
