@@ -23,7 +23,7 @@ import { ScoreRing } from "@/components/ui/score-ring";
 import { CATEGORY_META } from "@/lib/categories";
 import { readFacts } from "@/lib/details";
 import type { MatchEvaluation } from "@/lib/matching";
-import { displayCategory, opportunityChips, opportunityTiming } from "@/lib/opportunity-facts";
+import { displayCategory, opportunityChips, opportunityTiming, workModeLabel } from "@/lib/opportunity-facts";
 import { parseStructuredDescription } from "@/lib/opportunity-schema";
 import type { Opportunity } from "@/lib/types";
 import { useDialog } from "@/lib/use-dialog";
@@ -155,7 +155,10 @@ export function InsightSheet({
                     <MapPin size={11} aria-hidden="true" /> {opp.location}
                   </Badge>
                 ) : null}
-                {opp.is_remote && !/remote|online/i.test(opp.location ?? "") && <Badge>Remote</Badge>}
+                {(() => {
+                  const mode = workModeLabel(opp);
+                  return mode ? <Badge>{mode}</Badge> : null;
+                })()}
                 {chips.map((c) => (
                   <Badge key={`${c.kind}-${c.text}`} tone={c.tone === "accent" ? "accent" : "outline"}>
                     {c.kind === "reward" ? `${c.label}: ${c.text}` : c.text}

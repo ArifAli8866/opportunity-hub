@@ -35,6 +35,7 @@ import {
   isRestrictedRegion,
   opportunityTiming,
   sourceLabel,
+  workModeLabel,
   type DateTile,
   type StatusTone,
   type TileIcon,
@@ -136,6 +137,7 @@ export function OpportunityCard({
     !NOT_A_PLACE.test(opp.location.trim()) &&
     !/\b(online|remote|virtual)\b/i.test(opp.location);
   const kind = displayCategory(opp);
+  const workMode = workModeLabel(opp);
   const timing = opportunityTiming(opp);
   const points = cardPoints(opp);
   const look = STATUS[timing.tone];
@@ -315,7 +317,7 @@ export function OpportunityCard({
             <MapPin size={11} aria-hidden="true" /> {opp.location.length > 28 ? opp.location.slice(0, 27) + "…" : opp.location}
           </Badge>
         )}
-        {opp.is_remote && !/remote|online/i.test(opp.location ?? "") && <Badge>Remote</Badge>}
+        {workMode && <Badge>{workMode}</Badge>}
       </div>
 
       {/* Concise evidence-based match reasons (only when supported by real matching data) */}

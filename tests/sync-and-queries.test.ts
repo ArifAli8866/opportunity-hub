@@ -53,6 +53,49 @@ describe("opportunity-facts timing & cost_kind", () => {
     assert.ok(t.primary.includes("Deadline not listed") || t.secondary?.includes("official page"));
   });
 
+  it("workModeLabel shows On-site for non-remote international jobs & internships and Remote for remote roles", async () => {
+    const { workModeLabel } = (await import("../src/lib/opportunity-facts")) as {
+      workModeLabel: (o: {
+        category: Opportunity["category"];
+        source: string;
+        is_remote: boolean;
+        location: string | null;
+      }) => "Remote" | "On-site" | null;
+    };
+
+    assert.equal(
+      workModeLabel({ category: "jobs", source: "arbeitnow", is_remote: false, location: "Berlin, Germany" }),
+      "On-site",
+    );
+    assert.equal(
+      workModeLabel({ category: "internships", source: "arbeitnow", is_remote: false, location: "Tokyo" }),
+      "On-site",
+    );
+    assert.equal(
+      workModeLabel({ category: "jobs", source: "curated", is_remote: false, location: "Lahore, Pakistan" }),
+      null,
+      "Pakistan local jobs are not international on-site",
+    );
+    assert.equal(
+      workModeLabel({ category: "jobs", source: "arbeitnow", is_remote: false, location: "Munich (Hybrid)" }),
+      null,
+      "Hybrid must not be mislabeled On-site",
+    );
+    assert.equal(
+      workModeLabel({ category: "events", source: "gdg", is_remote: false, location: "London, UK" }),
+      null,
+      "Events must not get job On-site badge",
+    );
+    assert.equal(
+      workModeLabel({ category: "jobs", source: "himalayas", is_remote: true, location: "Worldwide" }),
+      "Remote",
+    );
+    assert.equal(
+      workModeLabel({ category: "jobs", source: "remotive", is_remote: true, location: "Remote" }),
+      null,
+    );
+  });
+
   it("opportunityChips never labels free_to_apply job as Free", () => {
     const chips = opportunityChips({
       category: "jobs",

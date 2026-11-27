@@ -1,5 +1,6 @@
 import { readFacts } from "./details";
 import { parseStructuredDescription } from "./opportunity-schema";
+import { pakistanPlace } from "./sources/pakistan";
 import type { Category, Opportunity } from "./types";
 
 /**
@@ -350,6 +351,29 @@ const JOB_FEEDS = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remo
 /** The kind of opportunity a listing really is (a research role from a job board is a job). */
 export function displayCategory(o: Pick<Opportunity, "category" | "source">): Category {
   return JOB_FEEDS.has(o.source) && o.category === "research" ? "jobs" : o.category;
+}
+
+const NON_ONSITE_LOCATION_RE =
+  /\b(remote|online|virtual|hybrid|worldwide|anywhere|global|international|multiple|various|tba|tbd|n\/a)\b/i;
+
+/**
+ * Work-mode badge for cards and detail sheets:
+ *  - "Remote" when `is_remote` is true and the location text does not already mention remote/online.
+ *  - "On-site" for non-remote jobs & internships located in an international place (outside Pakistan),
+ *    derived dynamically from `is_remote`, `category`, and `pakistanPlace(location) === null`.
+ */
+export function workModeLabel(
+  o: Pick<Opportunity, "category" | "source" | "is_remote" | "location">,
+): "Remote" | "On-site" | null {
+  const loc = (o.location ?? "").trim();
+  if (o.is_remote) {
+    return /remote|online/i.test(loc) ? null : "Remote";
+  }
+  const kind = displayCategory(o);
+  if (kind !== "jobs" && kind !== "internships") return null;
+  if (!loc || NON_ONSITE_LOCATION_RE.test(loc) || /\bon[- ]?site\b/i.test(loc)) return null;
+  if (pakistanPlace(loc) !== null) return null;
+  return "On-site";
 }
 
 export function opportunityChips(o: Opp): Chip[] {
