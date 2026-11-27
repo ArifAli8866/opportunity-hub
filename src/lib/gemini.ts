@@ -861,9 +861,14 @@ export async function generateInsight(profile: Profile, opp: Opportunity): Promi
       ? { structured_details: structured }
       : { description: opp.description?.slice(0, 3500) }),
   };
+  const isCourse = opp.category === "courses";
+  const systemPrompt = isCourse
+    ? "You are a coach for Wayfind evaluating candidate fit for this specific course based on their provided details.\nIdentify their exact strengths, prerequisite readiness, and weaknesses/skill gaps with honest, concise feedback and zero fluff."
+    : "You are a concise, honest career coach. Base everything on the given profile and opportunity. No fluff, no emojis.";
+
   return generateJSON<Insight>(
     [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nOPPORTUNITY:\n${JSON.stringify(o)}` }],
     INSIGHT_SCHEMA,
-    "You are a concise, honest career coach. Base everything on the given profile and opportunity. No fluff, no emojis.",
+    systemPrompt,
   );
 }
