@@ -22,10 +22,11 @@ const hours = (sec: number) => {
   return h >= 24 ? `${Math.round(h / 24)} days` : `${+h.toFixed(1)} hours`;
 };
 
-export async function fetchCodeforces(): Promise<OpportunityInput[]> {
-  const data = await politeJSON<{
+export async function fetchCodeforces(opts: { fetchJSON?: FetchJson } = {}): Promise<OpportunityInput[]> {
+  const url = "https://codeforces.com/api/contest.list?gym=false";
+  const data = (opts.fetchJSON ? await opts.fetchJSON(url) : await politeJSON(url, { robots: false })) as {
     result?: { id: number; name: string; type: string; phase: string; durationSeconds: number; startTimeSeconds?: number }[];
-  }>("https://codeforces.com/api/contest.list?gym=false", { robots: false });
+  };
   const contests = asArray<{
     id: number;
     name: string;
@@ -66,7 +67,7 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
             body: [
               `${c.type} scoring format · Duration: ${hours(c.durationSeconds)}${div ? ` · Division ${div}` : ""}`,
               "Individual competitive programming round — register on Codeforces before the contest starts.",
-              "Supported languages include C++, Python, Java, Rust, Go and more.",
+              "Typical languages: C++, Python, Java, Rust, Go and more.",
             ],
           },
         ]),
@@ -82,7 +83,7 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
             `Online · free · rated · ${hours(c.durationSeconds)}`,
             `${c.type} format${div ? ` · Division ${div}` : ""}`,
             div === "3" || div === "4" ? "Beginner friendly" : div === "1" ? "For high-rated contestants" : div === "2" ? "For intermediate contestants" : null,
-            "Languages: C++, Python, Java and more",
+            "Typical languages: C++, Python, Java and more",
           ],
           { format: "Online", duration: hours(c.durationSeconds) },
         ),
@@ -131,7 +132,7 @@ export function clistLink(href: string, host: string, fallback: string): string 
 
 const utc = (s: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 
-export async function fetchClist(): Promise<OpportunityInput[]> {
+export async function fetchClist(opts: { fetchJSON?: FetchJson } = {}): Promise<OpportunityInput[]> {
   const user = process.env.CLIST_USERNAME;
   const key = process.env.CLIST_API_KEY;
   if (!user || !key) {
@@ -145,10 +146,13 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
     limit: "100",
     format: "json",
   });
-  const data = await politeJSON<{ objects?: ClistContest[] }>(`https://clist.by/api/v4/contest/?${params}`, {
-    robots: false,
-    headers: { Authorization: `ApiKey ${user}:${key}` },
-  });
+  const url = `https://clist.by/api/v4/contest/?${params}`;
+  const data = (opts.fetchJSON
+    ? await opts.fetchJSON(url, { robots: false, headers: { Authorization: `ApiKey ${user}:${key}` } })
+    : await politeJSON<{ objects?: ClistContest[] }>(url, {
+        robots: false,
+        headers: { Authorization: `ApiKey ${user}:${key}` },
+      })) as { objects?: ClistContest[] };
 
   const contests = asArray<ClistContest>(data?.objects);
   return contests.flatMap((c) => {

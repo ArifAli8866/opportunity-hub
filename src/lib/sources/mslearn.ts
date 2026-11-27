@@ -2,6 +2,7 @@ import type { OpportunityInput } from "../types";
 import { composeDescription, factDetails, htmlToText } from "../details";
 import { extractTags } from "../skills";
 import { politeJSON } from "./polite";
+import { safeIso, type FetchJson } from "./util";
 
 /*
  * Microsoft Learn Catalog API (official, no key): https://learn.microsoft.com/api/catalog/
@@ -33,14 +34,27 @@ const ROLES = new Set([
   "security-engineer",
   "devops-engineer",
   "solution-architect",
+  // Additional verified tech roles from Microsoft Learn Catalog API (never add parent-guardian / k-12-educator).
+  "administrator",
+  "security-operations-analyst",
+  "database-administrator",
+  "platform-engineer",
+  "identity-access-admin",
+  "support-engineer",
+  "network-engineer",
+  "ai-edge-engineer",
+  "maker",
+  "startup-founder",
 ]);
-const MAX_PATHS = 160;
+const MAX_PATHS = 360;
 
-export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
-  const data = await politeJSON<{ learningPaths: LearningPath[] }>(
-    "https://learn.microsoft.com/api/catalog/?type=learningPaths&locale=en-us",
-    { robots: false, timeoutMs: 60_000 },
-  );
+export async function fetchMicrosoftLearn(opts: { fetchJSON?: FetchJson } = {}): Promise<OpportunityInput[]> {
+  const url = "https://learn.microsoft.com/api/catalog/?type=learningPaths&locale=en-us";
+  const data = (opts.fetchJSON
+    ? await opts.fetchJSON(url)
+    : await politeJSON<{ learningPaths: LearningPath[] }>(url, { robots: false, timeoutMs: 60_000 })) as {
+    learningPaths: LearningPath[];
+  };
 
   return data.learningPaths
     .filter((p) => p.levels.some((l) => l === "beginner" || l === "intermediate"))
@@ -93,6 +107,8 @@ export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
         location: "Online",
         is_remote: true,
         is_free: true,
+        cost_kind: "free_programme",
+        open_to_pakistan: "yes",
         reward: "Free · Microsoft Learn badge",
         tags: [
           ...new Set([
@@ -112,7 +128,7 @@ export async function fetchMicrosoftLearn(): Promise<OpportunityInput[]> {
         ),
         starts_at: null,
         deadline: null,
-        posted_at: null,
+        posted_at: safeIso(p.last_modified),
       } satisfies OpportunityInput;
     });
 }

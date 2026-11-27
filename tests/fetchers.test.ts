@@ -3,11 +3,13 @@ import { describe, it } from "node:test";
 import { parsePeriod } from "../src/lib/sources/devpost";
 import { statesWorldwideEligibility } from "../src/lib/sources/unstop";
 import { pakistanPlace } from "../src/lib/sources/pakistan";
-import { clistLink } from "../src/lib/sources/contests";
-import { mlhSeason } from "../src/lib/sources/mlh";
+import { mlhSeason, fetchMlh } from "../src/lib/sources/mlh";
+import { fetchMicrosoftLearn } from "../src/lib/sources/mslearn";
+import { fetchClist, fetchCodeforces, clistLink } from "../src/lib/sources/contests";
 import { getCurated } from "../src/lib/sources/curated";
 import { fetchGdgPakistan } from "../src/lib/sources/gdg";
 import { looksLikeChallenge } from "../src/lib/sources/polite";
+import { opportunityTiming } from "../src/lib/opportunity-facts";
 
 describe("existing source helpers", () => {
   it("parsePeriod parses Devpost ranges", () => {
@@ -140,5 +142,150 @@ describe("Epic A curated & polite & GDG fixes", () => {
     const items = await fetchGdgPakistan({ fetchText: mockFetch, totalBudgetMs: 60 });
     assert.ok(items.length >= 1, "should return already-parsed events instead of throwing on budget");
     assert.ok(calls >= 2);
+  });
+});
+
+describe("B3.2, B3.3 & B4: MS Learn expansion, fetcher hardening & Pakistan curated ecosystem", () => {
+  it("T-B3.2a: fetchMicrosoftLearn expands roles, sets MAX_PATHS=360, drops parent-guardian, sets cost_kind/open_to_pakistan/posted_at", async () => {
+    const validPaths = Array.from({ length: 380 }, (_, idx) => ({
+      uid: `learn.path.${idx}`,
+      title: `Azure Cloud & Security Path ${idx}`,
+      summary: "Hands-on cloud engineering modules",
+      url: `https://learn.microsoft.com/en-us/training/paths/p-${idx}?WT.mc_id=api_CatalogApi`,
+      duration_in_minutes: 120,
+      levels: ["beginner"],
+      roles: [idx % 2 === 0 ? "administrator" : idx % 3 === 0 ? "security-operations-analyst" : "platform-engineer"],
+      products: ["azure"],
+      number_of_children: 5,
+      popularity: 1000 - idx,
+      last_modified: "2026-11-20T00:00:00Z",
+    }));
+    const excludedPath = {
+      uid: "learn.parent.only",
+      title: "Family Safety Guide",
+      summary: "For parents and guardians",
+      url: "https://learn.microsoft.com/en-us/training/paths/parent",
+      duration_in_minutes: 30,
+      levels: ["beginner"],
+      roles: ["parent-guardian", "k-12-educator"],
+      products: ["microsoft-365"],
+      number_of_children: 2,
+      popularity: 99999,
+      last_modified: "2026-11-20T00:00:00Z",
+    };
+
+    const items = await fetchMicrosoftLearn({
+      fetchJSON: async () => ({ learningPaths: [excludedPath, ...validPaths] }),
+    });
+
+    assert.equal(items.length, 360, "MAX_PATHS should be raised to 360");
+    assert.equal(items.some((i) => i.external_id === "learn.parent.only"), false);
+    assert.equal(items[0]?.cost_kind, "free_programme");
+    assert.equal(items[0]?.open_to_pakistan, "yes");
+    assert.equal(items[0]?.posted_at, "2026-11-20T00:00:00.000Z");
+    assert.equal(items[0]?.url.includes("WT.mc_id"), false);
+  });
+
+  it("T-B3.3a & T-B3.3b & T-B3.3c: Unstop worldwide filter, Codeforces Typical languages label, MLH fail-closed, Sahiwal city", async () => {
+    assert.equal(statesWorldwideEligibility("<p>Open to all college years across engineering.</p>"), false);
+    assert.equal(statesWorldwideEligibility("<p>A global network of founders worldwide.</p>"), false);
+    assert.equal(statesWorldwideEligibility("<p>Across India engineering colleges, worldwide exposure.</p>"), false);
+    assert.equal(statesWorldwideEligibility("<p>Who can join: open worldwide to university students.</p>"), true);
+
+    const futureSec = Math.floor(Date.now() / 1000) + 86400 * 5;
+    const cfItems = await fetchCodeforces({
+      fetchJSON: async () => ({
+        result: [
+          {
+            id: 2100,
+            name: "Codeforces Round 999 (Div. 3)",
+            type: "ICPC",
+            phase: "BEFORE",
+            durationSeconds: 7200,
+            startTimeSeconds: futureSec,
+          },
+        ],
+      }),
+    });
+    assert.equal(cfItems.length, 1);
+    assert.ok(cfItems[0]?.description?.includes("Typical languages"), "Codeforces description should say Typical languages");
+    assert.equal(cfItems[0]?.description?.includes("Supported languages include"), false);
+
+    const prevUser = process.env.CLIST_USERNAME;
+    const prevKey = process.env.CLIST_API_KEY;
+    process.env.CLIST_USERNAME = "demo";
+    process.env.CLIST_API_KEY = "secret";
+    try {
+      const futureStart = new Date(Date.now() + 86400_000 * 3).toISOString().replace(/\.\d+Z$/, "");
+      const futureEnd = new Date(Date.now() + 86400_000 * 3 + 5400_000).toISOString().replace(/\.\d+Z$/, "");
+      const clistItems = await fetchClist({
+        fetchJSON: async () => ({
+          objects: [
+            {
+              id: 77,
+              event: "Starters 266",
+              host: "codechef.com",
+              href: "https://www.codechef.comSTART266",
+              start: futureStart,
+              end: futureEnd,
+              duration: 5400,
+            },
+          ],
+        }),
+      });
+      assert.equal(clistItems.length, 1);
+      assert.equal(clistItems[0]?.url, "https://www.codechef.com/START266");
+    } finally {
+      if (prevUser === undefined) delete process.env.CLIST_USERNAME;
+      else process.env.CLIST_USERNAME = prevUser;
+      if (prevKey === undefined) delete process.env.CLIST_API_KEY;
+      else process.env.CLIST_API_KEY = prevKey;
+    }
+
+    await assert.rejects(
+      () => fetchMlh({ fetchText: async () => `<div id="app" data-page='{"props":{}}'></div>` }),
+      /props\.upcomingEvents not found/,
+    );
+    assert.equal(pakistanPlace("Hyderabad, India"), null);
+    assert.equal(pakistanPlace("Sahiwal"), "Sahiwal");
+  });
+
+  it("T-B4.1 & T-B4.2: Pakistan curated expansion adds Ignite, NIC, HEC, NASCON, CodePK, and opendata.com.pk research items", () => {
+    const items = getCurated();
+    const expectedIds = [
+      "ignite-national-fund",
+      "nic-pakistan",
+      "hec-indigenous-phd",
+      "nascon-fast",
+      "codepk-programming",
+      "opendata-pk-psl",
+      "opendata-pk-pslm",
+      "opendata-pk-ecommerce",
+    ];
+
+    for (const id of expectedIds) {
+      const item = items.find((entry) => entry.external_id === id);
+      assert.ok(item, `Missing curated item ${id}`);
+      assert.equal(item.deadline_state, "check_source", `${id} must use check_source`);
+      assert.equal(item.deadline, null, `${id} must not fabricate a deadline`);
+      assert.equal(item.open_to_pakistan, "yes", `${id} must be open_to_pakistan=yes`);
+      assert.ok(item.url.startsWith("https://"), `${id} must use https:// official URL`);
+      const timing = opportunityTiming({
+        category: item.category,
+        source: item.source,
+        deadline: item.deadline,
+        starts_at: item.starts_at,
+        ends_at: item.ends_at,
+        posted_at: item.posted_at,
+        deadline_state: item.deadline_state,
+      });
+      assert.notEqual(timing.status, "Open now", `${id} must never display Open now`);
+    }
+
+    const openDataItems = items.filter((entry) => entry.url.includes("opendata.com.pk"));
+    assert.ok(openDataItems.length >= 3, "Expected at least 3 opendata.com.pk research datasets");
+    for (const item of openDataItems) {
+      assert.equal(item.category, "research", `opendata.com.pk entry ${item.external_id} must be research`);
+    }
   });
 });
