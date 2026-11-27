@@ -7,14 +7,16 @@ import {
   ChatCircleDots,
   CheckCircle,
   Compass,
+  Lightbulb,
   MapPin,
   Prohibit,
   ShieldCheck,
+  Sparkle,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useRef, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { CategoryIcon } from "@/components/category-icon";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +69,31 @@ export function InsightSheet({
   const sheetRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const mounted = useSyncExternalStore(noop, () => true, () => false);
+
+  const [coachInsight, setCoachInsight] = useState<{
+    strengths?: string[];
+    weaknesses?: string[];
+    recommendations?: string[];
+    gaps?: string[];
+    tips?: string[];
+  } | null>(null);
+  const [loadingCoach, setLoadingCoach] = useState(false);
+  const [coachError, setCoachError] = useState<string | null>(null);
+
+  const fetchCourseCoach = async () => {
+    setLoadingCoach(true);
+    setCoachError(null);
+    try {
+      const res = await fetch(`/api/opportunities/${opp.id}/insight`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Coach analysis unavailable");
+      setCoachInsight(data.insight);
+    } catch (e) {
+      setCoachError((e as Error).message);
+    } finally {
+      setLoadingCoach(false);
+    }
+  };
 
   useDialog({
     open,
@@ -310,6 +337,90 @@ export function InsightSheet({
                   </section>
                 )
               )}
+
+              {/* Course Fit Coach Section */}
+              <section aria-label="Course Fit Coach" className="mt-5 rounded-2xl border border-accent/30 bg-surface p-4 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-7 place-items-center rounded-lg bg-accent-soft text-accent-ink">
+                      <Sparkle size={15} weight="fill" />
+                    </span>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-fg">
+                      {opp.category === "courses" ? "Course Fit Coach" : "AI Fit Coach"}
+                    </h3>
+                  </div>
+                  {!coachInsight && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={loadingCoach}
+                      onClick={fetchCourseCoach}
+                      className="h-8 gap-1.5 text-xs font-medium"
+                    >
+                      <Sparkle size={13} weight="fill" className={loadingCoach ? "animate-spin" : "text-accent"} />
+                      {loadingCoach ? "Analyzing fit…" : "Analyze fit & readiness"}
+                    </Button>
+                  )}
+                </div>
+
+                {coachError && (
+                  <p className="mt-3 text-xs text-rose-600 dark:text-rose-400">
+                    {coachError}
+                  </p>
+                )}
+
+                {coachInsight && (
+                  <div className="mt-4 grid gap-4 divide-y divide-border/60 pt-1">
+                    {/* Strengths heading in GREEN */}
+                    {(coachInsight.strengths?.length ?? 0) > 0 && (
+                      <div className="pt-3 first:pt-0">
+                        <h4 className="flex items-center gap-1.5 text-[13.5px] font-bold text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle size={15} weight="bold" /> Strengths
+                        </h4>
+                        <ul className="mt-2 space-y-1.5 pl-5 list-disc text-xs text-fg">
+                          {coachInsight.strengths!.map((s, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              {s}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Weaknesses heading in RED */}
+                    {((coachInsight.weaknesses?.length ?? 0) > 0 || (coachInsight.gaps?.length ?? 0) > 0) && (
+                      <div className="pt-3">
+                        <h4 className="flex items-center gap-1.5 text-[13.5px] font-bold text-rose-600 dark:text-rose-400">
+                          <WarningCircle size={15} weight="bold" /> Weaknesses
+                        </h4>
+                        <ul className="mt-2 space-y-1.5 pl-5 list-disc text-xs text-fg">
+                          {(coachInsight.weaknesses ?? coachInsight.gaps!).map((w, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              {w}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Recommendations: what to learn to achieve this */}
+                    {((coachInsight.recommendations?.length ?? 0) > 0 || (coachInsight.tips?.length ?? 0) > 0) && (
+                      <div className="pt-3">
+                        <h4 className="flex items-center gap-1.5 text-[13.5px] font-bold text-accent-ink">
+                          <Lightbulb size={15} weight="bold" /> Recommendations (what to learn to achieve this)
+                        </h4>
+                        <ul className="mt-2 space-y-1.5 pl-5 list-disc text-xs text-fg">
+                          {(coachInsight.recommendations ?? coachInsight.tips!).map((r, idx) => (
+                            <li key={idx} className="leading-relaxed">
+                              {r}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
 
               {/* Key facts */}
               {points.length > 0 && (

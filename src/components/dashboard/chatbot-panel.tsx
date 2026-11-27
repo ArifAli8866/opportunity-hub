@@ -258,9 +258,22 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
 
     const headingMatch = line.match(/^#{1,4}\s+(.+)$/);
     if (headingMatch) {
+      const headingRaw = headingMatch[1]!;
+      const isGreen = /\b(strength|strengths|pros?|readiness)\b/i.test(headingRaw);
+      const isRed = /\b(weakness|weaknesses|gaps?|cons?|missing)\b/i.test(headingRaw);
+      const isRec = /\b(recommendation|recommendations|action|next steps?)\b/i.test(headingRaw);
+
+      const colorClass = isGreen
+        ? "text-emerald-600 dark:text-emerald-400 font-bold"
+        : isRed
+          ? "text-rose-600 dark:text-rose-400 font-bold"
+          : isRec
+            ? "text-accent-ink font-bold"
+            : "text-fg font-semibold";
+
       blocks.push(
-        <h4 key={`h-${i}`} className="mt-2.5 text-[13.5px] font-semibold tracking-tight text-fg first:mt-0">
-          {renderInline(headingMatch[1]!, `h-${i}`)}
+        <h4 key={`h-${i}`} className={cn("mt-3 text-[14px] tracking-tight first:mt-0", colorClass)}>
+          {renderInline(headingRaw, `h-${i}`)}
         </h4>,
       );
       i++;
