@@ -6,12 +6,29 @@ export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
   const next = searchParams.get("next");
-  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+  const requestedNext =
+    next && next.startsWith("/") && !next.startsWith("//") && next !== "/" ? next : null;
 
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(`${origin}${safeNext}`);
+    if (!error) {
+      if (requestedNext) {
+        return NextResponse.redirect(`${origin}${requestedNext}`);
+      }
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("onboarded")
+          .eq("id", user.id)
+          .maybeSingle();
+        return NextResponse.redirect(`${origin}${profile?.onboarded ? "/dashboard" : "/onboarding"}`);
+      }
+      return NextResponse.redirect(`${origin}/dashboard`);
+    }
     return NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(error.message)}`);
   }
   const err = searchParams.get("error_description") ?? "Sign-in was cancelled";

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { streamWayfindAgent } from "@/lib/agent/graph";
 import { isCategoryAllowed } from "@/lib/categories";
+import { hasGeminiConfigured } from "@/lib/gemini";
 import { buildMatcher } from "@/lib/matching";
 import { createClient } from "@/lib/supabase/server";
 import type { Opportunity, Profile } from "@/lib/types";
@@ -165,16 +166,14 @@ export async function POST(request: NextRequest) {
     firstChunk = await gen.next();
   } catch (err) {
     console.error("chat stream init failed", err);
-    const msg = String(err);
-    const status = /API key|GEMINI_API_KEY/i.test(msg) ? 500 : 502;
+    const unconfigured = !hasGeminiConfigured();
     return NextResponse.json(
       {
-        error:
-          status === 500
-            ? "AI is not configured on the server"
-            : "Wayfind Assistant is temporarily unavailable. Please try again.",
+        error: unconfigured
+          ? "AI is not configured on the server"
+          : "Wayfind Assistant is temporarily busy. Please try again in a moment.",
       },
-      { status },
+      { status: unconfigured ? 500 : 502 },
     );
   }
 

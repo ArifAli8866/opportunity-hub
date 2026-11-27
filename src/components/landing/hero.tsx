@@ -6,7 +6,7 @@
 // On desktop the preview renders a rich multi-column feed table; on phones it renders
 // purpose-built stacked opportunity cards so metadata stays clear and scannable.
 
-import { Bell, BookmarkSimple, House, MagnifyingGlass, MapPin, Sliders, SortAscending, Sparkle } from "@phosphor-icons/react";
+import { Bell, BookmarkSimple, Compass, House, MagnifyingGlass, MapPin, Sliders, SortAscending } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { GitHubBrandIcon, GoogleBrandIcon } from "@/components/auth/oauth-buttons";
@@ -262,7 +262,7 @@ function AppPreview({ items, total, live }: { items: Row[]; total: number | null
             <span className="font-semibold text-white">For you</span>
             <span className="text-white/35" aria-hidden="true">·</span>
             <span className="flex min-w-0 items-center gap-1 text-white/65">
-              <Sparkle size={12} weight="fill" className="shrink-0 text-[oklch(0.82_0.1_185)]" />
+              <Compass size={13} weight="duotone" className="shrink-0 text-[oklch(0.82_0.1_185)]" />
               <span className="truncate">Ranked against your resume</span>
             </span>
             <span className="ml-auto hidden items-center gap-3 text-[11px] text-white/50 sm:flex">

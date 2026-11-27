@@ -6,21 +6,20 @@ import {
   CalendarBlank,
   ChatCircleDots,
   CheckCircle,
+  Compass,
   MapPin,
   Prohibit,
   ShieldCheck,
-  Sparkle,
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { CategoryIcon } from "@/components/category-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClass } from "@/components/ui/button";
 import { ScoreRing } from "@/components/ui/score-ring";
-import { Skeleton } from "@/components/ui/skeleton";
 import { CATEGORY_META } from "@/lib/categories";
 import { readFacts } from "@/lib/details";
 import type { MatchEvaluation } from "@/lib/matching";
@@ -29,11 +28,15 @@ import { parseStructuredDescription } from "@/lib/opportunity-schema";
 import type { Opportunity } from "@/lib/types";
 import { useDialog } from "@/lib/use-dialog";
 import { cn } from "@/lib/utils";
-import { useChatbot } from "./chatbot-provider";
 import { OpportunityLogo } from "./opportunity-logo";
 
-type Insight = { fit_summary: string; strengths: string[]; gaps: string[]; tips: string[] };
 type Status = "saved" | "applied" | null;
+
+const ASSISTANT_QUICK_QUESTIONS = [
+  "How well does my profile fit this opportunity?",
+  "What skill gaps should I close before applying?",
+  "Draft a tailored application pitch for this",
+] as const;
 
 const noop = () => () => {};
 
@@ -57,19 +60,13 @@ export function InsightSheet({
   mappable?: boolean;
   onSaveToggle: () => void;
   onAppliedToggle: () => void;
-  onAskAI: () => void;
+  onAskAI: (initialPrompt?: string) => void;
   onOpenMap?: () => void;
 }) {
   const headingId = useId();
   const sheetRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const mounted = useSyncExternalStore(noop, () => true, () => false);
-  const { plan, insightsUsed, insightsLimit, recordInsightUsed } = useChatbot();
-
-  const [insight, setInsight] = useState<Insight | null>(null);
-  const [cachedInsight, setCachedInsight] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useDialog({
     open,
@@ -81,26 +78,6 @@ export function InsightSheet({
     restoreFocus: true,
   });
 
-  const analyze = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/opportunities/${opp.id}/insight`, { method: "POST" });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(json.error ?? "AI fit analysis is unavailable right now. Please try again.");
-        return;
-      }
-      setInsight(json.insight);
-      setCachedInsight(Boolean(json.cached));
-      if (!json.cached) recordInsightUsed();
-    } catch {
-      setError("Network error while running AI fit analysis. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   if (!mounted) return null;
 
   const kind = displayCategory(opp);
@@ -110,7 +87,6 @@ export function InsightSheet({
   const legacyFacts = structured ? { points: structured.highlights, body: "" } : readFacts(opp.description);
   const points = legacyFacts.points;
   const body = legacyFacts.body;
-  const remaining = Math.max(0, insightsLimit - insightsUsed);
   const ctaLabel = opp.category === "courses" ? "View course" : opp.category === "competitions" ? "Register" : "Apply now";
 
   return createPortal(
@@ -505,67 +481,52 @@ export function InsightSheet({
                 </div>
               )}
 
-              {/* Explicit AI fit analysis section (never triggered on open) */}
-              <section aria-label="AI fit analysis" className="mt-7 rounded-[1.5rem] border border-border bg-surface p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="flex items-center gap-2 text-sm font-semibold">
-                    <Sparkle size={15} weight="fill" className="text-accent" aria-hidden="true" /> AI fit analysis
-                  </p>
-                  <button
-                    type="button"
+              {/* Unified Wayfind Assistant entry point (opens the same Assistant drawer instead of a separate duplicate UI) */}
+              <section
+                aria-label="Wayfind Assistant"
+                className="mt-7 overflow-hidden rounded-[1.5rem] border border-accent/30 bg-gradient-to-br from-accent-soft/55 via-accent-soft/25 to-surface p-4 sm:p-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-accent-fg shadow-xs">
+                      <Compass size={17} weight="fill" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold tracking-tight text-fg">
+                        Ask Wayfind Assistant about this {CATEGORY_META[opp.category].singular.toLowerCase()}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
+                        Open this listing in Wayfind Assistant to check your fit, skill gaps, and application strategy.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="accent"
                     onClick={() => {
                       onClose();
                       onAskAI();
                     }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-bg-subtle px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                   >
-                    <ChatCircleDots size={14} aria-hidden="true" /> Ask Assistant
-                  </button>
+                    <ChatCircleDots size={15} weight="fill" /> Open in Assistant
+                  </Button>
                 </div>
 
-                <p className="mt-1.5 text-xs leading-relaxed text-fg-subtle">
-                  {plan === "pro"
-                    ? "Pro plan: unlimited AI fit analyses."
-                    : `Free plan: ${remaining} of ${insightsLimit} new AI fit analyses remaining today (previously analyzed listings stay saved).`}
-                </p>
-
-                {!insight && !loading && (
-                  <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                    <Button size="sm" variant="accent" onClick={analyze}>
-                      <Sparkle size={14} weight="fill" /> Analyze my fit
-                    </Button>
-                    <span className="text-xs text-fg-subtle">Compare your skills &amp; get tailored next steps.</span>
-                  </div>
-                )}
-
-                {loading && (
-                  <div className="mt-4 grid gap-2" role="status" aria-live="polite">
-                    <span className="sr-only">Analyzing your fit…</span>
-                    <Skeleton className="h-3.5 w-full" />
-                    <Skeleton className="h-3.5 w-11/12" />
-                    <Skeleton className="h-3.5 w-3/5" />
-                    <Skeleton className="mt-2 h-3.5 w-4/5" />
-                    <Skeleton className="h-3.5 w-2/3" />
-                  </div>
-                )}
-
-                {error && (
-                  <div role="alert" className="mt-3 rounded-xl border border-danger/25 bg-danger/8 px-3 py-2.5 text-[13px] text-danger">
-                    {error}
-                  </div>
-                )}
-
-                {insight && (
-                  <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 grid gap-4 text-[13px] leading-relaxed">
-                    {cachedInsight && (
-                      <p className="text-[11px] font-medium text-accent-ink">Saved analysis (did not use today’s quota)</p>
-                    )}
-                    <p className="text-fg">{insight.fit_summary}</p>
-                    <InsightList title="You bring" items={insight.strengths} />
-                    <InsightList title="Gaps to bridge" items={insight.gaps} />
-                    <InsightList title="Next steps" items={insight.tips} ordered />
-                  </motion.div>
-                )}
+                <div className="mt-3.5 flex flex-wrap gap-1.5 border-t border-accent/20 pt-3">
+                  {ASSISTANT_QUICK_QUESTIONS.map((qText) => (
+                    <button
+                      key={qText}
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onAskAI(qText);
+                      }}
+                      className="rounded-xl border border-border bg-surface/90 px-3 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:border-accent/50 hover:bg-accent-soft/60 hover:text-accent-ink"
+                    >
+                      {qText}
+                    </button>
+                  ))}
+                </div>
               </section>
             </div>
 
@@ -610,20 +571,5 @@ export function InsightSheet({
       )}
     </AnimatePresence>,
     document.body,
-  );
-}
-
-function InsightList({ title, items, ordered }: { title: string; items: string[]; ordered?: boolean }) {
-  if (!items?.length) return null;
-  const L = ordered ? "ol" : "ul";
-  return (
-    <div>
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{title}</p>
-      <L className={ordered ? "mt-1.5 list-decimal space-y-1 pl-4 text-fg-muted" : "mt-1.5 list-disc space-y-1 pl-4 text-fg-muted"}>
-        {items.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </L>
-    </div>
   );
 }

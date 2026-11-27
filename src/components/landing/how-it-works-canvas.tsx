@@ -7,7 +7,7 @@
 //   single-step interactive walkthrough where ONE step is shown at a time with live animation
 //   under explicit user control (step tabs, Prev/Next, and Play/Pause/Replay).
 
-import { ArrowClockwise, ArrowDown, ArrowRight, BellRinging, CaretLeft, CaretRight, Check, FileText, MapPin, Pause, Play, Sparkle } from "@phosphor-icons/react";
+import { ArrowClockwise, ArrowDown, ArrowRight, BellRinging, CaretLeft, CaretRight, Check, FileText, MapPin, Pause, Play } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -31,7 +31,7 @@ const NODES: Node[] = [
   },
   {
     x: 406, y: 256, n: "02", title: "Add your resume", tab: "Resume",
-    caption: "Upload a PDF or Word file and Gemini fills in your skills, education and level. No resume? Answer a few questions instead.",
+    caption: "Upload a PDF or Word file and Wayfind fills in your skills, education and level. No resume? Answer a few questions instead.",
   },
   {
     x: 784, y: 76, n: "03", title: "Get matched", tab: "Match",
@@ -896,7 +896,7 @@ function ResumeBody({ t }: { t: number }) {
         </span>
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block text-[12.5px] font-medium">resume.pdf</span>
-          <span className="block text-[10.5px] text-fg-subtle">{up < 1 ? "Uploading…" : "Read by Gemini"}</span>
+          <span className="block text-[10.5px] text-fg-subtle">{up < 1 ? "Uploading…" : "Analyzed by Wayfind"}</span>
         </span>
         <span className="font-mono text-[11px] tabular-nums text-fg-subtle">{Math.round(up * 100)}%</span>
       </div>
@@ -904,7 +904,7 @@ function ResumeBody({ t }: { t: number }) {
         <div className="h-full origin-left rounded-full bg-accent" style={{ transform: `scaleX(${up})` }} />
       </div>
       <p className="mt-3 flex items-center gap-1 text-[10.5px] font-medium uppercase tracking-wider text-fg-subtle" style={{ opacity: clamp((t - 0.4) / 0.08) }}>
-        <Sparkle size={11} weight="fill" className="text-accent" /> Skills found
+        <Check size={11} weight="bold" className="text-accent" /> Skills found
       </p>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         {skills.map((s, k) => (

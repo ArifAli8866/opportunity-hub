@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "@phosphor-icons/react";
+import { Check, Checks, Compass, WarningCircle } from "@phosphor-icons/react";
 import { CategoryIcon } from "@/components/category-icon";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { TagInput } from "@/components/ui/tag-input";
@@ -51,25 +51,39 @@ export function draftFromProfile(p: Partial<Profile> | null): ProfileDraft {
   };
 }
 
-/** Merge an AI resume analysis into a draft without overwriting what the user typed. */
+/** Merge extracted CV fields into a draft without overwriting what the user typed. */
 export function mergeAnalysis(d: ProfileDraft, a: ResumeAnalysis): ProfileDraft {
-  const pick = (cur: string, next: string) => (cur.trim() ? cur : next ?? "");
+  const pick = (cur: string, next?: string) => (cur.trim() ? cur : next ?? "");
   const union = (x: string[], y: string[]) => [...new Map([...x, ...y].map((s) => [s.toLowerCase(), s])).values()];
+  const combinedEducation =
+    a.education && a.university && !a.education.toLowerCase().includes(a.university.toLowerCase())
+      ? `${a.education} — ${a.university}`
+      : a.education || a.university || "";
+  const nextType = a.user_type ?? d.user_type;
+  const derivedLevel =
+    a.education ||
+    (typeof a.experience_years === "number" && a.experience_years > 0
+      ? `${a.experience_years === 1 ? "1 year" : `${a.experience_years} years`} experience`
+      : "");
+  const rawLoc = a.location?.trim() ?? "";
+  const rawCountry = a.country?.trim() ?? "";
+  const cityOnly =
+    rawLoc && rawCountry && rawLoc.toLowerCase().endsWith(`, ${rawCountry.toLowerCase()}`)
+      ? rawLoc.slice(0, -(rawCountry.length + 2)).trim()
+      : rawLoc;
+
   return {
     ...d,
     full_name: pick(d.full_name, a.full_name),
-    user_type: a.user_type ?? d.user_type,
-    headline: pick(d.headline, a.headline),
-    current_level: pick(d.current_level, a.current_level),
-    education: pick(d.education, a.education),
-    location: pick(d.location, a.location),
-    country: pick(d.country, a.country),
+    user_type: nextType,
+    current_level: pick(d.current_level, derivedLevel),
+    education: pick(d.education, combinedEducation),
+    goals: pick(d.goals, a.goal),
+    location: pick(d.location, cityOnly),
+    country: pick(d.country, rawCountry),
     skills: union(d.skills, a.skills ?? []),
     interests: union(d.interests, a.interests ?? []),
-    experience: a.experience?.length ? a.experience : d.experience,
-    preferred_categories: a.suggested_categories?.length
-      ? [...new Set([...a.suggested_categories])].filter((c) => CATEGORIES.includes(c))
-      : d.preferred_categories,
+    preferred_categories: d.preferred_categories.length ? d.preferred_categories : DEFAULT_CATS[nextType],
   };
 }
 
@@ -153,20 +167,48 @@ export function SkillsSection({ draft, set }: SectionProps) {
         />
       </Field>
       <Field label="Goals" htmlFor="goals" hint="What are you looking for in the next 6-12 months?">
-        <Textarea
-          id="goals"
-          value={draft.goals}
-          placeholder="Land a summer ML internship and get into a funded master's program in Europe."
-          onChange={(e) => set({ goals: e.target.value })}
-        />
+        <div className="grid gap-1.5">
+          <Textarea
+            id="goals"
+            value={draft.goals}
+            placeholder="Land a summer ML internship and get into a funded master's program in Europe."
+            onChange={(e) => set({ goals: e.target.value })}
+          />
+          {draft.goals.trim().length > 0 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => set({ goals: "" })}
+                className="rounded-lg px-2 py-0.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                Clear goal
+              </button>
+            </div>
+          )}
+        </div>
       </Field>
     </div>
   );
 }
 
-export function CategoriesSection({ draft, set }: SectionProps) {
+export function CategoriesSection({
+  draft,
+  set,
+  recommended,
+}: SectionProps & { recommended?: Category[] }) {
   const selectedCount = draft.preferred_categories.length;
   const allSelected = CATEGORIES.every((c) => draft.preferred_categories.includes(c));
+
+  const recommendedList = (
+    recommended?.length
+      ? recommended.filter((c) => CATEGORIES.includes(c))
+      : DEFAULT_CATS[draft.user_type]
+  );
+  const recommendedSet = new Set(recommendedList);
+  const isRecommendedSelected =
+    recommendedList.length > 0 &&
+    selectedCount === recommendedList.length &&
+    recommendedList.every((c) => draft.preferred_categories.includes(c));
 
   const toggle = (c: Category) =>
     set({
@@ -180,52 +222,95 @@ export function CategoriesSection({ draft, set }: SectionProps) {
       preferred_categories: allSelected ? [] : [...CATEGORIES],
     });
 
+  const applyRecommended = () =>
+    set({
+      preferred_categories: CATEGORIES.filter((c) => recommendedSet.has(c)),
+    });
+
   return (
-    <div className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-bg-subtle/70 px-3.5 py-2.5">
-        <p className="text-xs font-medium text-fg-muted">
-          <span className="font-mono tabular-nums text-fg">{selectedCount}</span> of{" "}
-          <span className="font-mono tabular-nums text-fg">{CATEGORIES.length}</span> selected
-          <span className="hidden sm:inline"> · Only selected categories appear in your portal</span>
-        </p>
-        <div className="flex items-center gap-2">
-          {selectedCount > 0 && !allSelected && (
-            <button
-              type="button"
-              onClick={() => set({ preferred_categories: [] })}
-              className="inline-flex h-8 items-center rounded-xl px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
-            >
-              Clear
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={toggleAll}
-            aria-pressed={allSelected}
-            className={cn(
-              "inline-flex h-8 items-center gap-2 rounded-xl border px-3 text-xs font-medium transition-colors active:scale-[0.99]",
-              allSelected
-                ? "border-accent bg-accent-soft text-accent-ink"
-                : "border-border bg-surface text-fg hover:border-border-strong",
-            )}
-          >
+    <div className="grid gap-4">
+      {/* Control & coverage bar */}
+      <div className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span
-              aria-hidden="true"
               className={cn(
-                "grid size-4 shrink-0 place-items-center rounded-full border",
-                allSelected ? "border-accent bg-accent text-accent-fg" : "border-border-strong",
+                "inline-flex items-center rounded-full px-2.5 py-1 font-mono text-xs font-semibold tabular-nums",
+                selectedCount === 0
+                  ? "bg-danger/10 text-danger"
+                  : "bg-accent-soft text-accent-ink",
               )}
             >
-              {allSelected && <Check size={9} weight="bold" />}
+              {selectedCount} / {CATEGORIES.length} selected
             </span>
-            <span>{allSelected ? "All selected" : "Select all"}</span>
-          </button>
+            <p className="text-xs text-fg-muted">
+              {selectedCount === 0
+                ? "Pick at least one category to continue"
+                : allSelected
+                  ? "Every category is active in your portal"
+                  : "Only selected categories appear in your portal"}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {recommendedList.length > 0 && recommendedList.length < CATEGORIES.length && !isRecommendedSelected && (
+              <button
+                type="button"
+                onClick={applyRecommended}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-accent/30 bg-accent-soft/55 px-3 text-xs font-medium text-accent-ink transition-colors hover:bg-accent-soft active:scale-[0.99]"
+              >
+                <Compass size={13} weight="duotone" aria-hidden="true" />
+                <span>Recommended ({recommendedList.length})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleAll}
+              aria-pressed={allSelected}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors active:scale-[0.99]",
+                allSelected
+                  ? "border-accent bg-accent text-accent-fg shadow-xs"
+                  : "border-border-strong bg-surface-2/80 text-fg hover:border-accent/50 hover:bg-accent-soft/45 hover:text-accent-ink",
+              )}
+            >
+              <Checks size={14} weight="bold" aria-hidden="true" />
+              <span>{allSelected ? "All selected" : "Select all"}</span>
+            </button>
+            {selectedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => set({ preferred_categories: [] })}
+                className="inline-flex h-8 items-center rounded-xl px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 8-segment visual selection bar */}
+        <div
+          aria-hidden="true"
+          className="mt-3.5 grid grid-cols-8 gap-1"
+        >
+          {CATEGORIES.map((c, idx) => (
+            <span
+              key={c}
+              className={cn(
+                "h-1.5 rounded-full transition-colors duration-200",
+                idx < selectedCount ? "bg-accent" : "bg-surface-2",
+              )}
+            />
+          ))}
         </div>
       </div>
 
-      <div className="grid gap-2.5 sm:grid-cols-2">
+      {/* Category cards grid */}
+      <div className="grid gap-3 sm:grid-cols-2">
         {CATEGORIES.map((c) => {
           const on = draft.preferred_categories.includes(c);
+          const isRec = recommendedSet.has(c);
           return (
             <button
               key={c}
@@ -233,18 +318,53 @@ export function CategoriesSection({ draft, set }: SectionProps) {
               onClick={() => toggle(c)}
               aria-pressed={on}
               className={cn(
-                "flex items-start gap-3 rounded-2xl border p-4 text-left transition-colors active:scale-[0.99]",
-                on ? "border-accent bg-accent-soft/50" : "border-border bg-surface hover:border-border-strong",
+                "group relative flex items-start gap-3.5 rounded-2xl border p-4 text-left transition-all duration-200 active:scale-[0.99]",
+                on
+                  ? "border-accent bg-gradient-to-br from-accent-soft/65 via-accent-soft/30 to-surface shadow-[0_10px_24px_-18px_color-mix(in_oklab,var(--accent)_65%,transparent)]"
+                  : "border-border bg-surface hover:-translate-y-0.5 hover:border-accent/45 hover:shadow-[var(--shadow)]",
               )}
             >
-              <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", on ? "bg-accent text-accent-fg" : "bg-surface-2 text-fg-muted")}>
-                <CategoryIcon category={c} className="size-[18px]" />
+              <span
+                className={cn(
+                  "grid size-10 shrink-0 place-items-center rounded-xl transition-colors",
+                  on
+                    ? "bg-accent text-accent-fg shadow-xs"
+                    : "bg-surface-2 text-fg-muted group-hover:bg-accent-soft/75 group-hover:text-accent-ink",
+                )}
+              >
+                <CategoryIcon category={c} className="size-[19px]" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{CATEGORY_META[c].label}</span>
-                <span className="block text-xs leading-relaxed text-fg-muted">{CATEGORY_META[c].blurb}</span>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[14.5px] font-semibold tracking-tight text-fg">
+                    {CATEGORY_META[c].label}
+                  </span>
+                  {isRec && (
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide",
+                        on
+                          ? "bg-surface/85 text-accent-ink ring-1 ring-accent/25"
+                          : "bg-accent-soft/70 text-accent-ink",
+                      )}
+                    >
+                      Recommended
+                    </span>
+                  )}
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-fg-muted">
+                  {CATEGORY_META[c].blurb}
+                </span>
               </span>
-              <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border", on ? "border-accent bg-accent text-accent-fg" : "border-border-strong")}>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border transition-all duration-200",
+                  on
+                    ? "border-accent bg-accent text-accent-fg scale-105"
+                    : "border-border-strong bg-surface group-hover:border-accent/55",
+                )}
+              >
                 {on && <Check size={11} weight="bold" />}
               </span>
             </button>
@@ -253,7 +373,13 @@ export function CategoriesSection({ draft, set }: SectionProps) {
       </div>
 
       {selectedCount === 0 && (
-        <p className="text-xs text-danger">Select at least one category to make it accessible in your portal.</p>
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/8 px-3.5 py-2.5 text-xs font-medium text-danger"
+        >
+          <WarningCircle size={15} weight="fill" className="shrink-0" aria-hidden="true" />
+          <span>Select at least one category (or click Recommended / Select all above) to enable your portal.</span>
+        </div>
       )}
     </div>
   );

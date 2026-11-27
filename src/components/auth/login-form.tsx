@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,9 +13,12 @@ import { Divider, OAuthButtons } from "./oauth-buttons";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LoginForm() {
-  const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") ?? "/dashboard";
+  const rawNext = params.get("next");
+  const next =
+    rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") && rawNext !== "/"
+      ? rawNext
+      : "/dashboard";
   const initialQueryError = params.get("error");
   const [errors, setErrors] = useState<Record<string, string>>((): Record<string, string> =>
     initialQueryError ? { form: friendlyAuthError(initialQueryError, "login") } : {},
@@ -56,8 +59,7 @@ export function LoginForm() {
         return;
       }
       succeeded = true;
-      router.replace(next.startsWith("/") ? next : "/dashboard");
-      router.refresh();
+      window.location.replace(next);
     } catch (err) {
       setErrors({ form: friendlyAuthError(err, "login") });
     } finally {

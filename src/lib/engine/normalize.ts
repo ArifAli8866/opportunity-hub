@@ -122,9 +122,15 @@ function parseExperience(profile: MatchProfile): {
   seniority: SeniorityTier;
 } {
   const levelText = [profile.current_level, profile.headline, profile.ai_profile?.current_level].filter(Boolean).join(" · ");
-  let explicitYears = -1;
+  let explicitYears =
+    typeof profile.ai_profile?.experience_years === "number" &&
+    Number.isFinite(profile.ai_profile.experience_years) &&
+    profile.ai_profile.experience_years >= 0 &&
+    profile.ai_profile.experience_years <= 40
+      ? profile.ai_profile.experience_years
+      : -1;
   const m = levelText.match(/(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)(?:\s+of)?(?:\s+exp)?/i);
-  if (m && !/\b(1st|2nd|3rd|4th|\d+(?:st|nd|rd|th)\s+year)\b/i.test(levelText)) {
+  if (explicitYears < 0 && m && !/\b(1st|2nd|3rd|4th|\d+(?:st|nd|rd|th)\s+year)\b/i.test(levelText)) {
     const val = Number(m[1]);
     if (Number.isFinite(val) && val >= 0 && val <= 40) explicitYears = val;
   }

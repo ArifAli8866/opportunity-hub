@@ -50,14 +50,20 @@ export async function getDailyInsightsUsed(supabase: SupabaseClient, userId: str
 export type CategoryFilters = {
   q?: string;
   sort?: "match" | "deadline" | "newest";
+  mode?: "remote" | "onsite";
   remote?: boolean;
   free?: boolean;
+  reward?: boolean;
+  strong?: boolean;
+  eligible?: boolean;
+  local?: boolean;
+  soon?: boolean;
   page?: number;
 };
 
 export const PAGE_SIZE = 24;
 
-/** All open listings in a category, scored for this user in-process and sorted. */
+/** All open listings in a category, scored for this user in-process, filtered deterministically, and sorted. */
 export async function listCategory(
   supabase: SupabaseClient,
   profile: Profile,
@@ -67,30 +73,103 @@ export async function listCategory(
   if (!isCategoryAllowed(category, profile.preferred_categories)) {
     return { total: 0, page: 1, pages: 1, items: [] as ScoredOpportunity[] };
   }
-  const nowIso = new Date().toISOString();
-  let query = supabase
+
+  const { data, error } = await supabase
     .from("opportunities")
     .select("*")
     .eq("category", category)
-    .or(`deadline.is.null,deadline.gt.${nowIso}`)
-    .or(`ends_at.is.null,ends_at.gt.${nowIso}`) // events/contests that already finished
     .limit(1500);
-
-  if (f.q) {
-    const q = f.q.replace(/[%,()]/g, " ").trim();
-    if (q) query = query.or(`title.ilike.%${q}%,organization.ilike.%${q}%,location.ilike.%${q}%`);
-  }
-  if (f.remote) query = query.eq("is_remote", true);
-  if (f.free) query = query.eq("is_free", true);
-
-  const { data, error } = await query;
   if (error) throw error;
 
+  const nowMs = Date.now();
   const evaluate = buildMatcher(profile);
-  const rows: ScoredOpportunity[] = (data as Opportunity[]).map((o) => {
-    const evaluation = evaluate(o);
-    return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
-  });
+
+  // 1) Filter to open listings and score each listing against the user's profile
+  let rows: ScoredOpportunity[] = (data as Opportunity[])
+    .filter((o) => {
+      if (o.deadline && +new Date(o.deadline) <= nowMs) return false;
+      if (o.ends_at && +new Date(o.ends_at) <= nowMs) return false;
+      return true;
+    })
+    .map((o) => {
+      const evaluation = evaluate(o);
+      return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
+    });
+
+  // 2) Apply deterministic in-memory filters (works identically on SQLite & Postgres without PostgREST .or() clobbering)
+  if (f.q?.trim()) {
+    const terms = f.q
+      .toLowerCase()
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (terms.length > 0) {
+      rows = rows.filter((o) => {
+        const haystack = [
+          o.title,
+          o.organization ?? "",
+          o.location ?? "",
+          o.reward ?? "",
+          ...(o.tags ?? []),
+          o.description ?? "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      });
+    }
+  }
+
+  const mode = f.mode ?? (f.remote ? "remote" : undefined);
+  if (mode === "remote") {
+    rows = rows.filter((o) => o.is_remote || /\b(remote|online|virtual|worldwide|global|anywhere)\b/i.test(o.location ?? ""));
+  } else if (mode === "onsite") {
+    rows = rows.filter((o) => !o.is_remote && !/\b(remote|online|virtual)\b/i.test(o.location ?? ""));
+  }
+
+  if (f.strong) {
+    rows = rows.filter((o) => o.score >= 70);
+  }
+
+  if (f.eligible) {
+    rows = rows.filter((o) => o.evaluation?.eligibility.status === "eligible");
+  }
+
+  if (f.free) {
+    rows = rows.filter((o) => o.is_free);
+  }
+
+  if (f.reward) {
+    rows = rows.filter((o) => {
+      if (o.reward && o.reward.trim().length > 0 && !/^(none|unpaid|n\/a|-)$/i.test(o.reward.trim())) return true;
+      return /\b(paid|stipend|salary|funded|fellowship|grant|prize|bounty|\$\d|pkr|usd|eur)\b/i.test(
+        `${o.title} ${o.description ?? ""}`,
+      );
+    });
+  }
+
+  if (f.local) {
+    const userCity = profile.location?.trim().toLowerCase() || "";
+    const userCountry = profile.country?.trim().toLowerCase() || "pakistan";
+    rows = rows.filter((o) => {
+      const locText = `${o.location ?? ""} ${(o.tags ?? []).join(" ")} ${o.title} ${o.organization ?? ""}`.toLowerCase();
+      return (
+        locText.includes("pakistan") ||
+        (userCity.length >= 3 && locText.includes(userCity)) ||
+        (userCountry.length >= 3 && locText.includes(userCountry))
+      );
+    });
+  }
+
+  if (f.soon) {
+    const windowMs = 30 * 86_400_000;
+    rows = rows.filter((o) => {
+      const target = o.deadline ?? o.starts_at;
+      if (!target) return false;
+      const diff = +new Date(target) - nowMs;
+      return diff > 0 && diff <= windowMs;
+    });
+  }
 
   const sort = f.sort ?? "match";
   rows.sort((a, b) => {

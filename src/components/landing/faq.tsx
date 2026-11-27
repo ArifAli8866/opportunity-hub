@@ -21,7 +21,7 @@ const QA_LIST: QA[] = [
   },
   {
     q: "What happens to my resume?",
-    a: "Your resume file is never saved. We extract its plain text in memory from your PDF or Word document (.pdf, .doc, .docx) and send only that text to Gemini once to fill in your profile: skills, level, education and interests. You can edit everything it extracts at any time.",
+    a: "Your resume file is never saved. We extract its plain text in memory from your PDF or Word document (.pdf, .doc, .docx) and Wayfind analyzes it once to fill in your profile: skills, level, education and interests. You can edit everything it extracts at any time.",
   },
   {
     q: "How is the match score calculated?",

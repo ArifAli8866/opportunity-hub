@@ -7,40 +7,46 @@ import {
   type EnrichableInput,
   type StructuredOpportunityPayload,
 } from "./opportunity-schema";
-import { CATEGORIES, type Opportunity, type Profile, type ResumeAnalysis } from "./types";
+import { ALL_TAGS } from "./skills";
+import { NOT_A_RESUME_HEADLINE, type Opportunity, type Profile, type ResumeAnalysis } from "./types";
 
-// Fast, generally-available models first; newer "flash" models are often overloaded (503) or slow.
-// Each attempt gets its own time limit so one hung model can't eat the whole request.
+// Active 3.x models first (2.5 models return 404 on newer API keys).
+// Each attempt gets its own time limit so one hung or rate-limited model never blocks the request.
 const MODELS = [
   process.env.GEMINI_MODEL,
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
   "gemini-3.5-flash",
   "gemini-3.6-flash",
   "gemini-3.7-flash",
   "gemini-3.8-flash",
+  "gemini-omni-flash-preview",
 ].filter(
   (m, i, a): m is string => !!m && a.indexOf(m) === i,
 );
 
-const PER_MODEL_MS = 30_000;
-const TOTAL_BUDGET_MS = 100_000;
-const RETRY_DELAY_MS = 1_500;
+const PER_MODEL_MS = 12_000;
+const TOTAL_BUDGET_MS = 65_000;
+const RETRY_DELAY_MS = 1_200;
 /** If the first key hasn't answered by now, fire the same request on a second key; first answer wins. */
-const HEDGE_AFTER_MS = 6_000;
-/** Key hit its rate limit / quota: rest it briefly. */
-const RATE_LIMIT_COOLDOWN_MS = 60_000;
-/** Key rejected (invalid, no access, billing/free-tier issue): rest it for a long time. */
-const REJECTED_COOLDOWN_MS = 30 * 60_000;
+const HEDGE_AFTER_MS = 5_000;
+/** Model-specific rate limit / quota cooldown on a key (429 quotas in Gemini are per-model). */
+const RATE_LIMIT_COOLDOWN_MS = 25_000;
+/** Key rejected globally (invalid key / 401 / 403): rest it across all models. */
+const REJECTED_COOLDOWN_MS = 10 * 60_000;
 
 // ---------------------------------------------------------------------------
 // Key pool: GEMINI_API_KEY plus any extra keys in GEMINI_API_KEYS (comma or
-// whitespace separated). Requests rotate across keys, prefer the least busy one,
-// and skip keys that are cooling down after a 429 or a rejection.
+// whitespace separated). Rate limits (429) are tracked per (key, model) so a
+// 429 on one model immediately falls through to the next model on the same key.
 // ---------------------------------------------------------------------------
-type PooledKey = { id: number; client: GoogleGenAI; until: number; inflight: number };
+type PooledKey = {
+  id: number;
+  client: GoogleGenAI;
+  until: number;
+  modelUntil: Map<string, number>;
+  inflight: number;
+};
 
 let pool: PooledKey[] | null = null;
 let cursor = 0;
@@ -65,19 +71,26 @@ export function getGeminiApiKeys(): string[] {
 function keyPool(): PooledKey[] {
   if (pool) return pool;
   const keys = getGeminiApiKeys();
-  pool = keys.map((apiKey, id) => ({ id: id + 1, client: new GoogleGenAI({ apiKey }), until: 0, inflight: 0 }));
+  pool = keys.map((apiKey, id) => ({
+    id: id + 1,
+    client: new GoogleGenAI({ apiKey }),
+    until: 0,
+    modelUntil: new Map<string, number>(),
+    inflight: 0,
+  }));
   return pool;
 }
 
-/** Next usable key: round-robin start, least in-flight wins, cooling keys skipped. */
-function pickKey(exclude: Set<PooledKey>): PooledKey | null {
+/** Next usable key for `model`: round-robin start, least in-flight wins, per-model cooling keys skipped. */
+function pickKey(model: string, exclude: Set<PooledKey>): PooledKey | null {
   const keys = keyPool();
   const now = Date.now();
   const start = cursor++ % keys.length;
   let best: PooledKey | null = null;
   for (let n = 0; n < keys.length; n++) {
     const k = keys[(start + n) % keys.length];
-    if (k.until > now || exclude.has(k)) continue;
+    const mUntil = k.modelUntil.get(model) ?? 0;
+    if (k.until > now || mUntil > now || exclude.has(k)) continue;
     if (!best || k.inflight < best.inflight) best = k;
   }
   return best;
@@ -88,19 +101,29 @@ type Failure = "key" | "model" | "fatal";
 /** Is this a problem with the key (try another key), the model (try another model), or the request? */
 function classify(err: unknown): Failure {
   const msg = String(err);
-  if (/permission_denied|unauthenticated|api[_ ]?key|\b40[13]\b|free tier|billing|429|quota|exhausted|rate limit|too many requests/i.test(msg)) {
+  if (/permission_denied|unauthenticated|api[_ ]?key|\b40[13]\b/i.test(msg)) {
     return "key";
   }
-  if (/not found|404|no longer available|not supported|unavailable|high demand|overloaded|\b50[03]\b|internal|abort|timeout|timed out|empty response|json/i.test(msg)) {
+  if (
+    /429|quota|exhausted|rate limit|too many requests|free tier|billing|not found|404|no longer available|not supported|unavailable|high demand|overloaded|\b50[03]\b|internal|abort|timeout|timed out|empty response|json/i.test(
+      msg,
+    )
+  ) {
     return "model";
   }
   return "fatal";
 }
 
-function coolDown(key: PooledKey, err: unknown) {
-  const rateLimited = /429|quota|exhausted|rate limit|too many requests/i.test(String(err));
-  key.until = Date.now() + (rateLimited ? RATE_LIMIT_COOLDOWN_MS : REJECTED_COOLDOWN_MS);
-  console.warn(`gemini key #${key.id} ${rateLimited ? "rate-limited" : "rejected"}; resting it`);
+function coolDown(key: PooledKey, model: string, err: unknown) {
+  const msg = String(err);
+  const rateLimited = /429|quota|exhausted|rate limit|too many requests|free tier|billing/i.test(msg);
+  if (rateLimited) {
+    key.modelUntil.set(model, Date.now() + RATE_LIMIT_COOLDOWN_MS);
+    console.warn(`gemini key #${key.id} rate-limited on ${model}; trying next model`);
+  } else {
+    key.until = Date.now() + REJECTED_COOLDOWN_MS;
+    console.warn(`gemini key #${key.id} rejected; resting it`);
+  }
 }
 
 type Call<T> = (client: GoogleGenAI, signal: AbortSignal) => Promise<T>;
@@ -108,8 +131,8 @@ type Call<T> = (client: GoogleGenAI, signal: AbortSignal) => Promise<T>;
 /**
  * Run one model on the pool. Starts on one key and, if it is slow, hedges onto a
  * second key; the first success wins and the loser is aborted. Key-level failures
- * rest that key and move on to another key; model-level failures are thrown so the
- * caller can try the next model.
+ * rest that key and move on to another key; model-level failures (including per-model 429s)
+ * try another key if one exists, otherwise throw so the caller tries the next model.
  */
 async function runOnPool<T>(model: string, call: Call<T>, timeoutMs: number): Promise<T> {
   const tried = new Set<PooledKey>();
@@ -117,7 +140,7 @@ async function runOnPool<T>(model: string, call: Call<T>, timeoutMs: number): Pr
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline - 1_000) {
-    const first = pickKey(tried);
+    const first = pickKey(model, tried);
     if (!first) break;
     tried.add(first);
 
@@ -155,9 +178,12 @@ async function runOnPool<T>(model: string, call: Call<T>, timeoutMs: number): Pr
               const kind = classify(err);
               console.warn(`gemini ${model} on key #${key.id} failed:`, String(err).slice(0, 160));
               if (kind === "key") {
-                coolDown(key, err);
+                coolDown(key, model, err);
                 keyErr = err;
               } else if (kind === "model") {
+                if (/429|quota|exhausted|rate limit|too many requests/i.test(String(err))) {
+                  coolDown(key, model, err);
+                }
                 modelErr = err;
               } else {
                 settled = true;
@@ -177,7 +203,7 @@ async function runOnPool<T>(model: string, call: Call<T>, timeoutMs: number): Pr
         launch(first);
         const hedgeTimer = setTimeout(() => {
           if (settled) return;
-          const second = pickKey(tried);
+          const second = pickKey(model, tried);
           if (!second) return;
           tried.add(second);
           launch(second);
@@ -185,11 +211,11 @@ async function runOnPool<T>(model: string, call: Call<T>, timeoutMs: number): Pr
       });
     } catch (err) {
       lastErr = err;
-      // Only a key problem is worth retrying on the same model with a fresh key.
-      if (classify(err) !== "key") throw err;
+      const isRateLimit = /429|quota|exhausted|rate limit|too many requests/i.test(String(err));
+      if (classify(err) !== "key" && !isRateLimit) throw err;
     }
   }
-  throw lastErr ?? new Error("No Gemini API key is available right now");
+  throw lastErr ?? new Error(`All keys busy or cooling down for model ${model}`);
 }
 
 type Part = { text: string };
@@ -242,74 +268,288 @@ async function generateJSON<T>(parts: Part[], schema: object, system: string): P
   throw lastErr ?? new Error("Gemini did not respond in time");
 }
 
+/**
+ * Deterministic fallback CV parser used only if every Gemini model is temporarily
+ * unreachable or rate-limited (429/503), so CV uploads never fail with a 500/502 error.
+ */
+function analyzeResumeFallback(text: string): ResumeAnalysis {
+  const clean = text.replace(/\r\n/g, "\n").trim();
+  const low = clean.toLowerCase();
+
+  // Step 1: Detect whether this is a real CV/resume
+  const cvSignals = [
+    /\b(education|university|bachelor|master|b\.?s\.?|m\.?s\.?|b\.?e\.?|degree|cgpa|gpa|undergraduate|graduate)\b/i,
+    /\b(experience|intern|internship|engineer|developer|researcher|analyst|projects?|work history|employment)\b/i,
+    /\b(skills|technologies|tools|languages|frameworks|certifications|achievements)\b/i,
+    /\b([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|github\.com|linkedin\.com|\+?\d[\d\s()-]{8,})\b/i,
+  ];
+  const matchedSignals = cvSignals.filter((re) => re.test(clean)).length;
+  if (matchedSignals < 2) {
+    return {
+      is_resume: false,
+      headline: NOT_A_RESUME_HEADLINE,
+      full_name: "",
+      user_type: "student",
+      current_level: "",
+      education: "",
+      university: "",
+      location: "",
+      country: "",
+      goal: "",
+      experience_years: 0,
+      skills: [],
+      interests: [],
+    };
+  }
+
+  // Extract full_name from first non-empty line that looks like a person's name
+  const lines = clean
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let fullName = "";
+  for (const line of lines.slice(0, 8)) {
+    const candidate = line.split(/[|•·,—–-]/)[0]?.trim() ?? "";
+    if (
+      /^[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z.]+){1,3}$/.test(candidate) &&
+      !/\b(resume|curriculum|vitae|education|experience|skills|projects|profile|contact)\b/i.test(candidate)
+    ) {
+      fullName = candidate;
+      break;
+    }
+  }
+
+  // Extract skills against ALL_TAGS + common tech keywords
+  const EXTRA_SKILLS = [
+    "python", "javascript", "typescript", "react", "next.js", "node.js", "fastapi", "django", "flask",
+    "langchain", "langgraph", "pytorch", "tensorflow", "scikit-learn", "pandas", "numpy", "opencv",
+    "sql", "postgresql", "mysql", "mongodb", "redis", "supabase", "firebase", "graphql", "rest apis",
+    "docker", "kubernetes", "aws", "gcp", "azure", "linux", "git", "ci/cd", "tailwind css", "html", "css",
+    "c++", "c#", "java", "go", "rust", "kotlin", "swift", "flutter", "react native", "figma", "rag", "llms",
+    "machine learning", "deep learning", "nlp", "computer vision", "data science", "system design", "n8n",
+  ];
+  const skillPool = [...new Set([...ALL_TAGS, ...EXTRA_SKILLS].map((s) => s.toLowerCase()))];
+  const skills = skillPool.filter((skill) => {
+    const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(low);
+  });
+
+  // Extract interest fields from evidence & projects
+  const INTEREST_MAP: Array<[string, RegExp]> = [
+    ["ai engineering", /\b(llm|langchain|langgraph|rag|agent|genai|generative ai|openai|gemini)\b/i],
+    ["machine learning", /\b(machine learning|deep learning|pytorch|tensorflow|scikit-learn|neural|model training)\b/i],
+    ["backend development", /\b(fastapi|django|flask|express|backend|rest api|microservice|postgresql|redis)\b/i],
+    ["web development", /\b(react|next\.?js|frontend|full[\s-]?stack|tailwind|typescript|web app)\b/i],
+    ["mobile development", /\b(flutter|react native|android|ios|kotlin|swift|mobile app)\b/i],
+    ["cloud & devops", /\b(docker|kubernetes|aws|gcp|azure|ci\/cd|devops|terraform)\b/i],
+    ["data science", /\b(data science|pandas|numpy|analytics|data pipeline|etl|tableau|power bi)\b/i],
+    ["cybersecurity", /\b(security|cyber|ctf|penetration|owasp|encryption)\b/i],
+    ["research", /\b(research|publication|paper|thesis|ieee|acm|lab)\b/i],
+  ];
+  const interests = INTEREST_MAP.filter(([, re]) => re.test(clean)).map(([label]) => label);
+
+  // University
+  const uniMatch =
+    clean.match(
+      /\b(FAST[\s-]*NUCES|NUST|LUMS|GIKI|COMSATS|UET|NED|IBA|PUCIT|PIEAS|ITU|Bahria University|Air University|Habib University|Aga Khan University|[A-Z][A-Za-z&,\s]{3,50}\b(?:University|Institute of Technology|Institute|College))\b/,
+    ) ?? null;
+  const university = uniMatch ? uniMatch[1]!.trim() : "";
+
+  // Degree & year calculation relative to today
+  const currentYear = new Date().getFullYear();
+  const currentMonth = new Date().getMonth() + 1;
+  const degMatch =
+    clean.match(
+      /\b((?:BS|B\.S\.|BSc|B\.E\.|BE|Bachelor(?: of Science| of Engineering)?|MS|M\.S\.|MSc|Master(?: of Science)?|PhD)\s+(?:in\s+)?[A-Za-z &/]{3,40})/i,
+    ) ?? null;
+  const rawDegree = degMatch ? degMatch[1]!.replace(/\s+/g, " ").trim() : "";
+
+  let yearSuffix = "";
+  let isStudent = /\b(undergraduate|student|expected|present|current)\b/i.test(clean);
+  const rangeMatch = clean.match(/\b(20\d{2})\s*[-–—to]+\s*(20\d{2}|present|current|expected)\b/i);
+  if (rangeMatch) {
+    const startYr = Number(rangeMatch[1]);
+    const endToken = rangeMatch[2]!.toLowerCase();
+    const endYr = /20\d{2}/.test(endToken) ? Number(endToken) : currentYear + 1;
+    if (endYr >= currentYear) {
+      isStudent = true;
+      const studyYear = Math.max(1, Math.min(4, currentYear - startYr + (currentMonth >= 8 ? 1 : 0)));
+      const ord = studyYear === 1 ? "1st" : studyYear === 2 ? "2nd" : studyYear === 3 ? "3rd" : "4th";
+      yearSuffix = `(${ord} Year)`;
+    } else {
+      yearSuffix = `(Graduated ${endYr})`;
+    }
+  }
+  const education = [rawDegree || (university ? "Undergraduate Degree" : ""), yearSuffix].filter(Boolean).join(" ");
+
+  // Location & country
+  const PAK_CITIES = ["Islamabad", "Lahore", "Karachi", "Rawalpindi", "Peshawar", "Faisalabad", "Multan", "Quetta", "Abbottabad", "Taxila", "Topi"];
+  const foundCity = PAK_CITIES.find((c) => new RegExp(`\\b${c}\\b`, "i").test(clean)) ?? "";
+  const hasPakistan = /\bpakistan\b/i.test(clean) || Boolean(foundCity);
+  const location = foundCity;
+  const country = hasPakistan ? "Pakistan" : "";
+
+  // Experience years
+  const expYears = isStudent ? (/\b(intern|internship)\b/i.test(clean) ? 0.5 : 0) : 1;
+
+  // Goal
+  const topDomains = interests.slice(0, 2).join(" and ") || "software engineering";
+  const topSkills = skills.slice(0, 3).join(", ");
+  const goal = topSkills
+    ? `Seeking ${isStudent ? "an internship or research opportunity" : "a role"} in ${topDomains} leveraging ${topSkills}.`
+    : `Seeking ${isStudent ? "an internship or growth opportunity" : "a professional role"} in ${topDomains}.`;
+
+  return {
+    is_resume: true,
+    headline: "",
+    full_name: fullName,
+    user_type: isStudent ? "student" : "professional",
+    current_level: "",
+    education,
+    university,
+    location,
+    country,
+    goal,
+    experience_years: expYears,
+    skills,
+    interests,
+  };
+}
 const str = { type: "string" };
 const strArr = { type: "array", items: str };
 
 const RESUME_SCHEMA = {
   type: "object",
   properties: {
-    full_name: str,
-    headline: { type: "string", description: "One-line professional headline, max 80 chars" },
+    is_resume: { type: "boolean", description: "True only if this is a real CV/resume; false otherwise" },
+    headline: {
+      type: "string",
+      description: `If is_resume is false, set strictly to "${NOT_A_RESUME_HEADLINE}". If is_resume is true, MUST be an empty string "".`,
+    },
+    full_name: { type: "string", description: "Candidate full name verbatim from the CV, else empty string" },
     user_type: { type: "string", enum: ["student", "professional"] },
-    current_level: { type: "string", description: 'e.g. "3rd year BS Computer Science" or "Mid-level backend engineer, 4 yrs"' },
-    education: { type: "string", description: "Highest/current education, one line" },
-    location: { type: "string", description: "City, Country if present, else empty" },
-    country: { type: "string" },
-    summary: { type: "string", description: "2-3 sentence profile summary in second person" },
     skills: {
       ...strArr,
       description:
-        "All concrete technical and domain skills evidenced across the entire resume (skills section, projects, experience, education, certifications), lowercase, max 25",
+        "1) All concrete skills backed by clear evidence across the CV (summary, projects, experience, education), lowercase",
     },
     interests: {
       ...strArr,
-      description: "Genuine fields/domains clearly evidenced in the resume (not assumptions), lowercase, max 10",
+      description: "2) Interest fields (areas) backed by clear evidence and projects in the CV (no assumptions), lowercase",
     },
-    experience: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: { title: str, organization: str, period: str, summary: str },
-        required: ["title", "organization"],
-      },
-    },
-    suggested_categories: {
-      type: "array",
-      items: { type: "string", enum: [...CATEGORIES] },
+    goal: {
+      type: "string",
       description:
-        "Most relevant opportunity categories for this person (students: internships, scholarships, courses, hackathons, competitions, events; professionals: jobs, courses, research, events)",
+        "3) One concise line predicting their goal based on their profile or summary (what the user wants to do or become)",
     },
-    strengths: { ...strArr, description: "3 short strengths" },
-    gaps: { ...strArr, description: "3 short, actionable skill gaps for their goals" },
+    education: {
+      type: "string",
+      description:
+        '4) Degree/program with year calculation showing which year they are currently in relative to today (e.g. "BS Computer Science (4th Year)" or "BS Computer Science (Graduated 2025)")',
+    },
+    university: { type: "string", description: "5) University name verbatim from the CV, else empty string" },
+    location: { type: "string", description: "6) City from the CV, else empty string" },
+    country: { type: "string", description: "6) Country from the CV, else empty string" },
+    experience_years: {
+      type: "number",
+      description: "7) Total experience in years calculated from dates in the CV (0 if none; decimals like 0.5 or 1.5 allowed)",
+    },
   },
   required: [
-    "full_name", "headline", "user_type", "current_level", "education", "location", "country",
-    "summary", "skills", "interests", "experience", "suggested_categories", "strengths", "gaps",
+    "is_resume",
+    "headline",
+    "full_name",
+    "user_type",
+    "skills",
+    "interests",
+    "goal",
+    "education",
+    "university",
+    "location",
+    "country",
+    "experience_years",
   ],
 };
 
-export async function analyzeResume(
-  text: string,
-  hints?: { goals?: string | null; interests?: string[] },
-): Promise<ResumeAnalysis> {
-  const parts: Part[] = [{ text: `RESUME TEXT:\n${text.slice(0, 60_000)}` }];
-  if (hints?.goals || hints?.interests?.length) {
-    parts.push({ text: `User-stated goals: ${hints.goals ?? "-"}\nUser-stated interests: ${hints.interests?.join(", ") ?? "-"}` });
-  }
-  parts.push({ text: "Extract the structured profile from this resume." });
+export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
+  const today = new Date().toISOString().slice(0, 10);
+  const parts: Part[] = [
+    { text: `DOCUMENT TEXT:\n${text.slice(0, 60_000)}` },
+    { text: "Check if this is a real CV/resume and extract ONLY the exact requested JSON fields." },
+  ];
 
-  return generateJSON<ResumeAnalysis>(
-    parts,
-    RESUME_SCHEMA,
-    [
-      "You are an expert CV analyst for an opportunity-matching platform.",
-      "Analyze the entire resume—including profile summaries, projects, experience, education, and certifications—to extract all concrete skills and genuine interests backed by clear evidence, not assumptions.",
-      "Extract only supported facts; never invent or hallucinate employers, dates, degrees, or other information.",
-      'Choose "suggested_categories" based on what best fits the person (students: internships, scholarships, courses, hackathons, competitions, events; professionals: jobs, courses, research, events).',
-      "Use empty strings or empty arrays for unknown or missing fields and return only the required structured JSON.",
-      'If the document is not a resume, return empty strings/arrays for all other fields and set "headline" to "Not a resume".',
-    ].join(" "),
-  );
+  const systemInstruction = [
+    `You are an expert CV analyst for an opportunity-matching platform. Today's date is ${today}.`,
+    `First task: Detect whether this is a real CV/resume. If it is NOT a real CV/resume, do NOT analyze it—set "is_resume" to false, set "headline" to "${NOT_A_RESUME_HEADLINE}", and return empty strings, 0, and empty arrays for every other field.`,
+    'If it IS a real CV/resume, set "is_resume" to true, leave "headline" as an empty string "", and analyze the entire resume—including profile summaries, projects, experience, and education—to extract ONLY these exact fields:',
+    "1) skills: All concrete skills backed by clear evidence (lowercase).",
+    "2) interests: Interest fields (areas) using clear evidence and projects (lowercase).",
+    "3) goal: One concise line predicting their goal based on their profile or summary (like what the user wants to do or become).",
+    "4) education: Degree/program with year calculation showing which year the candidate is currently in relative to today's date (or graduation year if already graduated).",
+    "5) university: University name.",
+    "6) location & country: City and country from the CV.",
+    "7) experience_years: Total experience in years as a number calculated from dates (0 if none).",
+    'Also extract full_name and user_type ("student" or "professional") directly from the CV, and return ONLY the required JSON.',
+  ].join(" ");
+
+  let result: ResumeAnalysis;
+  try {
+    result = await generateJSON<ResumeAnalysis>(parts, RESUME_SCHEMA, systemInstruction);
+  } catch (err) {
+    console.warn("All Gemini models rate-limited or unavailable for CV analysis; using deterministic CV parser fallback:", String(err).slice(0, 180));
+    return analyzeResumeFallback(text);
+  }
+
+  if (result.is_resume === false || /^not a resume/i.test(result.headline?.trim() ?? "")) {
+    return {
+      is_resume: false,
+      headline: NOT_A_RESUME_HEADLINE,
+      full_name: "",
+      user_type: "student",
+      current_level: "",
+      education: "",
+      university: "",
+      location: "",
+      country: "",
+      goal: "",
+      experience_years: 0,
+      skills: [],
+      interests: [],
+    };
+  }
+
+  const cleanList = (arr: unknown): string[] => {
+    if (!Array.isArray(arr)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of arr) {
+      if (typeof item !== "string") continue;
+      const v = item.trim().toLowerCase();
+      if (!v || seen.has(v)) continue;
+      seen.add(v);
+      out.push(v);
+    }
+    return out;
+  };
+
+  return {
+    is_resume: true,
+    headline: "",
+    full_name: result.full_name?.trim() ?? "",
+    user_type: result.user_type === "professional" ? "professional" : "student",
+    current_level: "",
+    education: result.education?.trim() ?? "",
+    university: result.university?.trim() ?? "",
+    location: result.location?.trim() ?? "",
+    country: result.country?.trim() ?? "",
+    goal: result.goal?.trim() ?? "",
+    experience_years:
+      typeof result.experience_years === "number" && Number.isFinite(result.experience_years)
+        ? Math.max(0, Math.round(result.experience_years * 10) / 10)
+        : 0,
+    skills: cleanList(result.skills),
+    interests: cleanList(result.interests),
+  };
 }
 
 export type Insight = { fit_summary: string; strengths: string[]; gaps: string[]; tips: string[] };
@@ -455,7 +695,7 @@ export async function* streamChatWithAssistant(
       const triedKeys = new Set<PooledKey>();
       while (Date.now() < modelDeadline - 1_000) {
         if (signal?.aborted) return;
-        const key = pickKey(triedKeys);
+        const key = pickKey(model, triedKeys);
         if (!key) break;
         triedKeys.add(key);
 
@@ -493,9 +733,12 @@ export async function* streamChatWithAssistant(
           console.warn(`gemini stream ${model} on key #${key.id} failed:`, String(err).slice(0, 160));
           if (kind === "fatal") throw err;
           if (kind === "key") {
-            coolDown(key, err);
+            coolDown(key, model, err);
             sawTransient = true;
             continue; // Try next key on same model
+          }
+          if (/429|quota|exhausted|rate limit|too many requests/i.test(String(err))) {
+            coolDown(key, model, err);
           }
           if (/unavailable|high demand|overloaded|503|429|timeout|timed out|abort|quota|exhausted/i.test(String(err))) {
             sawTransient = true;

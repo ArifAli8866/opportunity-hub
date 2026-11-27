@@ -2,7 +2,6 @@
 
 import { EnvelopeSimple } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -13,7 +12,6 @@ import { Divider, OAuthButtons } from "./oauth-buttons";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function SignupForm() {
-  const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -61,8 +59,7 @@ export function SignupForm() {
       }
       if (data.session) {
         redirecting = true;
-        router.replace("/onboarding");
-        router.refresh();
+        window.location.replace("/onboarding");
       } else {
         setSentTo(email);
       }

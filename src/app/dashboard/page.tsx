@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, MapPin, PencilSimple, Sparkle, Timer } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight, Compass, MapPin, PencilSimple, Timer } from "@phosphor-icons/react/dist/ssr";
 import { CategoryIcon } from "@/components/category-icon";
 import { CardGrid } from "@/components/dashboard/card-grid";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { buttonClass } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user-avatar";
-import { CATEGORY_META, getAllowedCategories } from "@/lib/categories";
+import { CATEGORY_META, getAllowedCategories, isCategory } from "@/lib/categories";
 import { getSavedMap, getTopMatches } from "@/lib/queries";
 import { requireProfile } from "@/lib/session";
+import type { Category } from "@/lib/types";
 import { cn, daysUntil } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "For you" };
@@ -26,35 +27,43 @@ function greeting() {
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-export default async function DashboardHome() {
+export default async function DashboardHome({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const sp = (await searchParams) ?? {};
+  const rawCat = Array.isArray(sp.cat) ? sp.cat[0] : sp.cat;
   const { supabase, profile } = await requireProfile();
   const allowedCategories = getAllowedCategories(profile.preferred_categories);
-  const primaryCat = allowedCategories[0]!;
+  const selectedCat: Category | null =
+    rawCat && isCategory(rawCat) && allowedCategories.includes(rawCat) ? rawCat : null;
+  const primaryCat = selectedCat ?? allowedCategories[0]!;
   const [matches, saved] = await Promise.all([
     getTopMatches(supabase, profile.id, 300, profile),
     getSavedMap(supabase, profile.id, profile),
   ]);
 
   const first = profile.full_name?.split(" ")[0] ?? "there";
-  const strong = matches.filter((m) => m.score >= 70);
-  const allClosing = matches
+  const filteredMatches = selectedCat ? matches.filter((m) => m.category === selectedCat) : matches;
+  const strong = filteredMatches.filter((m) => m.score >= 70);
+  const allClosing = filteredMatches
     .filter((m) => (daysUntil(m.deadline) ?? Infinity) < 7)
     .sort((a, b) => +new Date(a.deadline!) - +new Date(b.deadline!));
   const byCat = allowedCategories.map((c) => ({ c, n: matches.filter((m) => m.category === c).length }));
   const activeCatCount = byCat.filter((b) => b.n).length;
   const maxCat = Math.max(1, ...byCat.map((b) => b.n));
   const savedCount = Object.keys(saved).length;
-  const ai = profile.ai_profile;
 
   // Deduplicate displayed listings across sections so the same card is not repeated back-to-back.
   const shownIds = new Set<string>();
-  const topMatches = matches.slice(0, 6);
+  const topMatches = filteredMatches.slice(0, selectedCat ? 12 : 6);
   for (const m of topMatches) shownIds.add(m.id);
 
   const closingUnique = allClosing.filter((m) => !shownIds.has(m.id)).slice(0, 6);
   for (const m of closingUnique) shownIds.add(m.id);
 
-  const categorySections = allowedCategories
+  const categorySections = (selectedCat ? [] : allowedCategories)
     .map((c) => {
       const all = matches.filter((m) => m.category === c);
       const unique = all.filter((m) => !shownIds.has(m.id)).slice(0, 3);
@@ -64,7 +73,7 @@ export default async function DashboardHome() {
     .filter((s) => s.items.length > 0);
 
   const stats = [
-    { label: "Matches", value: matches.length },
+    { label: selectedCat ? `${CATEGORY_META[selectedCat].short} matches` : "Matches", value: filteredMatches.length },
     { label: "Strong (70+)", value: strong.length },
     { label: "Closing soon", value: allClosing.length },
     { label: "Saved", value: savedCount },
@@ -120,7 +129,60 @@ export default async function DashboardHome() {
         </div>
       </header>
 
-      {matches.length === 0 ? (
+      {/* Quick section filter strip on For You */}
+      {allowedCategories.length > 1 && matches.length > 0 && (
+        <nav
+          aria-label="Filter For You by category section"
+          className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-surface p-2 shadow-xs"
+        >
+          <Link
+            href="/dashboard"
+            scroll={false}
+            aria-current={!selectedCat ? "page" : undefined}
+            className={cn(
+              "inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors",
+              !selectedCat
+                ? "bg-fg text-bg shadow-xs"
+                : "text-fg-muted hover:bg-surface-2 hover:text-fg",
+            )}
+          >
+            <span>All sections</span>
+            <span className={cn("font-mono text-[11px] tabular-nums", !selectedCat ? "text-bg/80" : "text-fg-subtle")}>
+              {matches.length}
+            </span>
+          </Link>
+          {byCat.map(({ c, n }) => {
+            const active = selectedCat === c;
+            return (
+              <Link
+                key={c}
+                href={active ? "/dashboard" : `/dashboard?cat=${c}`}
+                scroll={false}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition-colors",
+                  active
+                    ? "bg-accent text-accent-fg shadow-xs"
+                    : "text-fg-muted hover:bg-surface-2 hover:text-fg",
+                )}
+              >
+                <CategoryIcon category={c} className="size-3.5 shrink-0" />
+                <span>{CATEGORY_META[c].label}</span>
+                <span
+                  className={cn(
+                    "rounded-md px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums",
+                    active ? "bg-accent-fg/15 text-accent-fg" : "bg-surface-2 text-fg-subtle",
+                  )}
+                >
+                  {n}
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+      )}
+
+      {filteredMatches.length === 0 ? (
         <EmptyState
           title="No matches yet"
           body="Either the opportunity database has not been synced yet, or your profile is too narrow. Add more skills and interests, or browse a category directly."
@@ -142,13 +204,34 @@ export default async function DashboardHome() {
               <section aria-labelledby="sec-top-matches">
                 <SectionHead
                   id="sec-top-matches"
-                  icon={<Sparkle size={18} weight="duotone" />}
-                  title="Top matches"
-                  count={matches.length}
+                  icon={selectedCat ? <CategoryIcon category={selectedCat} className="size-[18px]" /> : <Compass size={18} weight="duotone" />}
+                  title={selectedCat ? `Top ${CATEGORY_META[selectedCat].label.toLowerCase()} for you` : "Top matches"}
+                  count={filteredMatches.length}
                   sub={
-                    allowedCategories.length === 1
-                      ? `The highest-scoring ${CATEGORY_META[primaryCat].label.toLowerCase()} for you`
-                      : "The highest-scoring listings across your selected categories"
+                    selectedCat
+                      ? `${CATEGORY_META[selectedCat].blurb} Showing your highest-scoring matches.`
+                      : allowedCategories.length === 1
+                        ? `The highest-scoring ${CATEGORY_META[primaryCat].label.toLowerCase()} for you`
+                        : "Each card shows its section badge at the top — or use the section pills above to filter"
+                  }
+                  action={
+                    selectedCat ? (
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href="/dashboard"
+                          scroll={false}
+                          className="inline-flex h-9 items-center rounded-xl px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                        >
+                          Show all sections
+                        </Link>
+                        <Link
+                          href={`/dashboard/${selectedCat}`}
+                          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-surface px-3.5 text-[13px] font-medium text-fg ring-1 ring-border transition-colors hover:bg-surface-2"
+                        >
+                          Open full {CATEGORY_META[selectedCat].label} feed <ArrowRight size={13} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    ) : undefined
                   }
                 />
                 <CardGrid items={topMatches} saved={saved} showCategory />
@@ -200,9 +283,11 @@ export default async function DashboardHome() {
                     <PencilSimple size={13} aria-hidden="true" /> Edit
                   </Link>
                 </div>
-                <p className="mt-4 font-semibold leading-snug">{profile.headline || profile.current_level || "Add a headline"}</p>
-                {profile.education && <p className="mt-0.5 text-xs text-fg-muted">{profile.education}</p>}
-                {ai?.summary && <p className="mt-3 text-[13px] leading-relaxed text-fg-muted">{ai.summary}</p>}
+                <p className="mt-4 font-semibold leading-snug">{profile.current_level || profile.education || profile.full_name || "Complete your profile"}</p>
+                {profile.education && profile.education !== profile.current_level && (
+                  <p className="mt-0.5 text-xs text-fg-muted">{profile.education}</p>
+                )}
+                {profile.goals && <p className="mt-3 text-[13px] leading-relaxed text-fg-muted">{profile.goals}</p>}
                 <div className="mt-4 flex flex-wrap gap-1">
                   {profile.skills.slice(0, 12).map((s) => (
                     <span key={s} className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] text-fg-muted">
@@ -210,23 +295,6 @@ export default async function DashboardHome() {
                     </span>
                   ))}
                 </div>
-                {ai?.gaps?.length ? (
-                  <div className="mt-5 rounded-2xl bg-accent-soft/50 p-3.5">
-                    <p className="flex items-center gap-1.5 text-xs font-medium text-accent-ink">
-                      <Sparkle size={12} weight="fill" aria-hidden="true" /> Worth building next
-                    </p>
-                    <ul className="mt-1.5 grid gap-1 text-xs leading-relaxed text-fg-muted">
-                      {ai.gaps.slice(0, 3).map((g) => (
-                        <li key={g}>{g}</li>
-                      ))}
-                    </ul>
-                    {allowedCategories.includes("courses") && (
-                      <Link href="/dashboard/courses" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline">
-                        Find courses <ArrowRight size={11} aria-hidden="true" />
-                      </Link>
-                    )}
-                  </div>
-                ) : null}
               </div>
 
               <div className="rounded-[1.75rem] border border-border bg-surface p-5">

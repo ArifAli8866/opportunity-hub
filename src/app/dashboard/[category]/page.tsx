@@ -49,16 +49,29 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
 
   const q = one("q")?.trim();
   const sort = one("sort");
-  const remote = !!one("remote");
+  const rawMode = one("mode");
+  const mode = rawMode === "remote" || rawMode === "onsite" ? rawMode : one("remote") ? "remote" : undefined;
   const free = !!one("free");
-  const hasFilters = Boolean(q || remote || free || (sort && sort !== "match"));
+  const reward = !!one("reward");
+  const strong = !!one("strong");
+  const eligible = !!one("eligible");
+  const local = !!one("local");
+  const soon = !!one("soon");
+  const hasFilters = Boolean(
+    q || mode || free || reward || strong || eligible || local || soon || (sort && sort !== "match"),
+  );
 
   const [result, saved] = await Promise.all([
     listCategory(supabase, profile, category, {
       q,
       sort: sort === "deadline" || sort === "newest" ? sort : "match",
-      remote,
+      mode,
       free,
+      reward,
+      strong,
+      eligible,
+      local,
+      soon,
       page: Number(one("page") ?? 1) || 1,
     }),
     getSavedMap(supabase, profile.id, profile),
@@ -83,7 +96,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
       </header>
 
       <Suspense>
-        <Filters total={result.total} />
+        <Filters category={category} total={result.total} />
       </Suspense>
 
       {result.items.length === 0 ? (

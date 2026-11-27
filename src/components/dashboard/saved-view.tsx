@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { CategoryIcon } from "@/components/category-icon";
 import { CardGrid } from "@/components/dashboard/card-grid";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import type { CardOpportunity } from "@/components/dashboard/opportunity-card";
@@ -39,6 +40,7 @@ export function SavedView({
   const [entries, setEntries] = useState<SavedEntry[]>(initialEntries);
   const [tab, setTab] = useState<"all" | "applied">(initialTab);
   const [sort, setSort] = useState<SortKey>("saved");
+  const [categoryFilter, setCategoryFilter] = useState<Category | "all">("all");
 
   if (prevInitialEntries !== initialEntries) {
     setPrevInitialEntries(initialEntries);
@@ -60,10 +62,22 @@ export function SavedView({
   }, []);
 
   const appliedEntries = useMemo(() => entries.filter((e) => e.status === "applied"), [entries]);
+  const baseEntries = tab === "applied" ? appliedEntries : entries;
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<Category, number>();
+    for (const e of baseEntries) {
+      counts.set(e.opp.category, (counts.get(e.opp.category) ?? 0) + 1);
+    }
+    return [...counts.entries()];
+  }, [baseEntries]);
 
   const visibleEntries = useMemo(() => {
-    const base = tab === "applied" ? appliedEntries : entries;
-    return [...base].sort((a, b) => {
+    const filtered =
+      categoryFilter === "all"
+        ? baseEntries
+        : baseEntries.filter((e) => e.opp.category === categoryFilter);
+    return [...filtered].sort((a, b) => {
       if (sort === "match") return (b.opp.score ?? 0) - (a.opp.score ?? 0);
       if (sort === "deadline") {
         const da = a.opp.deadline ? +new Date(a.opp.deadline) : Infinity;
@@ -72,7 +86,7 @@ export function SavedView({
       }
       return +new Date(b.savedAt) - +new Date(a.savedAt);
     });
-  }, [entries, appliedEntries, tab, sort]);
+  }, [baseEntries, categoryFilter, sort]);
 
   const savedMap = useMemo(
     () => Object.fromEntries(entries.map((e) => [e.opp.id, e.status])) as Record<string, "saved" | "applied">,
@@ -137,6 +151,42 @@ export function SavedView({
           )}
         </div>
       </header>
+
+      {categoryCounts.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter saved by category">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("all")}
+            aria-pressed={categoryFilter === "all"}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+              categoryFilter === "all"
+                ? "border-accent bg-accent-soft text-accent-ink"
+                : "border-border bg-surface text-fg-muted hover:text-fg",
+            )}
+          >
+            All sections ({baseEntries.length})
+          </button>
+          {categoryCounts.map(([cat, count]) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategoryFilter(categoryFilter === cat ? "all" : cat)}
+              aria-pressed={categoryFilter === cat}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+                categoryFilter === cat
+                  ? "border-accent bg-accent-soft text-accent-ink"
+                  : "border-border bg-surface text-fg-muted hover:text-fg",
+              )}
+            >
+              <CategoryIcon category={cat} className="size-3.5" />
+              <span>{CATEGORY_META[cat].label}</span>
+              <span className="font-mono text-[11px] tabular-nums opacity-75">{count}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {visibleEntries.length > 0 ? (
         <CardGrid items={visibleEntries.map((e) => e.opp)} saved={savedMap} showCategory />
