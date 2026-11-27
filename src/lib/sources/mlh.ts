@@ -37,9 +37,10 @@ export function mlhSeason(now = new Date()): number {
   return now.getUTCMonth() >= 7 ? now.getUTCFullYear() + 1 : now.getUTCFullYear();
 }
 
-export async function fetchMlh(): Promise<OpportunityInput[]> {
+export async function fetchMlh(opts: { fetchText?: (url: string) => Promise<string> } = {}): Promise<OpportunityInput[]> {
   const season = mlhSeason();
-  const html = await politeText(`https://www.mlh.com/seasons/${season}/events`);
+  const fetchText = opts.fetchText ?? ((url: string) => politeText(url));
+  const html = await fetchText(`https://www.mlh.com/seasons/${season}/events`);
   const page = inertiaPage<{ props?: { upcomingEvents?: MlhEvent[] } }>(html);
   const events = page?.props?.upcomingEvents;
   if (!Array.isArray(events)) throw new Error("MLH page layout changed: props.upcomingEvents not found");

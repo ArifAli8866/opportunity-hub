@@ -9,14 +9,22 @@ import type { Category } from "./types";
 export const SOURCE_CATEGORIES: Record<string, { allowed: readonly Category[]; fallback: Category | null }> = {
   arbeitnow: { allowed: ["jobs", "internships"], fallback: "jobs" },
   remotive: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  himalayas: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  jobicy: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  remoteok: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  workingnomads: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  weworkremotely: { allowed: ["jobs", "internships"], fallback: "jobs" },
   devpost: { allowed: ["hackathons"], fallback: "hackathons" },
   mlh: { allowed: ["hackathons"], fallback: "hackathons" },
   unstop: { allowed: ["hackathons", "competitions"], fallback: null },
   gdg: { allowed: ["events", "hackathons", "competitions"], fallback: "events" },
+  cncf: { allowed: ["events"], fallback: "events" },
   codeforces: { allowed: ["competitions"], fallback: "competitions" },
+  atcoder: { allowed: ["competitions"], fallback: "competitions" },
   clist: { allowed: ["competitions"], fallback: "competitions" },
   kaggle: { allowed: ["competitions"], fallback: "competitions" },
   mslearn: { allowed: ["courses"], fallback: "courses" },
+  opendata: { allowed: ["research"], fallback: "research" },
   // Hand-checked list: every category is possible, each entry sets its own.
   curated: { allowed: ["scholarships", "research", "courses", "competitions", "events", "internships", "hackathons", "jobs"], fallback: null },
 };

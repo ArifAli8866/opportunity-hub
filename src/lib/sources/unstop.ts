@@ -4,7 +4,7 @@ import { isTechTopic } from "../tech";
 import { extractTags } from "../skills";
 import { stripHtml } from "../utils";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
-import { politeJSON } from "./polite";
+import { asArray, defaultFetchJson, pastBudget, safeDate, safeHttpUrl, type FetchJson } from "./util";
 
 /*
  * Unstop public search API. robots.txt explicitly allows "/api/public/*" (and blocks the
@@ -153,16 +153,32 @@ function unstopEligibility(i: UnstopItem, place: string | null, teamText: string
   return { lines, cardLine };
 }
 
+/** One source may not consume the whole serverless route; partial results beat none. */
+const DEFAULT_SOURCE_BUDGET_MS = 150_000;
+
 async function pull(
   kind: "hackathons" | "competitions",
   maxPages: number,
   category: Category,
   seen: Set<string>,
+  opts: { fetchJSON?: FetchJson; budgetMs?: number } = {},
 ): Promise<OpportunityInput[]> {
+  const fetchJSON = opts.fetchJSON ?? defaultFetchJson;
+  const budgetMs = opts.budgetMs ?? DEFAULT_SOURCE_BUDGET_MS;
+  const startedAt = Date.now();
   const out: OpportunityInput[] = [];
   for (let page = 1; page <= maxPages; page++) {
-    const res = await politeJSON<Page>(`${API}?opportunity=${kind}&page=${page}&per_page=15&oppstatus=open`);
-    for (const i of res.data.data) {
+    if (pastBudget(startedAt, budgetMs)) break;
+    let res: Page;
+    try {
+      res = (await fetchJSON(`${API}?opportunity=${kind}&page=${page}&per_page=15&oppstatus=open`)) as Page;
+    } catch (e) {
+      if (page === 1) throw e;
+      console.warn(`unstop: page ${page} failed for ${kind}; keeping ${out.length} results`);
+      break;
+    }
+    const items = asArray<UnstopItem>(res?.data?.data);
+    for (const i of items) {
       // The competitions feed repeats many hackathons; keep each listing once.
       if (seen.has(String(i.id)) || isJunkTitle(i.title)) continue;
       const skills = skillsOf(i);
@@ -174,8 +190,10 @@ async function pull(
 
       const place = eligiblePlace(i);
       if (place === false) continue;
-      const deadline = i.regnRequirements?.end_regn_dt ?? i.end_date;
-      if (!deadline || new Date(deadline).getTime() < Date.now()) continue;
+      const deadlineDate = safeDate(i.regnRequirements?.end_regn_dt ?? i.end_date);
+      if (!deadlineDate || deadlineDate.getTime() < Date.now()) continue;
+      const deadline = deadlineDate.toISOString();
+      if (!safeHttpUrl(i.seo_url)) continue;
 
       const team = i.regnRequirements;
       const teamText =
@@ -234,18 +252,18 @@ async function pull(
         ),
         // The API gives registration open/close, not the event start; never guess one.
         starts_at: null,
-        deadline: new Date(deadline).toISOString(),
+        deadline,
         posted_at: null,
       });
     }
-    if (page >= res.data.last_page) break;
+    if (page >= (res?.data?.last_page ?? 1)) break;
   }
   return out;
 }
 
-export async function fetchUnstop(): Promise<OpportunityInput[]> {
+export async function fetchUnstop(opts: { fetchJSON?: FetchJson; budgetMs?: number } = {}): Promise<OpportunityInput[]> {
   const seen = new Set<string>();
-  const hackathons = await pull("hackathons", 15, "hackathons", seen);
-  const contests = await pull("competitions", 20, "competitions", seen);
+  const hackathons = await pull("hackathons", 15, "hackathons", seen, opts);
+  const contests = await pull("competitions", 20, "competitions", seen, opts);
   return [...hackathons, ...contests];
 }

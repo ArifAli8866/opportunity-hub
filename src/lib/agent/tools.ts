@@ -77,7 +77,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       if (category) dbQuery = dbQuery.eq("category", category);
       else dbQuery = dbQuery.in("category", allowedCategories);
       if (remote_only) dbQuery = dbQuery.eq("is_remote", true);
-      if (free_only) dbQuery = dbQuery.eq("is_free", true);
+      if (free_only) dbQuery = dbQuery.eq("cost_kind", "free_programme");
 
       const { data, error } = await dbQuery;
       if (error) return JSON.stringify({ error: "Could not search opportunities right now." });

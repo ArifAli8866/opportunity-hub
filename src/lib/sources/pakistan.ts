@@ -33,6 +33,16 @@ const CITIES: Record<string, string> = {
   chiniot: "Chiniot",
   attock: "Attock",
   mirpur: "Mirpur",
+  sahiwal: "Sahiwal",
+  okara: "Okara",
+  gujrat: "Gujrat",
+  bahawalnagar: "Bahawalnagar",
+  "rahim yar khan": "Rahim Yar Khan",
+  larkana: "Larkana",
+  kohat: "Kohat",
+  bannu: "Bannu",
+  skardu: "Skardu",
+  khuzdar: "Khuzdar",
 };
 
 /** Universities and institutes that appear as venues without a city name. */

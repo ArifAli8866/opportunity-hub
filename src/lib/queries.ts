@@ -74,54 +74,75 @@ export async function listCategory(
     return { total: 0, page: 1, pages: 1, items: [] as ScoredOpportunity[] };
   }
 
-  const { data, error } = await supabase
-    .from("opportunities")
-    .select("*")
-    .eq("category", category)
-    .limit(1500);
-  if (error) throw error;
-
+  const nowIso = new Date().toISOString();
   const nowMs = Date.now();
+  const page = Math.max(1, f.page ?? 1);
+  const sort = f.sort ?? "match";
+  const mode = f.mode ?? (f.remote ? "remote" : undefined);
+  const hasInMemoryFilters = Boolean(mode || f.strong || f.eligible || f.reward || f.local || f.soon);
+
+  const buildBase = () => {
+    let q = supabase
+      .from("opportunities")
+      .select("*", { count: "exact" })
+      .eq("category", category)
+      .or(`deadline.is.null,deadline.gt.${nowIso}`)
+      .or(`ends_at.is.null,ends_at.gt.${nowIso}`);
+
+    if (f.q) {
+      const clean = f.q.replace(/[%,()]/g, " ").trim();
+      if (clean) q = q.or(`title.ilike.%${clean}%,organization.ilike.%${clean}%,location.ilike.%${clean}%`);
+    }
+    if (f.remote && !f.mode) q = q.eq("is_remote", true);
+    if (f.free) q = q.eq("cost_kind", "free_programme");
+    return q;
+  };
+
   const evaluate = buildMatcher(profile);
 
-  // 1) Filter to open listings, score each listing against the user's profile, and exclude strictly ineligible items
-  let rows: ScoredOpportunity[] = (data as Opportunity[])
-    .filter((o) => {
-      if (o.deadline && +new Date(o.deadline) <= nowMs) return false;
-      if (o.ends_at && +new Date(o.ends_at) <= nowMs) return false;
-      return true;
-    })
-    .map((o) => {
+  // DB-level sorting & pagination for deterministic deadline / newest sorts when no in-memory filters are active.
+  if ((sort === "deadline" || sort === "newest") && !hasInMemoryFilters) {
+    let q = buildBase();
+    if (sort === "deadline") {
+      q = q.order("deadline", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false });
+    } else {
+      q = q.order("posted_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
+    }
+    const from = (page - 1) * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const { data, count, error } = await q.range(from, to);
+    if (error) throw error;
+    const total = count ?? (data?.length ?? 0);
+    const items: ScoredOpportunity[] = ((data ?? []) as Opportunity[]).map((o) => {
       const evaluation = evaluate(o);
       return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
-    })
-    .filter((o) => o.evaluation?.eligibility.status !== "ineligible");
-
-  // 2) Apply deterministic in-memory filters (works identically on SQLite & Postgres without PostgREST .or() clobbering)
-  if (f.q?.trim()) {
-    const terms = f.q
-      .toLowerCase()
-      .split(/\s+/)
-      .map((t) => t.trim())
-      .filter(Boolean);
-    if (terms.length > 0) {
-      rows = rows.filter((o) => {
-        const haystack = [
-          o.title,
-          o.organization ?? "",
-          o.location ?? "",
-          o.reward ?? "",
-          ...(o.tags ?? []),
-          o.description ?? "",
-        ]
-          .join(" ")
-          .toLowerCase();
-        return terms.every((term) => haystack.includes(term));
-      });
-    }
+    });
+    return {
+      total,
+      page,
+      pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+      items,
+    };
   }
 
-  const mode = f.mode ?? (f.remote ? "remote" : undefined);
+  // Load all active rows in deterministic 1000-row chunks without silent 1500 truncation.
+  const allRows: Opportunity[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await buildBase()
+      .order("deadline", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false })
+      .range(from, from + 999);
+    if (error) throw error;
+    const chunk = (data ?? []) as Opportunity[];
+    allRows.push(...chunk);
+    if (chunk.length < 1000) break;
+  }
+
+  let rows: ScoredOpportunity[] = allRows.map((o) => {
+    const evaluation = evaluate(o);
+    return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
+  });
+
   if (mode === "remote") {
     rows = rows.filter((o) => o.is_remote || /\b(remote|online|virtual|worldwide|global|anywhere)\b/i.test(o.location ?? ""));
   } else if (mode === "onsite") {
@@ -134,10 +155,6 @@ export async function listCategory(
 
   if (f.eligible) {
     rows = rows.filter((o) => o.evaluation?.eligibility.status === "eligible");
-  }
-
-  if (f.free) {
-    rows = rows.filter((o) => o.is_free);
   }
 
   if (f.reward) {
@@ -170,30 +187,35 @@ export async function listCategory(
     });
   }
 
-  const sort = f.sort ?? "match";
-  rows.sort((a, b) => {
-    if (sort === "deadline") {
-      const da = a.deadline ? +new Date(a.deadline) : Infinity;
-      const db = b.deadline ? +new Date(b.deadline) : Infinity;
-      return da - db || b.score - a.score;
-    }
-    if (sort === "newest") {
-      const pa = +new Date(a.posted_at ?? a.created_at);
-      const pb = +new Date(b.posted_at ?? b.created_at);
-      return pb - pa;
-    }
-    const eligOrder = (s?: string) => (s === "eligible" ? 2 : s === "conditional" ? 1 : 0);
-    const ea = eligOrder(a.evaluation?.eligibility.status);
-    const eb = eligOrder(b.evaluation?.eligibility.status);
-    if (ea !== eb && (ea === 0 || eb === 0)) return eb - ea;
-    return b.score - a.score;
-  });
+  if (sort === "deadline") {
+    rows.sort((a, b) => {
+      if (a.deadline && b.deadline) return +new Date(a.deadline) - +new Date(b.deadline);
+      if (a.deadline) return -1;
+      if (b.deadline) return 1;
+      return +new Date(b.created_at) - +new Date(a.created_at);
+    });
+  } else if (sort === "newest") {
+    rows.sort((a, b) => {
+      const pa = a.posted_at ? +new Date(a.posted_at) : 0;
+      const pb = b.posted_at ? +new Date(b.posted_at) : 0;
+      if (pa !== pb) return pb - pa;
+      return +new Date(b.created_at) - +new Date(a.created_at);
+    });
+  } else {
+    rows.sort((a, b) => {
+      const eligOrder = (s?: string) => (s === "eligible" ? 2 : s === "conditional" ? 1 : 0);
+      const ea = eligOrder(a.evaluation?.eligibility.status);
+      const eb = eligOrder(b.evaluation?.eligibility.status);
+      if (ea !== eb && (ea === 0 || eb === 0)) return eb - ea;
+      return b.score - a.score;
+    });
+  }
 
-  const page = Math.max(1, f.page ?? 1);
+  const total = rows.length;
   return {
-    total: rows.length,
+    total,
     page,
-    pages: Math.max(1, Math.ceil(rows.length / PAGE_SIZE)),
+    pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
     items: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
   };
 }
@@ -225,6 +247,7 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
         (!allowedSet || allowedSet.has(o.category)) &&
         (!o.deadline || +new Date(o.deadline) > now) &&
         (!o.ends_at || +new Date(o.ends_at) > now) &&
+        o.open_to_pakistan !== "no" &&
         (!o.evaluation || o.evaluation.eligibility.status !== "ineligible"),
     );
 

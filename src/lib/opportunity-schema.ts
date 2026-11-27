@@ -399,6 +399,7 @@ export function structuredToReadableText(d: StructuredOpportunityDescription): s
 // ---------------------------------------------------------------------------
 
 export type EnrichableInput = {
+  source?: string;
   category: Category;
   title: string;
   organization: string | null;
@@ -406,6 +407,8 @@ export type EnrichableInput = {
   location: string | null;
   is_remote: boolean;
   is_free: boolean;
+  cost_kind?: "free_programme" | "free_to_apply" | "paid" | "unknown";
+  open_to_pakistan?: "yes" | "no" | "unknown";
   reward: string | null;
   tags: string[];
   details?: OpportunityDetails;

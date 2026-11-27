@@ -1,0 +1,419 @@
+import { createHash } from "node:crypto";
+import type { StructuredOpportunityDescription } from "./opportunity-schema";
+import { pakistanPlace } from "./sources/pakistan";
+import type { CostKind, DeadlineState, OpenToPakistan, OpportunityInput, RawSourceRef } from "./types";
+
+const TRACKING_PARAMS = new Set([
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "ref",
+  "fbclid",
+  "gclid",
+]);
+
+/** Normalize a URL for cross-source deduplication. */
+export function canonicalizeUrl(raw: string): string {
+  try {
+    const u = new URL(raw.trim());
+    u.protocol = u.protocol.toLowerCase();
+    u.hostname = u.hostname.toLowerCase().replace(/^www\./, "");
+    for (const key of [...u.searchParams.keys()]) {
+      if (TRACKING_PARAMS.has(key.toLowerCase())) u.searchParams.delete(key);
+    }
+    u.searchParams.sort();
+    const path = u.pathname.replace(/\/+$/, "") || "/";
+    const search = u.searchParams.toString();
+    return `${u.protocol}//${u.hostname}${path === "/" && !search ? "" : path}${search ? `?${search}` : ""}`;
+  } catch {
+    return raw.trim().toLowerCase();
+  }
+}
+
+function normalizeText(s: string | null | undefined): string {
+  return (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function hashKey(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex").slice(0, 32);
+}
+
+/** Single source of truth for the metadata-key payload used by both key helpers. */
+function metadataKeyParts(item: Pick<OpportunityInput, "title" | "organization" | "starts_at">): {
+  raw: string;
+  complete: boolean;
+} {
+  const title = normalizeText(item.title);
+  const organization = normalizeText(item.organization);
+  const startDay = item.starts_at ? item.starts_at.slice(0, 10) : "";
+  return { raw: `meta:${title}|${organization}|${startDay}`, complete: Boolean(title && organization && startDay) };
+}
+
+/**
+ * Every deterministic key an item can be deduplicated on:
+ * - canonical URL, when the URL is usable;
+ * - normalized title + organization + start day, when all three are present.
+ */
+export function canonicalKeys(item: Pick<OpportunityInput, "url" | "title" | "organization" | "starts_at">): string[] {
+  const keys: string[] = [];
+  const cleanUrl = canonicalizeUrl(item.url);
+  if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
+    keys.push(hashKey(`url:${cleanUrl}`));
+  }
+  const metadata = metadataKeyParts(item);
+  if (metadata.complete) keys.push(hashKey(metadata.raw));
+  return keys;
+}
+
+/**
+ * Deterministic cross-source deduplication key.
+ * Primary: canonicalized URL. Fallback when URL is absent: normalized title|org|start_day.
+ */
+export function computeCanonicalKey(item: Pick<OpportunityInput, "url" | "title" | "organization" | "starts_at">): string {
+  const primary = canonicalKeys(item)[0];
+  if (primary) return primary;
+  return hashKey(metadataKeyParts(item).raw);
+}
+
+/** Deterministic hash of raw fetcher fields + description to detect upstream changes. */
+export function computeSourceHash(
+  item: Pick<
+    OpportunityInput,
+    | "title"
+    | "organization"
+    | "url"
+    | "location"
+    | "is_remote"
+    | "is_free"
+    | "cost_kind"
+    | "reward"
+    | "starts_at"
+    | "ends_at"
+    | "deadline"
+    | "description"
+    | "category"
+    | "tags"
+    | "logo_url"
+    | "posted_at"
+  >,
+): string {
+  const payload = JSON.stringify({
+    category: item.category,
+    title: item.title.trim(),
+    organization: item.organization?.trim() ?? null,
+    url: item.url.trim(),
+    logo_url: item.logo_url?.trim() ?? null,
+    location: item.location?.trim() ?? null,
+    is_remote: item.is_remote,
+    is_free: item.is_free,
+    cost_kind: item.cost_kind ?? deriveCostKind(item as OpportunityInput),
+    reward: item.reward?.trim() ?? null,
+    tags: [...(item.tags ?? [])].map((tag) => tag.trim()).filter(Boolean).sort(),
+    starts_at: item.starts_at ?? null,
+    ends_at: item.ends_at ?? null,
+    deadline: item.deadline ?? null,
+    posted_at: item.posted_at ?? null,
+    description: (item.description ?? "").trim(),
+  });
+  return createHash("sha256").update(payload).digest("hex");
+}
+
+const JOB_BOARD_SOURCES = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remoteok", "workingnomads", "weworkremotely"]);
+
+export function deriveCostKind(
+  item: { source?: string; category: OpportunityInput["category"]; is_free: boolean; cost_kind?: CostKind },
+): CostKind {
+  if (item.cost_kind) return item.cost_kind;
+  if (item.category === "jobs" || item.category === "internships" || (item.source ? JOB_BOARD_SOURCES.has(item.source) : false)) {
+    return "free_to_apply";
+  }
+  if (item.is_free === false) return "paid";
+  if (item.is_free === true) return "free_programme";
+  return "unknown";
+}
+
+export function deriveDeadlineState(
+  item: Pick<OpportunityInput, "source" | "category" | "deadline" | "ends_at" | "deadline_state">,
+): DeadlineState {
+  if (item.deadline_state) return item.deadline_state;
+  if (item.deadline || item.ends_at) return "dated";
+  if (item.category === "jobs" || item.category === "internships" || (item.source ? JOB_BOARD_SOURCES.has(item.source) : false)) {
+    return "rolling";
+  }
+  return "check_source";
+}
+
+export function deriveOpenToPakistan(
+  item: Pick<OpportunityInput, "open_to_pakistan" | "location" | "is_remote" | "category" | "source">,
+): OpenToPakistan {
+  if (item.open_to_pakistan) return item.open_to_pakistan;
+  if (pakistanPlace(item.location)) return "yes";
+  if (item.source === "gdg") return "yes";
+  if (item.source && JOB_BOARD_SOURCES.has(item.source)) {
+    return inferOpenToPakistanFromLocation(item.location);
+  }
+  return "unknown";
+}
+
+const WORLDWIDE_LOCATION_RE = /\b(worldwide|anywhere|global|international)\b/i;
+
+const FOREIGN_LOCATION_RE = new RegExp(
+  `(?<![a-z0-9])(?:${[
+    "usa",
+    "u\\.s\\.a?",
+    "united states(?: of america)?",
+    "america",
+    "canada",
+    "mexico",
+    "brazil",
+    "argentina",
+    "chile",
+    "colombia",
+    "peru",
+    "uk",
+    "u\\.k\\.",
+    "united kingdom",
+    "england",
+    "scotland",
+    "wales",
+    "ireland",
+    "europe",
+    "eu",
+    "emea",
+    "eea",
+    "nordics",
+    "germany",
+    "france",
+    "spain",
+    "italy",
+    "netherlands",
+    "belgium",
+    "switzerland",
+    "austria",
+    "sweden",
+    "norway",
+    "denmark",
+    "finland",
+    "poland",
+    "portugal",
+    "greece",
+    "india",
+    "bangalore",
+    "bengaluru",
+    "delhi",
+    "mumbai",
+    "pune",
+    "chennai",
+    "china",
+    "beijing",
+    "shanghai",
+    "shenzhen",
+    "japan",
+    "tokyo",
+    "south korea",
+    "seoul",
+    "singapore",
+    "malaysia",
+    "indonesia",
+    "philippines",
+    "vietnam",
+    "thailand",
+    "australia",
+    "sydney",
+    "melbourne",
+    "new zealand",
+    "uae",
+    "united arab emirates",
+    "dubai",
+    "abu dhabi",
+    "saudi arabia",
+    "qatar",
+    "israel",
+    "turkey",
+    "egypt",
+    "south africa",
+    "nigeria",
+    "kenya",
+    "russia",
+    "ukraine",
+    "iran",
+    "afghanistan",
+    "bangladesh",
+    "sri lanka",
+    "nepal",
+    "asia",
+    "africa",
+    "middle east",
+    "latam",
+    "apac",
+    "north america",
+    "south america",
+    "hong kong",
+    "taiwan",
+  ].join("|")})(?![a-z0-9])`,
+  "i",
+);
+
+/**
+ * Country/region rule for job-board location text. Job fetchers call this explicitly because
+ * their location field is free text ("USA Only", "Worldwide", "Remote") rather than a place.
+ * Pakistan wins over a foreign marker; "Remote"/"Online"/"Hybrid" alone stay unknown.
+ *
+ * Pakistan-inclusive regions ("South Asia", "Asia Pacific", "APAC") are open to Pakistani
+ * applicants even though they are foreign-only for other countries; mixed lists that include
+ * Pakistan ("India/Pakistan") are open too; "anywhere in <restricted region>" is a foreign-only
+ * pool, not a worldwide one.
+ */
+const PAKISTAN_REGION_RE = /\b(south asia|asia pacific|apac|south asian|saarc|asia)\b/i;
+
+const RESTRICTED_ANYWHERE_RE =
+  /\banywhere\b[^.;]{0,60}\b(usa|u\.s\.a?|united states|uk|u\.k\.|united kingdom|europe|germany|france|spain|italy|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|poland|portugal|greece|canada|china|japan|india|singapore|australia|brazil|mexico|argentina|israel|turkey|saudi arabia|united arab emirates|uae|us)\b/i;
+
+export function inferOpenToPakistanFromLocation(text: string | null | undefined): OpenToPakistan {
+  const location = (text ?? "").trim();
+  if (!location) return "unknown";
+  // Pakistan wins over a foreign marker; a mixed list that includes Pakistan stays open.
+  if (/\bpakistan\b|\bpk\b/i.test(location)) return "yes";
+  if (pakistanPlace(location)) return "yes";
+  if (PAKISTAN_REGION_RE.test(location)) return "yes";
+  const worldwide = WORLDWIDE_LOCATION_RE.test(location);
+  const anywhere = /\banywhere\b/i.test(location);
+  if (worldwide || anywhere) {
+    const restricted = anywhere && RESTRICTED_ANYWHERE_RE.test(location);
+    return restricted ? "no" : "yes";
+  }
+  if (FOREIGN_LOCATION_RE.test(location) || /\bUS\b/.test(location)) return "no";
+  return "unknown";
+}
+
+function richnessScore(item: OpportunityInput): number {
+  let s = 0;
+  if (item.deadline) s += 4;
+  if (item.ends_at) s += 2;
+  if (pakistanPlace(item.location)) s += 2;
+  if ((item.description ?? "").length > 400) s += 1;
+  if (item.reward) s += 1;
+  return s;
+}
+
+/**
+ * Collapse cross-source duplicates that share ANY canonical key (URL or title+org+start day),
+ * preferring the richer record, preserving every contributing (source, external_id, url) ref
+ * in `raw_sources`, and storing the union of matched keys on the winner as `dedupe_keys`.
+ */
+export function dedupeCrossSource(items: OpportunityInput[]): OpportunityInput[] {
+  const parent = items.map((_, index) => index);
+  const find = (index: number): number => {
+    let root = index;
+    while (parent[root] !== root) root = parent[root]!;
+    let cursor = index;
+    while (parent[cursor] !== cursor) {
+      const next = parent[cursor]!;
+      parent[cursor] = root;
+      cursor = next;
+    }
+    return root;
+  };
+  const union = (a: number, b: number): void => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent[rootB] = rootA;
+  };
+
+  const keysByItem: string[][] = [];
+  const ownerByKey = new Map<string, number>();
+  items.forEach((item, index) => {
+    const keys = canonicalKeys(item);
+    keysByItem.push(keys);
+    // Items with no usable key stay alone: their grouping key is unique to this position.
+    const groupingKeys = keys.length ? keys : [`ref:${item.source}:${item.external_id}:${index}`];
+    for (const key of groupingKeys) {
+      const owner = ownerByKey.get(key);
+      if (owner === undefined) ownerByKey.set(key, index);
+      else union(owner, index);
+    }
+  });
+
+  const groups = new Map<number, { members: number[]; keys: Set<string> }>();
+  items.forEach((_, index) => {
+    const root = find(index);
+    const group = groups.get(root);
+    if (group) group.members.push(index);
+    else groups.set(root, { members: [index], keys: new Set() });
+    for (const key of keysByItem[index]!) groups.get(root)!.keys.add(key);
+  });
+
+  return [...groups.values()].map(({ members, keys }) => {
+    let winnerIndex = members[0]!;
+    for (const index of members) {
+      if (richnessScore(items[index]!) > richnessScore(items[winnerIndex]!)) winnerIndex = index;
+    }
+    const winner = items[winnerIndex]!;
+    const refs: RawSourceRef[] = [];
+    for (const index of members) {
+      const item = items[index]!;
+      if (!refs.some((ref) => ref.source === item.source && ref.external_id === item.external_id)) {
+        refs.push({ source: item.source, external_id: item.external_id, url: item.url });
+      }
+    }
+    return {
+      ...winner,
+      canonical_key: winner.canonical_key ?? computeCanonicalKey(winner),
+      raw_sources: refs,
+      dedupe_keys: [...keys].sort(),
+    };
+  });
+}
+
+/**
+ * Fetcher-wins-over-Gemini merge:
+ * Gemini may rewrite structure, but never overrides a date, URL, prize, location,
+ * cost rule, or country rule that the fetcher deterministically parsed.
+ */
+export function mergeFetcherOverGemini(
+  item: {
+    source?: string;
+    category: OpportunityInput["category"];
+    is_remote: boolean;
+    is_free: boolean;
+    location: string | null;
+    reward: string | null;
+    cost_kind?: CostKind;
+    open_to_pakistan?: OpenToPakistan;
+  },
+  structured: StructuredOpportunityDescription,
+): StructuredOpportunityDescription {
+  const costKind = deriveCostKind(item);
+  // Fetcher wins only on a decision: "yes" or "no". An unknown fetcher value keeps whatever
+  // structure the enriched description already concluded (e.g. curated text-derived eligibility).
+  const openPk: OpenToPakistan | undefined =
+    item.open_to_pakistan === "yes" || item.open_to_pakistan === "no" ? item.open_to_pakistan : pakistanPlace(item.location) ? "yes" : undefined;
+
+  return {
+    ...structured,
+    eligibility: {
+      ...structured.eligibility,
+      open_to_pakistan: openPk ?? structured.eligibility.open_to_pakistan,
+    },
+    compensation: {
+      ...structured.compensation,
+      amount_text: item.reward?.trim() || structured.compensation.amount_text,
+      is_free_to_apply: costKind === "free_to_apply" ? true : structured.compensation.is_free_to_apply,
+      funding_type:
+        costKind === "free_to_apply" && structured.compensation.funding_type === "free_learning"
+          ? "salary"
+          : structured.compensation.funding_type,
+    },
+  };
+}
+
+/**
+ * Guard against wiping a source when an upstream API returns 0 or <20% of its last good count.
+ */
+export function isSourceDegraded(currentCount: number, lastGoodCount: number | null): boolean {
+  if (lastGoodCount == null || lastGoodCount < 5) return false;
+  if (currentCount === 0) return true;
+  return currentCount < Math.ceil(lastGoodCount * 0.2);
+}
