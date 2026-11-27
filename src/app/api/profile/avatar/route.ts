@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { AVATAR_BUCKET, AVATAR_MAX_BYTES, AVATAR_PRESET_IDS } from "@/lib/avatars";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 /*
@@ -48,10 +49,13 @@ export async function PUT(request: NextRequest) {
   const parsed = PresetBody.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Unknown avatar" }, { status: 400 });
 
-  const { error } = await supabase
+  const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
+  const { error } = await admin
     .from("profiles")
-    .update({ avatar_preset: parsed.data.preset, avatar_url: null })
-    .eq("id", user.id);
+    .upsert(
+      { id: user.id, email: user.email ?? null, avatar_preset: parsed.data.preset, avatar_url: null },
+      { onConflict: "id" },
+    );
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   await cleanupPhotos(supabase, user.id);
@@ -83,7 +87,10 @@ export async function POST(request: NextRequest) {
   if (uploadError) return NextResponse.json({ error: uploadError.message }, { status: 500 });
 
   const avatarUrl = bucket.getPublicUrl(path).data.publicUrl;
-  const { error } = await supabase.from("profiles").update({ avatar_url: avatarUrl }).eq("id", user.id);
+  const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
+  const { error } = await admin
+    .from("profiles")
+    .upsert({ id: user.id, email: user.email ?? null, avatar_url: avatarUrl }, { onConflict: "id" });
   if (error) {
     await bucket.remove([path]);
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -97,7 +104,10 @@ export async function DELETE() {
   const { supabase, user } = await getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  const { error } = await supabase.from("profiles").update({ avatar_url: null }).eq("id", user.id);
+  const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
+  const { error } = await admin
+    .from("profiles")
+    .upsert({ id: user.id, email: user.email ?? null, avatar_url: null }, { onConflict: "id" });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   await cleanupPhotos(supabase, user.id);

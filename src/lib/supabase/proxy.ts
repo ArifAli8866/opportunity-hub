@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isProfileOnboarded } from "@/lib/types";
 
 const PROTECTED = ["/dashboard", "/onboarding"];
 const GUEST_ONLY = ["/login", "/signup"];
@@ -45,7 +46,8 @@ export async function updateSession(request: NextRequest) {
 
   const path = request.nextUrl.pathname;
 
-  // Logged-out users cannot access protected portal routes.
+  // 1. Logged-out users cannot access protected portal routes.
+  // When visiting "/" they stay on the landing page.
   if (!user && PROTECTED.some((p) => path.startsWith(p))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
@@ -53,18 +55,57 @@ export async function updateSession(request: NextRequest) {
     return redirectWithCookies(url, response);
   }
 
-  // Logged-in users never see the landing page or login/signup again until they log out.
-  if (user && (path === "/" || GUEST_ONLY.some((p) => path.startsWith(p)))) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("onboarded")
-      .eq("id", user.id)
-      .maybeSingle();
+  // 2. Logged-in users handling:
+  if (user) {
+    const isGuestPath = path === "/" || GUEST_ONLY.some((p) => path.startsWith(p));
+    const isOnboardingPath = path.startsWith("/onboarding");
+    const isDashboardPath = path.startsWith("/dashboard");
 
-    const url = request.nextUrl.clone();
-    url.pathname = profile?.onboarded ? "/dashboard" : "/onboarding";
-    url.search = "";
-    return redirectWithCookies(url, response);
+    if (isGuestPath || isOnboardingPath || isDashboardPath) {
+      let onboarded = request.cookies.get("wayfind_onboarded")?.value === "1";
+
+      if (!onboarded) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("onboarded, skills, full_name, preferred_categories, resume_path, resume_summary")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        onboarded = isProfileOnboarded(profile);
+
+        if (onboarded) {
+          response.cookies.set("wayfind_onboarded", "1", {
+            path: "/",
+            maxAge: 60 * 60 * 24 * 365,
+            sameSite: "lax",
+          });
+        }
+      }
+
+      // Logged-in users never see landing page or login/signup.
+      if (isGuestPath) {
+        const url = request.nextUrl.clone();
+        url.pathname = onboarded ? "/dashboard" : "/onboarding";
+        url.search = "";
+        return redirectWithCookies(url, response);
+      }
+
+      // Existing/onboarded users never see the onboarding page again until they logout.
+      if (isOnboardingPath && onboarded) {
+        const url = request.nextUrl.clone();
+        url.pathname = "/dashboard";
+        url.search = "";
+        return redirectWithCookies(url, response);
+      }
+
+      // First-time users cannot access dashboard until onboarding is completed.
+      if (isDashboardPath && !onboarded) {
+        const url = request.nextUrl.clone();
+        url.pathname = "/onboarding";
+        url.search = "";
+        return redirectWithCookies(url, response);
+      }
+    }
   }
 
   // Prevent bfcache / browser history cache from showing a stale pre-login landing page after signing in.

@@ -5,6 +5,7 @@ import {
   getResumeExtension,
   UnsupportedResumeFormatError,
 } from "@/lib/resume-extract";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 120;
@@ -73,10 +74,13 @@ export async function POST(request: NextRequest) {
   try {
     const analysis = await analyzeResume(extractedText);
 
-    await supabase
+    const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
+    await admin
       .from("profiles")
-      .update({ resume_path: null, resume_summary: null, ai_profile: analysis })
-      .eq("id", user.id);
+      .upsert(
+        { id: user.id, email: user.email ?? null, resume_path: null, resume_summary: null, ai_profile: analysis },
+        { onConflict: "id" },
+      );
 
     return NextResponse.json({ analysis });
   } catch (err) {

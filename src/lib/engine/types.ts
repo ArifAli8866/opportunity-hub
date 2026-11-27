@@ -56,6 +56,7 @@ export type NormalizedUser = {
   educationLevel: EducationLevel;
   educationRank: number;
   educationFields: Set<string>;
+  hasTechEducation: boolean;
   country: string | null;
   city: string | null;
   placeTokens: string[];

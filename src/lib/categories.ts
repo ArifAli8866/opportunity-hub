@@ -74,7 +74,7 @@ export const CATEGORY_META: Record<
     singular: "Event",
     short: "Event",
     tagline: "Meet & learn",
-    blurb: "DevFests, Build with AI days, workshops and meetups, many at Pakistani universities.",
+    blurb: "DevFests, Build with AI days, workshops and meetups across tech communities and campuses.",
     audience: "both",
   },
 };

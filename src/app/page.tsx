@@ -9,7 +9,7 @@ import { SiteFooter } from "@/components/landing/site-footer";
 import { SmoothScroll } from "@/components/landing/smooth-scroll";
 import { createClient } from "@/lib/supabase/server";
 import type { PreviewItem } from "@/components/landing/feed-preview";
-import { CATEGORIES, type Category } from "@/lib/types";
+import { CATEGORIES, isProfileOnboarded, type Category } from "@/lib/types";
 
 /**
  * Categories shown in the hero's live preview, one real open listing each. Internships are left
@@ -48,13 +48,12 @@ async function getLandingData() {
     ])]);
     const map = Object.fromEntries(CATEGORIES.map((c, i) => [c, counts[i]?.count ?? 0])) as Record<Category, number>;
     const total = Object.values(map).reduce((a, b) => a + b, 0);
-    // Per category: prefer a listing in Pakistan, then a remote one; skip India-only; else the soonest.
+    // Per category: pick a globally accessible remote listing or the soonest closing open listing for students worldwide.
     const preview: PreviewItem[] = previewRows
       .flatMap((r) => {
-        const rows = (r.data ?? []).filter((o) => !/\bindia\b/i.test(o.title));
+        const rows = r.data ?? [];
         const pick =
-          rows.find((o) => (o.tags as string[] | null)?.includes("pakistan")) ??
-          rows.find((o) => o.is_remote) ?? // open to anyone, wherever they are
+          rows.find((o) => o.is_remote) ?? // open to students worldwide
           rows[0];
         return pick ? [pick] : [];
       })
@@ -80,10 +79,10 @@ export default async function Home() {
     if (user) {
       const { data: profile } = await supabase
         .from("profiles")
-        .select("onboarded")
+        .select("onboarded, skills, full_name, preferred_categories, resume_path, resume_summary")
         .eq("id", user.id)
         .maybeSingle();
-      redirect(profile?.onboarded ? "/dashboard" : "/onboarding");
+      redirect(isProfileOnboarded(profile) ? "/dashboard" : "/onboarding");
     }
   }
 

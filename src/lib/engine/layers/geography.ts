@@ -8,7 +8,7 @@ const GLOBAL_LOC_RE = /\b(worldwide|anywhere|global|online|virtual|international
 
 /**
  * LAYER 5 — GEOGRAPHY, WORK MODE & ACCESSIBILITY
- * Evaluates city/country/Pakistan access (55%) and work mode + visa sponsorship fit (45%).
+ * Evaluates city/country regional access (55%) and work mode + visa sponsorship fit (45%).
  */
 export function scoreGeographyLayer(
   user: NormalizedUser,
@@ -40,7 +40,7 @@ export function scoreGeographyLayer(
     note = opp.location ? `Located in ${opp.location}` : `Near ${user.city}`;
   } else if (countryHit) {
     accessRatio = 0.88;
-    note = user.country === "pakistan" && elig.open_to_pakistan === "yes" ? "Open to Pakistan" : `Open in ${user.country}`;
+    note = user.country ? `Open in ${user.country}` : "Eligible in your country";
   } else if (isGlobal) {
     accessRatio = 0.78;
     note = "Open worldwide";

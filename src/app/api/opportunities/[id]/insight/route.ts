@@ -18,8 +18,8 @@ export async function POST(_req: NextRequest, ctx: RouteContext<"/api/opportunit
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const [{ data: profile }, { data: opp }, { data: cached }] = await Promise.all([
-    supabase.from("profiles").select("*").eq("id", user.id).single(),
-    supabase.from("opportunities").select("*").eq("id", id).single(),
+    supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+    supabase.from("opportunities").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("ai_insights")
       .select("content")
