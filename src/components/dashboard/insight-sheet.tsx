@@ -266,14 +266,13 @@ export function InsightSheet({
                     </ul>
                   )}
 
-                  {/* Layers 2-6 visual score breakdown */}
+                  {/* Core qualification layers score breakdown */}
                   <div className="mt-3.5 grid gap-2">
                     {[
-                      { label: "L2 · Skills & tech", data: opp.evaluation.layers.skills },
-                      { label: "L3 · Domain & goals", data: opp.evaluation.layers.domain },
-                      { label: "L4 · Experience & education", data: opp.evaluation.layers.experience },
-                      { label: "L5 · Geography & work mode", data: opp.evaluation.layers.geography },
-                      { label: "L6 · Value & urgency", data: opp.evaluation.layers.value },
+                      { label: "Skills & technical depth", data: opp.evaluation.layers.skills },
+                      { label: "Domain & career goals", data: opp.evaluation.layers.domain },
+                      { label: "Experience & education fit", data: opp.evaluation.layers.experience },
+                      { label: "Geography & work mode", data: opp.evaluation.layers.geography },
                     ].map(({ label, data }) => {
                       const pct = data.max > 0 ? Math.min(100, Math.round((data.earned / data.max) * 100)) : 0;
                       return (
