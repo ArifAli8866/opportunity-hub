@@ -48,13 +48,12 @@ async function getLandingData() {
     ])]);
     const map = Object.fromEntries(CATEGORIES.map((c, i) => [c, counts[i]?.count ?? 0])) as Record<Category, number>;
     const total = Object.values(map).reduce((a, b) => a + b, 0);
-    // Per category: prefer a listing in Pakistan, then a remote one; skip India-only; else the soonest.
+    // Per category: pick a globally accessible remote listing or the soonest closing open listing for students worldwide.
     const preview: PreviewItem[] = previewRows
       .flatMap((r) => {
-        const rows = (r.data ?? []).filter((o) => !/\bindia\b/i.test(o.title));
+        const rows = r.data ?? [];
         const pick =
-          rows.find((o) => (o.tags as string[] | null)?.includes("pakistan")) ??
-          rows.find((o) => o.is_remote) ?? // open to anyone, wherever they are
+          rows.find((o) => o.is_remote) ?? // open to students worldwide
           rows[0];
         return pick ? [pick] : [];
       })

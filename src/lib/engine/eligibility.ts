@@ -88,7 +88,7 @@ export function evaluateEligibility(user: NormalizedUser, ctx: NormalizedOpportu
   }
 
   // -------------------------------------------------------------------------
-  // Rule 2: Country / Exclusion / Pakistan Access
+  // Rule 2: Country, Regional & Global Access
   // -------------------------------------------------------------------------
   const excludedHit = elig.excluded_countries.find((c) => countryMatches(c, user.country, user.city));
   if (excludedHit) {
@@ -98,19 +98,11 @@ export function evaluateEligibility(user: NormalizedUser, ctx: NormalizedOpportu
       verdict: "block",
       detail: `Excludes applicants from ${user.country ?? excludedHit}`,
     });
-  } else if (user.country === "pakistan" && elig.open_to_pakistan === "no") {
-    push({
-      rule: "country_access",
-      label: "Pakistan eligibility",
-      verdict: "block",
-      detail: "Not open to applicants from Pakistan",
-    });
-  } else if (elig.eligible_countries.length > 0 && user.country) {
+  } else if (user.country && elig.eligible_countries.length > 0) {
     const anyAllowed = elig.eligible_countries.some((c) => countryMatches(c, user.country, user.city));
     if (anyAllowed) {
-      const label = elig.eligible_countries.some((c) => GLOBAL_MARKERS.has(canonicalizeCountry(c)))
-        ? "Open worldwide"
-        : `Open to ${user.country}`;
+      const isWorldwide = elig.eligible_countries.some((c) => GLOBAL_MARKERS.has(canonicalizeCountry(c)));
+      const label = isWorldwide ? "Open worldwide" : `Open in ${user.country}`;
       push({ rule: "country_access", label: "Country eligibility", verdict: "pass", detail: label });
     } else if (elig.visa_sponsorship === "yes") {
       push({
@@ -127,12 +119,19 @@ export function evaluateEligibility(user: NormalizedUser, ctx: NormalizedOpportu
         detail: `Restricted to ${elig.eligible_countries.slice(0, 3).join(", ")}`,
       });
     }
-  } else if (user.country === "pakistan" && elig.open_to_pakistan === "yes") {
+  } else if (user.country === "pakistan" && elig.open_to_pakistan === "no") {
     push({
       rule: "country_access",
-      label: "Pakistan eligibility",
+      label: "Regional eligibility",
+      verdict: "block",
+      detail: "Not open to applicants from this region",
+    });
+  } else if (user.country && elig.eligible_countries.length === 0) {
+    push({
+      rule: "country_access",
+      label: "Country eligibility",
       verdict: "pass",
-      detail: "Open to Pakistan",
+      detail: "Open globally / no regional restriction",
     });
   }
 

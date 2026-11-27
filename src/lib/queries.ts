@@ -150,14 +150,12 @@ export async function listCategory(
 
   if (f.local) {
     const userCity = profile.location?.trim().toLowerCase() || "";
-    const userCountry = profile.country?.trim().toLowerCase() || "pakistan";
+    const userCountry = profile.country?.trim().toLowerCase() || "";
     rows = rows.filter((o) => {
       const locText = `${o.location ?? ""} ${(o.tags ?? []).join(" ")} ${o.title} ${o.organization ?? ""}`.toLowerCase();
-      return (
-        locText.includes("pakistan") ||
-        (userCity.length >= 3 && locText.includes(userCity)) ||
-        (userCountry.length >= 3 && locText.includes(userCountry))
-      );
+      const matchCity = userCity.length >= 3 && locText.includes(userCity);
+      const matchCountry = userCountry.length >= 3 && locText.includes(userCountry);
+      return matchCity || matchCountry || (!userCountry && o.location && !o.is_remote);
     });
   }
 

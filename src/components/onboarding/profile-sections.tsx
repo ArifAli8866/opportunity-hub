@@ -138,7 +138,7 @@ export function AboutSection({
           <Input id="location" value={draft.location} placeholder="Lahore" onChange={(e) => set({ location: e.target.value })} />
         </Field>
         <Field label="Country" htmlFor="country">
-          <Input id="country" value={draft.country} placeholder="Pakistan" onChange={(e) => set({ country: e.target.value })} />
+          <Input id="country" value={draft.country} placeholder="e.g. United States, Germany, Pakistan" onChange={(e) => set({ country: e.target.value })} />
         </Field>
       </div>
       <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4">
