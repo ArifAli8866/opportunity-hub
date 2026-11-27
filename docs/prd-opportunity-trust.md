@@ -88,6 +88,8 @@
 
 ## Epic B: Pakistan-Relevant Coverage (After Epic A is Shipped & Reviewed)
 
+> **Authoritative Delta:** See [prd-epic-b-coverage.md](file:///home/alan226/Documents/Wayfind/opportunity-hub/.worktrees/epic-a-trust/docs/prd-epic-b-coverage.md) (2026-11-27) for the ordered B1–B5 stories, verified endpoints/allow-rules, fail-first acceptance tests, and per-category coverage targets.
+
 > **Rule:** Every new source requires a written `robots.txt` + ToS check in the PR, `polite.ts`/`http.ts` with `WayfindBot`, `isTechRole`/`isTechTopic` filtering, contract tests with mocked fixtures, and registration in `SOURCES`, `TIERS`, and `SOURCE_CATEGORIES`.
 
 ### Story B1: Remotive Category Filters & MS Learn Role Expansion

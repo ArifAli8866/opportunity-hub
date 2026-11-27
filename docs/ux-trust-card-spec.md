@@ -50,3 +50,9 @@ Keep the existing card layout, corner category badge, score ring, and action bar
 - Instead of a generic *"No opportunities found"*, render:
   - **Title:** *"No open <category> right now"*
   - **Body:** *"Fed by <comma-separated source names for this tab>. The last sync found no open listings matching your filters — check back after the next refresh."*
+
+---
+
+## 4. Epic B Source Trust & Attribution Addendum
+
+- See [architecture-parallel-ingestion.md — Section G](file:///home/alan226/Documents/Wayfind/opportunity-hub/.worktrees/epic-a-trust/docs/architecture-parallel-ingestion.md#L186) for `SOURCE_LABELS` (`Himalayas`, `Jobicy`, `Remote OK`), followed outbound backlink compliance (no `nofollow` on Remote OK), `"unknown"` remote eligibility handling, and `opendata.com.pk` curated research rules.

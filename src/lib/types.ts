@@ -27,6 +27,8 @@ export type Opportunity = {
   title: string;
   organization: string | null;
   description: string | null;
+  /** Raw description text from the upstream fetcher, preserved across Gemini enrichment. */
+  source_description?: string | null;
   url: string;
   logo_url: string | null;
   location: string | null;

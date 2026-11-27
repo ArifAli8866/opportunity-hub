@@ -67,6 +67,16 @@ describe("opportunity-facts timing & cost_kind", () => {
     });
     assert.equal(chips.some((c) => c.kind === "cost" && c.text === "Free"), false);
   });
+
+  it("sourceLabel formats registered sources and isRestrictedRegion detects open_to_pakistan=no", async () => {
+    const facts = await import("../src/lib/opportunity-facts");
+    assert.equal(typeof (facts as Record<string, unknown>).sourceLabel, "function");
+    assert.equal((facts as { sourceLabel: (s: string) => string }).sourceLabel("remotive"), "Remotive");
+    assert.equal((facts as { sourceLabel: (s: string) => string }).sourceLabel("mslearn"), "Microsoft Learn");
+    assert.equal(typeof (facts as Record<string, unknown>).isRestrictedRegion, "function");
+    assert.equal((facts as { isRestrictedRegion: (o: { open_to_pakistan?: string }) => boolean }).isRestrictedRegion({ open_to_pakistan: "no" }), true);
+    assert.equal((facts as { isRestrictedRegion: (o: { open_to_pakistan?: string }) => boolean }).isRestrictedRegion({ open_to_pakistan: "yes" }), false);
+  });
 });
 
 describe("queries listCategory & getTopMatches", () => {
@@ -169,6 +179,36 @@ describe("queries listCategory & getTopMatches", () => {
     const res = await getTopMatches({ from: () => builder } as never, "user-1", 60, makeProfile());
     assert.equal(res.length, 0);
   });
+
+  it("agent search_opportunities free_only filters by cost_kind=free_programme", async () => {
+    const { createWayfindTools } = await import("../src/lib/agent/tools");
+    const eqFilters: Array<[string, unknown]> = [];
+    const builder: Record<string, (...args: unknown[]) => unknown> = {
+      select: () => builder,
+      or: () => builder,
+      limit: () => builder,
+      in: () => builder,
+      eq: (...args: unknown[]) => {
+        eqFilters.push([String(args[0]), args[1]]);
+        return builder;
+      },
+      then: (...args: unknown[]) => (args[0] as (v: unknown) => void)({ data: [], error: null }),
+    };
+    const tools = createWayfindTools({ supabase: { from: () => builder } as never, profile: makeProfile() });
+    const searchTool = tools.find((t) => t.name === "search_opportunities");
+    assert.ok(searchTool, "search_opportunities tool should exist");
+    await searchTool.invoke({ free_only: true });
+    assert.equal(
+      eqFilters.some(([c, v]) => c === "cost_kind" && v === "free_programme"),
+      true,
+      "agent free_only must filter cost_kind=free_programme",
+    );
+    assert.equal(
+      eqFilters.some(([c]) => c === "is_free"),
+      false,
+      "agent free_only must not filter is_free",
+    );
+  });
 });
 
 describe("syncFetchPhase & syncEnrichPhase", () => {
@@ -204,6 +244,7 @@ describe("syncFetchPhase & syncEnrichPhase", () => {
         insert: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: "run-1" }, error: null }) }) }),
         select: () => b,
         in: () => b,
+        overlaps: () => Promise.resolve({ data: [], error: null }),
         eq: (...args: unknown[]) => {
           if (table === "sync_runs") return b;
           deletedFilters.push({ table, eq: args });
@@ -291,5 +332,232 @@ describe("syncFetchPhase & syncEnrichPhase", () => {
     // Enrich phase with 0 pending rows makes 0 Gemini calls
     const enrichResult = await syncEnrichPhase(mockAdmin, { batchSize: 10 });
     assert.equal(enrichResult.geminiApiCalls, 0);
+  });
+
+  it("Task 8: unchanged hash preserves description/tags while updating dedupe_keys; fresh DB degrades safely; duplicate loser deleted; enrich uses source_description", async () => {
+    const { computeSourceHash } = await import("../src/lib/opportunity-trust");
+    const unchangedItem: OpportunityInput = {
+      source: "remotive",
+      external_id: "rem-same",
+      category: "jobs",
+      title: "Backend Engineer",
+      organization: "Acme",
+      description: "Raw fetcher description",
+      url: "https://remotive.com/jobs/1",
+      logo_url: null,
+      location: "Worldwide",
+      is_remote: true,
+      is_free: true,
+      cost_kind: "free_to_apply",
+      reward: "$100k",
+      tags: ["node"],
+      starts_at: null,
+      ends_at: null,
+      deadline: null,
+      posted_at: "2026-11-20T00:00:00Z",
+    };
+    const sameHash = computeSourceHash(unchangedItem);
+
+    // 5 existing curated rows + 5 existing arbeidnow rows + 1 unchanged remotive row + 1 duplicate loser sharing remotive's URL key
+    const existingRows = [
+      {
+        id: "rem-row",
+        source: "remotive",
+        external_id: "rem-same",
+        description: JSON.stringify({ summary: "Existing Gemini summary" }),
+        source_hash: sameHash,
+        updated_at: "2026-11-25T00:00:00Z",
+        last_seen_at: "2026-11-25T00:00:00Z",
+        enrichment_source: "gemini",
+        dedupe_keys: [],
+      },
+      {
+        id: "dup-loser",
+        source: "arbeitnow",
+        external_id: "arb-dup",
+        description: "{}",
+        source_hash: "h-dup",
+        updated_at: "2026-11-25T00:00:00Z",
+        last_seen_at: "2026-11-25T00:00:00Z",
+        enrichment_source: "rule_fallback",
+        dedupe_keys: ["dup-key-1"],
+      },
+      ...Array.from({ length: 5 }, (_, idx) => ({
+        id: `arb-${idx}`,
+        source: "arbeitnow",
+        external_id: `arb-${idx}`,
+        description: "{}",
+        source_hash: `h-${idx}`,
+        updated_at: "2026-11-20T00:00:00Z",
+        last_seen_at: "2026-11-20T00:00:00Z",
+        enrichment_source: "gemini",
+        dedupe_keys: [],
+      })),
+      ...Array.from({ length: 5 }, (_, idx) => ({
+        id: `cur-${idx}`,
+        source: "curated",
+        external_id: `cur-${idx}`,
+        description: "{}",
+        source_hash: `c-${idx}`,
+        updated_at: "2026-11-20T00:00:00Z",
+        last_seen_at: "2026-11-20T00:00:00Z",
+        enrichment_source: "gemini",
+        dedupe_keys: [],
+      })),
+    ];
+
+    const updatedPayloads: Array<{ id?: string; data: Record<string, unknown> }> = [];
+    const deletedIds: string[] = [];
+    const reassignedTables: string[] = [];
+
+    const makeBuilder = (table: string) => {
+      const b: Record<string, (...args: unknown[]) => unknown> = {
+        insert: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: "run-2" }, error: null }) }) }),
+        select: () => b,
+        in: () => b,
+        overlaps: () => Promise.resolve({ data: [{ id: "dup-loser", source: "arbeitnow", external_id: "arb-dup", dedupe_keys: ["dup-key-1"] }], error: null }),
+        eq: () => {
+          if (table === "saved_opportunities") {
+            return Promise.resolve({ data: [{ user_id: "u1", status: "saved" }], error: null });
+          }
+          if (table === "user_matches" || table === "notifications" || table === "ai_insights") {
+            return Promise.resolve({ data: [], error: null });
+          }
+          return b;
+        },
+        not: () => b,
+        lt: () => Promise.resolve({ data: [], error: null }),
+        order: () => b,
+        limit: () => Promise.resolve({ data: [], error: null }), // Fresh DB: no sync_runs history!
+        range: () => Promise.resolve({ data: existingRows, error: null }),
+        update: (...args: unknown[]) => {
+          const data = args[0] as Record<string, unknown>;
+          return {
+            in: () => {
+              updatedPayloads.push({ data });
+              return Promise.resolve({ error: null });
+            },
+            eq: (_col: string, val: string) => {
+              updatedPayloads.push({ id: val, data });
+              return Promise.resolve({ error: null });
+            },
+          };
+        },
+        upsert: (...args: unknown[]) => {
+          if (table !== "opportunities") reassignedTables.push(table);
+          const rows = args[0] as unknown[];
+          void rows;
+          return Promise.resolve({ error: null });
+        },
+        delete: () => {
+          const del: Record<string, unknown> = {
+            then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+            in: (_col: string, ids: string[]) => {
+              if (table === "opportunities") deletedIds.push(...ids);
+              return del;
+            },
+            not: () => del,
+            eq: () => del,
+            lt: () => Promise.resolve({ error: null }),
+          };
+          return del;
+        },
+      };
+      return b;
+    };
+
+    const mockAdmin = { from: (t: string) => makeBuilder(t) } as never;
+
+    const res = await syncFetchPhase(mockAdmin, {
+      tier: "fast",
+      pruneMode: "immediate",
+      fetchOverride: async () => ({
+        items: [unchangedItem],
+        results: [
+          { source: "remotive", ok: true, count: 1 },
+          { source: "arbeitnow", ok: true, count: 0 }, // Empty on fresh DB with 6 existing rows -> degraded!
+          { source: "curated", ok: true, count: 0 }, // Empty curated with 5 existing rows -> must NOT delete!
+        ],
+      }),
+    });
+
+    // 1. Unchanged hash must update last_seen_at/dedupe_keys/raw_sources without marking pending or overwriting description
+    const remUpdate = updatedPayloads.find((p) => p.id === "rem-row");
+    assert.ok(remUpdate, "unchanged row should be updated with metadata/heartbeat");
+    assert.equal("enrichment_source" in remUpdate.data, false, "must not reset enrichment_source");
+    assert.equal("description" in remUpdate.data, false, "must not overwrite enriched description");
+    assert.ok(Array.isArray(remUpdate.data.dedupe_keys) && (remUpdate.data.dedupe_keys as string[]).length > 0);
+
+    // 2. Fresh DB without sync_runs falls back to DB count -> arbeitnow marked degraded & not pruned
+    const arbRes = res.results.find((r) => r.source === "arbeitnow");
+    assert.equal(arbRes?.degraded, true);
+    assert.equal(deletedIds.includes("arb-0"), false, "degraded arbeitnow must not prune on fresh DB");
+
+    // 3. Empty curated must not delete existing curated rows
+    assert.equal(deletedIds.includes("cur-0"), false, "empty curated must not delete existing curated rows");
+
+    // 4. Duplicate loser sharing dedupe_keys is deleted after reassignment
+    assert.equal(deletedIds.includes("dup-loser"), true, "duplicate loser should be deleted");
+    assert.ok(reassignedTables.includes("saved_opportunities"), "should reassign saved_opportunities before deleting loser");
+  });
+
+  it("Task 8: syncEnrichPhase passes source_description (not structured JSON) to enrichment", async () => {
+    const capturedDescriptions: Array<string | null> = [];
+    const pendingRow = {
+      id: "pending-1",
+      source: "devpost",
+      category: "hackathons",
+      title: "Global Hack",
+      organization: "Devpost",
+      description: JSON.stringify({ summary: "STRUCTURED_JSON_ENVELOPE" }),
+      source_description: "RAW_FETCHER_TEXT_FOR_GEMINI",
+      location: "Online",
+      is_remote: true,
+      is_free: true,
+      cost_kind: "free_programme",
+      open_to_pakistan: "yes",
+      reward: "$5000",
+      tags: ["ai"],
+      enrichment_source: "pending",
+    };
+
+    const makeBuilder = () => {
+      const b: Record<string, (...args: unknown[]) => unknown> = {
+        select: () => b,
+        eq: () => b,
+        order: () => b,
+        limit: () => Promise.resolve({ data: [pendingRow], error: null }),
+        update: (...args: unknown[]) => {
+          const data = args[0] as Record<string, unknown>;
+          return {
+            eq: () => {
+              if (typeof data.description === "string") capturedDescriptions.push(data.description);
+              return Promise.resolve({ error: null });
+            },
+          };
+        },
+      };
+      return b;
+    };
+
+    let receivedInputDesc: string | null = null;
+    await syncEnrichPhase({ from: () => makeBuilder() } as never, {
+      batchSize: 5,
+      enrichBatchOverride: async (items) => {
+        receivedInputDesc = items[0]?.description ?? null;
+        return {
+          batchSize: 5,
+          totalBatches: 1,
+          geminiApiCalls: 0,
+          geminiBatchesSucceeded: 0,
+          geminiEnriched: 0,
+          fallbackEnriched: 1,
+          quotaStopped: false,
+          results: [],
+        };
+      },
+    });
+
+    assert.equal(receivedInputDesc, "RAW_FETCHER_TEXT_FOR_GEMINI");
   });
 });

@@ -232,6 +232,12 @@ describe("opportunity-trust helpers", () => {
     assert.equal(deriveOpenToPakistan(baseItem({ location: "Lahore, Pakistan" })), "yes");
   });
 
+  it("deriveOpenToPakistan applies location inference for remotive and arbeitnow", () => {
+    assert.equal(deriveOpenToPakistan(baseItem({ source: "remotive", location: "USA Only" })), "no");
+    assert.equal(deriveOpenToPakistan(baseItem({ source: "remotive", location: "Worldwide" })), "yes");
+    assert.equal(deriveOpenToPakistan(baseItem({ source: "arbeitnow", location: "Remote" })), "unknown");
+  });
+
   it("mergeFetcherOverGemini enforces fetcher-wins on open_to_pakistan and reward", () => {
     const item = baseItem({ open_to_pakistan: "no", reward: "$10,000" });
     const geminiPayload = buildFallbackStructuredDescription(item);

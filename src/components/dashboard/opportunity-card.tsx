@@ -32,7 +32,9 @@ import {
   cardPoints,
   displayCategory,
   formatCheckedAgo,
+  isRestrictedRegion,
   opportunityTiming,
+  sourceLabel,
   type DateTile,
   type StatusTone,
   type TileIcon,
@@ -247,7 +249,7 @@ export function OpportunityCard({
               <span className="font-medium text-accent-ink">{CATEGORY_META[opp.category].singular}</span>
             )}
             {(opp.organization || showCategory) && <span aria-hidden="true">·</span>}
-            <span className="shrink-0 capitalize">{opp.source}</span>
+            <span className="shrink-0">{sourceLabel(opp.source)}</span>
             {checkedLabel && (
               <>
                 <span aria-hidden="true">·</span>
@@ -286,6 +288,12 @@ export function OpportunityCard({
           <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-medium leading-5 text-danger">
             <Prohibit size={11} weight="fill" aria-hidden="true" />
             Not eligible
+          </span>
+        )}
+        {isRestrictedRegion(opp) && opp.evaluation?.eligibility.status !== "ineligible" && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-medium leading-5 text-danger">
+            <Prohibit size={11} weight="fill" aria-hidden="true" />
+            Restricted region
           </span>
         )}
         {opp.location && mappable && (

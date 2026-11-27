@@ -7,8 +7,10 @@ import {
   buildFallbackStructuredDescription,
   parseStructuredDescription,
   serializeStructuredDescription,
+  structuredToReadableText,
 } from "./opportunity-schema";
 import {
+  canonicalKeys,
   computeCanonicalKey,
   computeSourceHash,
   dedupeCrossSource,
@@ -38,6 +40,7 @@ type ExistingOpportunityMeta = {
   updated_at: string | null;
   last_seen_at?: string | null;
   enrichment_source?: string | null;
+  dedupe_keys?: string[];
 };
 
 export type FetchSourceTelemetry = SourceResult & {
@@ -118,6 +121,59 @@ export type SyncOptions = {
  *    new or changed rows update all fetcher fields immediately and mark enrichment_source = 'pending'.
  *  - Guards pruning against degraded/empty upstream responses (<20% of last good count).
  */
+function readableSourceDescription(row: Pick<Opportunity, "description" | "source_description">): string | null {
+  if (row.source_description && row.source_description.trim()) return row.source_description;
+  const parsed = parseStructuredDescription(row.description);
+  if (parsed) return structuredToReadableText(parsed);
+  return row.description;
+}
+
+/** Best-effort reassignment of user references before deleting a cross-source duplicate loser. */
+async function reassignDuplicateReferences(admin: SupabaseClient, loserId: string, winnerId: string): Promise<boolean> {
+  try {
+    const { data: saved, error: savedErr } = await admin.from("saved_opportunities").select("user_id, status").eq("opportunity_id", loserId);
+    if (savedErr) throw savedErr;
+    if (saved?.length) {
+      const { error } = await admin.from("saved_opportunities").upsert(
+        saved.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, status: r.status })),
+        { onConflict: "user_id,opportunity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    const { data: matches, error: matchesErr } = await admin.from("user_matches").select("user_id, score, reasons").eq("opportunity_id", loserId);
+    if (matchesErr) throw matchesErr;
+    if (matches?.length) {
+      const { error } = await admin.from("user_matches").upsert(
+        matches.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, score: r.score, reasons: r.reasons })),
+        { onConflict: "user_id,opportunity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    const { data: notifs, error: notifsErr } = await admin.from("notifications").select("user_id, type, title, body").eq("opportunity_id", loserId);
+    if (notifsErr) throw notifsErr;
+    if (notifs?.length) {
+      const { error } = await admin.from("notifications").upsert(
+        notifs.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, type: r.type, title: r.title, body: r.body })),
+        { onConflict: "user_id,opportunity_id,type", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    const { data: insights, error: insightsErr } = await admin.from("ai_insights").select("user_id, content").eq("opportunity_id", loserId);
+    if (insightsErr) throw insightsErr;
+    if (insights?.length) {
+      const { error } = await admin.from("ai_insights").upsert(
+        insights.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, content: r.content })),
+        { onConflict: "user_id,opportunity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    return true;
+  } catch (e) {
+    console.warn(`sync: failed to reassign references for duplicate ${loserId}:`, e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
 export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | SyncOptions = "all") {
   const opts: SyncOptions = typeof tierOrOpts === "string" ? { tier: tierOrOpts } : tierOrOpts;
   const tier: Tier = opts.tier ?? "all";
@@ -144,7 +200,13 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   const fetchedSources = results.map((r) => r.source);
   const existingMap = await loadExistingBySource(admin, fetchedSources);
 
-  const heartbeatIds: string[] = [];
+  // Count existing DB rows per source as a fallback baseline when sync_runs has no history yet.
+  const existingCountBySource = new Map<string, number>();
+  for (const row of existingMap.values()) {
+    existingCountBySource.set(row.source, (existingCountBySource.get(row.source) ?? 0) + 1);
+  }
+
+  const heartbeatUpdates: Array<{ id: string; data: Record<string, unknown> }> = [];
   const seenExistingSet = new Set<string>();
   const fetchedKeysBySource = new Map<string, Set<string>>();
   const upsertRows: Record<string, unknown>[] = [];
@@ -165,13 +227,25 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     const deadlineState = deriveDeadlineState(item);
     const openToPakistan = deriveOpenToPakistan(item);
     const canonicalKey = item.canonical_key ?? computeCanonicalKey(item);
+    const itemDedupeKeys = item.dedupe_keys?.length ? item.dedupe_keys : canonicalKeys(item);
+    const rawSources = item.raw_sources ?? [{ source: item.source, external_id: item.external_id, url: item.url }];
     const sourceHash = computeSourceHash({ ...item, cost_kind: costKind });
     const existing = existingMap.get(key);
 
     if (existing) {
       seenExistingSet.add(existing.id);
       if (existing.source_hash === sourceHash) {
-        heartbeatIds.push(existing.id);
+        heartbeatUpdates.push({
+          id: existing.id,
+          data: {
+            last_seen_at: nowIso,
+            updated_at: nowIso,
+            canonical_key: canonicalKey,
+            dedupe_keys: itemDedupeKeys,
+            raw_sources: rawSources,
+            source_description: item.description ?? null,
+          },
+        });
         continue;
       }
       updatedBySource.set(item.source, (updatedBySource.get(item.source) ?? 0) + 1);
@@ -207,21 +281,19 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
       deadline_state: deadlineState,
       open_to_pakistan: openToPakistan,
       canonical_key: canonicalKey,
+      dedupe_keys: itemDedupeKeys,
       source_hash: sourceHash,
+      source_description: item.description ?? null,
       last_seen_at: nowIso,
       updated_at: nowIso,
       enrichment_source: "pending",
-      raw_sources: item.raw_sources ?? [{ source: item.source, external_id: item.external_id, url: item.url }],
+      raw_sources: rawSources,
       description: serializeStructuredDescription(fallbackStructured),
     });
   }
 
-  for (let i = 0; i < heartbeatIds.length; i += 200) {
-    const chunk = heartbeatIds.slice(i, i + 200);
-    const { error } = await admin
-      .from("opportunities")
-      .update({ last_seen_at: nowIso, updated_at: nowIso })
-      .in("id", chunk);
+  for (const hb of heartbeatUpdates) {
+    const { error } = await admin.from("opportunities").update(hb.data).eq("id", hb.id);
     if (error) console.warn("sync: heartbeat update failed:", error.message);
   }
 
@@ -233,8 +305,58 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     if (error) throw new Error(`Upsert opportunities failed: ${error.message}`);
   }
 
-  // Remove non-tech job-board rows saved earlier.
+  // Delete cross-source duplicate losers in DB that share dedupe_keys with a winner.
   let removedCount = 0;
+  const winnerByComposite = new Map<string, { dedupeKeys: string[] }>();
+  const allWinnerKeys = new Set<string>();
+  for (const item of dedupedBatch) {
+    const keys = item.dedupe_keys?.length ? item.dedupe_keys : canonicalKeys(item);
+    if (!keys.length) continue;
+    winnerByComposite.set(`${item.source}:${item.external_id}`, { dedupeKeys: keys });
+    for (const k of keys) allWinnerKeys.add(k);
+  }
+  if (allWinnerKeys.size > 0) {
+    const keyList = [...allWinnerKeys];
+    const overlapping: Array<{ id: string; source: string; external_id: string; dedupe_keys?: string[] }> = [];
+    for (let i = 0; i < keyList.length; i += 100) {
+      const { data: overlapRows } = await admin
+        .from("opportunities")
+        .select("id, source, external_id, dedupe_keys")
+        .overlaps("dedupe_keys", keyList.slice(i, i + 100));
+      if (overlapRows?.length) {
+        overlapping.push(...(overlapRows as Array<{ id: string; source: string; external_id: string; dedupe_keys?: string[] }>));
+      }
+    }
+    const keyToWinnerId = new Map<string, string>();
+    for (const [composite, winnerMeta] of winnerByComposite) {
+      const existingWinner = existingMap.get(composite);
+      if (existingWinner) {
+        for (const k of winnerMeta.dedupeKeys) keyToWinnerId.set(k, existingWinner.id);
+      }
+    }
+    for (const row of overlapping) {
+      const composite = `${row.source}:${row.external_id}`;
+      const winnerMeta = winnerByComposite.get(composite);
+      if (winnerMeta) {
+        for (const k of winnerMeta.dedupeKeys) keyToWinnerId.set(k, row.id);
+      }
+    }
+    const loserIdsToDelete: string[] = [];
+    for (const row of overlapping) {
+      const composite = `${row.source}:${row.external_id}`;
+      if (winnerByComposite.has(composite)) continue;
+      const winnerId = (row.dedupe_keys ?? []).map((k) => keyToWinnerId.get(k)).find(Boolean) ?? [...keyToWinnerId.values()][0];
+      if (!winnerId || winnerId === row.id) continue;
+      const ok = await reassignDuplicateReferences(admin, row.id, winnerId);
+      if (ok) loserIdsToDelete.push(row.id);
+    }
+    for (let i = 0; i < loserIdsToDelete.length; i += 200) {
+      await admin.from("opportunities").delete().in("id", loserIdsToDelete.slice(i, i + 200));
+      removedCount += Math.min(200, loserIdsToDelete.length - i);
+    }
+  }
+
+  // Remove non-tech job-board rows saved earlier.
   const { data: jobRows } = await admin.from("opportunities").select("id, title").in("source", [...JOB_BOARDS]);
   const nonTech = (jobRows ?? []).filter((r) => !isTechRole(r.title)).map((r) => r.id as string);
   for (let i = 0; i < nonTech.length; i += 200) {
@@ -242,10 +364,12 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     removedCount += Math.min(200, nonTech.length - i);
   }
 
-  // Drop rows from discontinued sources & removed curated entries.
+  // Drop rows from discontinued sources & removed curated entries (degrade-guarded).
   await admin.from("opportunities").delete().not("source", "in", `(${Object.keys(SOURCES).join(",")})`);
-  const curatedOk = results.find((r) => r.source === "curated")?.ok;
-  if (curatedOk) {
+  const curatedResult = results.find((r) => r.source === "curated");
+  const curatedBaseline = lastGoodCounts.get("curated") ?? existingCountBySource.get("curated") ?? null;
+  const curatedDegraded = curatedResult ? isSourceDegraded(curatedResult.count, curatedBaseline) : false;
+  if (curatedResult?.ok && !curatedDegraded) {
     const liveCurated = fetchedKeysBySource.get("curated") ?? new Set<string>();
     const staleCuratedIds = [...existingMap.values()]
       .filter((r) => r.source === "curated" && !liveCurated.has(r.external_id))
@@ -261,7 +385,8 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   const telemetry: FetchSourceTelemetry[] = [];
   for (const r of results) {
     const skipNote = missingKeyReason(r.source);
-    const degraded = r.ok && !skipNote ? isSourceDegraded(r.count, lastGoodCounts.get(r.source) ?? null) : false;
+    const baseline = lastGoodCounts.get(r.source) ?? existingCountBySource.get(r.source) ?? null;
+    const degraded = r.ok && !skipNote ? isSourceDegraded(r.count, baseline) : false;
     let pruned = 0;
 
     if (r.ok && !degraded && !skipNote && r.source !== "curated") {
@@ -316,7 +441,7 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     tier,
     pruneMode,
     fetched: dedupedBatch.length,
-    existingSkipped: heartbeatIds.length,
+    existingSkipped: heartbeatUpdates.length,
     insertedCount,
     updatedCount,
     newInserted: insertedCount,
@@ -341,7 +466,7 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
  */
 export async function syncEnrichPhase(
   admin: SupabaseClient,
-  opts: { batchSize?: number; limit?: number } = {},
+  opts: { batchSize?: number; limit?: number; enrichBatchOverride?: typeof enrichOpportunityBatch } = {},
 ) {
   const batchSize = Math.max(1, Math.min(opts.batchSize ?? DEFAULT_GEMINI_BATCH_SIZE, 10));
   const limit = Math.max(1, Math.min(opts.limit ?? 50, 200));
@@ -370,14 +495,15 @@ export async function syncEnrichPhase(
   }
 
   let enrichedUpdated = 0;
-  const batchSummary = await enrichOpportunityBatch(
+  const runEnrichBatch = opts.enrichBatchOverride ?? enrichOpportunityBatch;
+  const batchSummary = await runEnrichBatch(
     rows.map((row) => ({
       id: row.id,
       source: row.source,
       category: row.category as Category,
       title: row.title,
       organization: row.organization,
-      description: row.description,
+      description: readableSourceDescription(row),
       location: row.location,
       is_remote: row.is_remote,
       is_free: row.is_free,
@@ -488,7 +614,7 @@ export async function backfillLegacyDescriptions(
       category: row.category as Category,
       title: row.title,
       organization: row.organization,
-      description: row.description,
+      description: readableSourceDescription(row),
       location: row.location,
       is_remote: row.is_remote,
       is_free: row.is_free,
@@ -575,7 +701,7 @@ export async function refreshMatchesForUser(
     }
   }
 
-  const notify = scored.filter((m) => m.score >= NOTIFY_MIN).slice(0, 12);
+  const notify = scored.filter((m) => m.eligibility.status === "eligible" && m.score >= NOTIFY_MIN).slice(0, 12);
   if (notify.length) {
     await admin.from("notifications").upsert(
       notify.map((m) => ({

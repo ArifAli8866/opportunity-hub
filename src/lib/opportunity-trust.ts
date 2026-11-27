@@ -149,6 +149,9 @@ export function deriveOpenToPakistan(
   if (item.open_to_pakistan) return item.open_to_pakistan;
   if (pakistanPlace(item.location)) return "yes";
   if (item.source === "gdg") return "yes";
+  if (item.source === "remotive" || item.source === "arbeitnow") {
+    return inferOpenToPakistanFromLocation(item.location);
+  }
   return "unknown";
 }
 

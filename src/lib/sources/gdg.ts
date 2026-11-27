@@ -33,10 +33,10 @@ const CITY_CHAPTERS = [
 const MAX_CHAPTERS = 60;
 const MAX_SITEMAP_PAGES = 8;
 /** Crawl-delay 2 s x ~45 chapter pages is slow; cap chapter discovery and total run so partial events are returned cleanly. */
-const CHAPTER_BUDGET_MS = 110_000;
-const TOTAL_BUDGET_MS = 175_000;
+const CHAPTER_BUDGET_MS = 100_000;
+const TOTAL_BUDGET_MS = 160_000;
 
-type TextFetcher = (url: string, opts?: { accept?: string }) => Promise<string>;
+type TextFetcher = (url: string, opts?: { accept?: string; timeoutMs?: number }) => Promise<string>;
 export type GdgOptions = {
   fetchText?: TextFetcher;
   chapterBudgetMs?: number;
@@ -193,14 +193,15 @@ export async function fetchGdgPakistan(opts: GdgOptions = {}): Promise<Opportuni
 
   const out: OpportunityInput[] = [];
   for (const { ev: summary, slug } of upcoming.values()) {
-    if (Date.now() - startedAt >= totalBudgetMs) {
+    const remainingMs = totalBudgetMs - (Date.now() - startedAt);
+    if (remainingMs <= 0) {
       console.warn(`gdg: total time budget reached; returning ${out.length} checkpointed events`);
       break;
     }
     if (isJunkTitle(summary.title)) continue;
     let ev: EventData | null;
     try {
-      ev = await eventDetails(summary.url, fetchText);
+      ev = await eventDetails(summary.url, (u, o) => fetchText(u, { ...o, timeoutMs: Math.min(25_000, remainingMs) }));
     } catch (e) {
       if ((e as Error).name === "BlockedError") throw e;
       continue;

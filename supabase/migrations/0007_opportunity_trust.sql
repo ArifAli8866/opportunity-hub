@@ -13,7 +13,9 @@ alter table public.opportunities
     check (enrichment_source in ('pending', 'gemini', 'rule_fallback')),
   add column if not exists open_to_pakistan text not null default 'unknown'
     check (open_to_pakistan in ('yes', 'no', 'unknown')),
-  add column if not exists raw_sources jsonb not null default '[]'::jsonb;
+  add column if not exists raw_sources jsonb not null default '[]'::jsonb,
+  add column if not exists source_description text,
+  add column if not exists dedupe_keys text[] not null default '{}';
 
 -- Backfill existing rows safely
 update public.opportunities
@@ -42,3 +44,6 @@ create index if not exists opportunities_cat_deadline_idx
 
 create index if not exists opportunities_cost_kind_idx
   on public.opportunities (category, cost_kind);
+
+create index if not exists opportunities_dedupe_keys_gin_idx
+  on public.opportunities using gin (dedupe_keys);

@@ -23,6 +23,30 @@ const TZ = "Asia/Karachi";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+const SOURCE_LABELS: Record<string, string> = {
+  remotive: "Remotive",
+  arbeitnow: "Arbeitnow",
+  devpost: "Devpost",
+  mlh: "MLH",
+  gdg: "GDG Pakistan",
+  unstop: "Unstop",
+  codeforces: "Codeforces",
+  clist: "CLIST",
+  kaggle: "Kaggle",
+  mslearn: "Microsoft Learn",
+  curated: "Curated",
+};
+
+/** Human-readable label for a registered source id. */
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? source;
+}
+
+/** True when the listing is explicitly closed to applicants in Pakistan. */
+export function isRestrictedRegion(opp: Pick<Opportunity, "open_to_pakistan">): boolean {
+  return opp.open_to_pakistan === "no";
+}
+
 type Opp = Pick<
   Opportunity,
   "category" | "starts_at" | "ends_at" | "deadline" | "deadline_state" | "reward" | "is_free" | "cost_kind" | "source" | "posted_at"
