@@ -1,35 +1,24 @@
 # Contributing
 
-The live site deploys from `main` on Vercel's free (Hobby) plan. On that plan Vercel only
-deploys commits **made by the repo owner**, so a direct push to `main` from anyone else shows
-a red ✗ "Deployment was blocked". The fix is a simple branch + Pull Request flow.
+The live site is on Vercel's free (Hobby) plan, which blocks Git deploys of commits not made
+by the account owner. So deploys run from the **Deploy** GitHub Action instead, using the
+owner's token. Anyone with write access can ship; no owner approval is needed.
 
-## For collaborators
+- **Push or merge to `main`** → deploys to production automatically.
+- **Open a Pull Request** → a preview deploys and its link is posted as a PR comment.
+- Any merge style works (merge commit, squash, rebase).
 
-1. Get the latest code and make a branch for your change:
-   ```bash
-   git checkout main
-   git pull
-   git checkout -b feat/short-description
-   ```
-2. Commit your work, then push the branch (not `main`):
-   ```bash
-   git push -u origin feat/short-description
-   ```
-3. Open a Pull Request on GitHub into `main` and ask the owner to merge it.
+Branch + PR is still recommended for bigger changes, so you can check the preview first:
 
-Don't push straight to `main`.
+```bash
+git checkout main && git pull
+git checkout -b feat/short-description
+# ...commit...
+git push -u origin feat/short-description   # then open a PR, merge it yourself when ready
+```
 
-## For the owner (merging)
-
-On the Pull Request, open the merge button's dropdown and choose **Create a merge commit**,
-then confirm. That merge commit is yours, so Vercel deploys it to production automatically.
-
-Don't use "Squash and merge" or "Rebase and merge": those keep the collaborator as the commit
-author and Vercel blocks the deploy again.
-
-If a collaborator pushed to `main` by mistake, any new commit from the owner on top of it
-(or the Vercel dashboard → Deployments → Redeploy) deploys it.
+Watch deploys under the repo's **Actions** tab → "Deploy". If one fails, fix and push again,
+or re-run it from there (Run workflow).
 
 ## Local setup
 
