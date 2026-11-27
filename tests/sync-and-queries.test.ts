@@ -560,4 +560,178 @@ describe("syncFetchPhase & syncEnrichPhase", () => {
 
     assert.equal(receivedInputDesc, "RAW_FETCHER_TEXT_FOR_GEMINI");
   });
+
+  it("T-B5.1: degrade guard protects new sources (himalayas, jobicy, remoteok, gdg) against sync_checkpoints.last_good_count while plausible counts prune normally", async () => {
+    const existingRows = [
+      {
+        id: "him-old",
+        source: "himalayas",
+        external_id: "him-old",
+        title: "Senior Software Engineer",
+        description: "{}",
+        source_hash: "h1",
+        updated_at: "2026-11-20T00:00:00Z",
+        last_seen_at: "2026-11-20T00:00:00Z",
+        enrichment_source: "gemini",
+        dedupe_keys: [],
+      },
+      {
+        id: "job-old",
+        source: "jobicy",
+        external_id: "job-old",
+        title: "Staff Backend Engineer",
+        description: "{}",
+        source_hash: "j1",
+        updated_at: "2026-11-20T00:00:00Z",
+        last_seen_at: "2026-11-20T00:00:00Z",
+        enrichment_source: "gemini",
+        dedupe_keys: [],
+      },
+      {
+        id: "rok-old",
+        source: "remoteok",
+        external_id: "rok-old",
+        title: "Platform Engineer",
+        description: "{}",
+        source_hash: "r1",
+        updated_at: "2026-11-20T00:00:00Z",
+        last_seen_at: "2026-11-20T00:00:00Z",
+        enrichment_source: "gemini",
+        dedupe_keys: [],
+      },
+      {
+        id: "gdg-old",
+        source: "gdg",
+        external_id: "gdg-old",
+        title: "DevFest Old",
+        description: "{}",
+        source_hash: "g1",
+        updated_at: "2026-11-20T00:00:00Z",
+        last_seen_at: "2026-11-20T00:00:00Z",
+        enrichment_source: "gemini",
+        dedupe_keys: [],
+      },
+    ];
+
+    const checkpoints = [
+      { source_id: "himalayas", phase: "fetch", cursor: null, last_success_at: "2026-11-26T00:00:00Z", last_good_count: 50 },
+      { source_id: "jobicy", phase: "fetch", cursor: null, last_success_at: "2026-11-26T00:00:00Z", last_good_count: 50 },
+      { source_id: "remoteok", phase: "fetch", cursor: null, last_success_at: "2026-11-26T00:00:00Z", last_good_count: 50 },
+      { source_id: "gdg", phase: "fetch", cursor: null, last_success_at: "2026-11-26T00:00:00Z", last_good_count: 10 },
+    ];
+
+    const deletedIds: string[] = [];
+    const makeBuilder = (table: string) => {
+      const b: Record<string, unknown> = {
+        then: (resolve: (v: unknown) => void) =>
+          resolve({
+            data: table === "sync_checkpoints" ? checkpoints : table === "seen_urls" ? [] : existingRows,
+            error: null,
+          }),
+        select: () => b,
+        in: (...a: unknown[]) => {
+          void a;
+          return b;
+        },
+        overlaps: () => Promise.resolve({ data: [], error: null }),
+        eq: () => b,
+        not: () => b,
+        lt: () => Promise.resolve({ data: [], error: null }),
+        order: () => b,
+        limit: () => Promise.resolve({ data: [], error: null }),
+        range: () => Promise.resolve({ data: existingRows, error: null }),
+        insert: () => ({
+          select: () => ({ single: () => Promise.resolve({ data: { id: "run-b5" }, error: null }) }),
+          then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+        }),
+        upsert: () => Promise.resolve({ error: null }),
+        update: () => ({ in: () => Promise.resolve({ error: null }), eq: () => Promise.resolve({ error: null }) }),
+        delete: () => {
+          const del: Record<string, unknown> = {
+            then: (resolve: (v: unknown) => void) => resolve({ error: null }),
+            in: (...a: unknown[]) => {
+              if (table === "opportunities" && a[0] === "id" && Array.isArray(a[1])) {
+                deletedIds.push(...(a[1] as string[]));
+              }
+              return del;
+            },
+            not: () => del,
+            eq: () => del,
+            lt: () => Promise.resolve({ error: null }),
+          };
+          return del;
+        },
+      };
+      return b;
+    };
+
+    // himalayas returns 4 (<20% of 50 -> degraded), jobicy returns 0 (degraded), remoteok returns 0 (degraded), gdg returns 5 (>=20% of 10 -> plausible, prunes gdg-old)
+    const gdgNewItem: OpportunityInput = {
+      source: "gdg",
+      external_id: "gdg-new",
+      category: "events",
+      title: "DevFest Islamabad 2026",
+      organization: "GDG Islamabad",
+      description: "Google developer conference in Islamabad",
+      url: "https://gdg.community.dev/events/details/gdg-isb-2026/",
+      logo_url: null,
+      location: "Islamabad, Pakistan",
+      is_remote: false,
+      is_free: true,
+      cost_kind: "free_programme",
+      open_to_pakistan: "yes",
+      reward: "Free",
+      tags: ["pakistan"],
+      starts_at: "2026-12-10T09:00:00Z",
+      ends_at: "2026-12-10T17:00:00Z",
+      deadline: "2026-12-10T09:00:00Z",
+      posted_at: null,
+    };
+
+    const res = await syncFetchPhase({ from: (t: string) => makeBuilder(t) } as never, {
+      tier: "all",
+      pruneMode: "immediate",
+      fetchOverride: async () => ({
+        items: [gdgNewItem],
+        results: [
+          { source: "himalayas", ok: true, count: 4 },
+          { source: "jobicy", ok: true, count: 0 },
+          { source: "remoteok", ok: true, count: 0 },
+          { source: "gdg", ok: true, count: 5 },
+        ],
+      }),
+    });
+
+    assert.equal(res.results.find((r) => r.source === "himalayas")?.degraded, true);
+    assert.equal(res.results.find((r) => r.source === "jobicy")?.degraded, true);
+    assert.equal(res.results.find((r) => r.source === "remoteok")?.degraded, true);
+    assert.equal(res.results.find((r) => r.source === "gdg")?.degraded, false);
+
+    assert.equal(deletedIds.includes("him-old"), false, "degraded himalayas must not prune");
+    assert.equal(deletedIds.includes("job-old"), false, "degraded jobicy must not prune");
+    assert.equal(deletedIds.includes("rok-old"), false, "degraded remoteok must not prune");
+    assert.equal(deletedIds.includes("gdg-old"), true, "plausible gdg fetch should prune missing stale rows");
+  });
+
+  it("T-B5.2: SOURCES, TIERS, SOURCE_CATEGORIES, and sourceLabel register all new sources cleanly", async () => {
+    const { SOURCES, TIERS } = await import("../src/lib/sources");
+    const { SOURCE_CATEGORIES, verifiedCategory } = await import("../src/lib/source-categories");
+    const { sourceLabel, displayCategory } = await import("../src/lib/opportunity-facts");
+
+    const fastSet = new Set<string>(TIERS.fast);
+    const slowSet = new Set<string>(TIERS.slow);
+
+    for (const id of Object.keys(SOURCES)) {
+      assert.ok(id in SOURCE_CATEGORIES, `${id} must exist in SOURCE_CATEGORIES`);
+      assert.ok(fastSet.has(id) || slowSet.has(id), `${id} must be assigned to fast or slow tier`);
+      assert.notEqual(sourceLabel(id), id, `${id} must have a human-readable sourceLabel`);
+    }
+
+    for (const jobSrc of ["himalayas", "jobicy", "remoteok"]) {
+      assert.equal(verifiedCategory(jobSrc, "jobs"), "jobs");
+      assert.equal(verifiedCategory(jobSrc, "internships"), "internships");
+      assert.equal(verifiedCategory(jobSrc, "research"), "jobs");
+      assert.equal(displayCategory({ source: jobSrc, category: "research" }), "jobs");
+    }
+  });
 });

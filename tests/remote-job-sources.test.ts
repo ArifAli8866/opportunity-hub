@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import type { OpportunityInput } from "../src/lib/types";
 import { dedupeCrossSource } from "../src/lib/opportunity-trust";
 import { opportunityChips } from "../src/lib/opportunity-facts";
 
@@ -161,28 +162,7 @@ describe("B3.1: Himalayas, Jobicy, and Remote OK contract tests", () => {
 
   it("T-B3.1a, T-B3.1b & T-B3.1c: Remote OK skips header item, preserves Remote OK URL, stays honest on ambiguous Remote, and dedupes across sources", async () => {
     const mod = (await import("../src/lib/sources/remoteok")) as {
-      fetchRemoteOk: (opts?: { fetchJSON?: (url: string) => Promise<unknown> }) => Promise<
-        Array<{
-          source: string;
-          external_id: string;
-          category: string;
-          title: string;
-          organization: string | null;
-          description: string | null;
-          url: string;
-          logo_url: string | null;
-          location: string | null;
-          is_remote: boolean;
-          is_free: boolean;
-          cost_kind?: "free_programme" | "free_to_apply" | "paid" | "unknown";
-          open_to_pakistan?: "yes" | "no" | "unknown";
-          reward: string | null;
-          tags: string[];
-          starts_at: string | null;
-          deadline: string | null;
-          posted_at: string | null;
-        }>
-      >;
+      fetchRemoteOk: (opts?: { fetchJSON?: (url: string) => Promise<unknown> }) => Promise<OpportunityInput[]>;
     };
 
     const payload = [

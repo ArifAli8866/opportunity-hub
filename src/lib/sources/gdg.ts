@@ -205,7 +205,7 @@ export async function fetchGdgPakistanWithCheckpoint(opts: GdgOptions = {}): Pro
   const totalBudgetMs = opts.totalBudgetMs ?? TOTAL_BUDGET_MS;
   const now = opts.now ?? new Date();
   const startedAt = Date.now();
-  const startIdx = parseGdgCursor(opts.cursor);
+  const startIdxFallback = parseGdgCursor(opts.cursor);
 
   const targets: Array<{ url: string; slug: string; titleHint?: string }> = [];
   const seenUrls: SeenUrlRecord[] = [];
@@ -229,7 +229,7 @@ export async function fetchGdgPakistanWithCheckpoint(opts: GdgOptions = {}): Pro
   }
 
   // Fallback for chapter-only mocks or when event sitemaps yield 0 unseen URLs on a fresh un-resumed pass.
-  if (targets.length === 0 && startIdx === 0 && !(opts.seenHashes && opts.seenHashes.size > 0)) {
+  if (targets.length === 0 && !opts.cursor && !(opts.seenHashes && opts.seenHashes.size > 0)) {
     const chapters = await pakistanChapters(fetchText);
     const upcoming = new Map<string, { ev: ChapterEvent; slug: string }>();
 
@@ -257,13 +257,17 @@ export async function fetchGdgPakistanWithCheckpoint(opts: GdgOptions = {}): Pro
     }
   }
 
+  const startIdx = opts.cursor?.startsWith("url:")
+    ? Math.max(0, targets.findIndex((t) => t.url === opts.cursor!.slice(4)))
+    : startIdxFallback;
+
   const out: OpportunityInput[] = [];
   for (let i = startIdx; i < targets.length; i++) {
     const target = targets[i]!;
     const remainingMs = totalBudgetMs - (Date.now() - startedAt);
     if (remainingMs <= 0) {
       console.warn(`gdg: total time budget reached; returning ${out.length} checkpointed events`);
-      return { items: out, nextCursor: `idx:${i}`, partial: true, seenUrls };
+      return { items: out, nextCursor: `url:${target.url}`, partial: true, seenUrls };
     }
     if (target.titleHint && isJunkTitle(target.titleHint)) continue;
     let ev: EventData | null;

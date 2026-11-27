@@ -174,7 +174,7 @@ export async function fetchHimalayasWithCheckpoint(
     currentCursor = next;
   }
 
-  return { items: [...out.values()], nextCursor: currentCursor, partial: Boolean(currentCursor) };
+  return { items: [...out.values()], nextCursor: null, partial: false };
 }
 
 export async function fetchHimalayas(opts: { fetchJSON?: FetchJson; maxPages?: number } = {}): Promise<OpportunityInput[]> {

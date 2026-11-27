@@ -127,7 +127,7 @@ export async function fetchJobicyWithCheckpoint(
     currentCursor = next;
   }
 
-  return { items: [...out.values()], nextCursor: currentCursor, partial: Boolean(currentCursor) };
+  return { items: [...out.values()], nextCursor: null, partial: false };
 }
 
 export async function fetchJobicy(opts: { fetchJSON?: FetchJson; maxPages?: number } = {}): Promise<OpportunityInput[]> {

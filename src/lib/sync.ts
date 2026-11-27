@@ -162,7 +162,6 @@ async function loadSeenHashesBySource(admin: SupabaseClient, sourceNames: string
   const map = new Map<string, Set<string>>();
   if (!sourceNames.length) return map;
   try {
-    const cutoff24h = Date.now() - 86_400_000;
     const cutoff7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const { data, error } = await admin
       .from("seen_urls")

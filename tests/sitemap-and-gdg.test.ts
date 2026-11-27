@@ -174,7 +174,7 @@ describe("B2: sitemap discovery & GDG Pakistan event sitemaps", () => {
     assert.equal(run1.items.length, 1);
     assert.equal(run1.items[0]?.title, "DevFest Lahore 2026");
     assert.equal(run1.partial, true);
-    assert.equal(run1.nextCursor, "idx:1");
+    assert.equal(run1.nextCursor, `url:${ev2}`);
     assert.ok((run1.seenUrls ?? []).some((s) => s.url === ev1 && s.status === "ok"));
 
     const run2 = await gdgMod.fetchGdgPakistanWithCheckpoint({

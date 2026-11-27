@@ -10,6 +10,7 @@ import { getCurated } from "../src/lib/sources/curated";
 import { fetchGdgPakistan } from "../src/lib/sources/gdg";
 import { looksLikeChallenge } from "../src/lib/sources/polite";
 import { opportunityTiming } from "../src/lib/opportunity-facts";
+import { dedupeCrossSource } from "../src/lib/opportunity-trust";
 
 describe("existing source helpers", () => {
   it("parsePeriod parses Devpost ranges", () => {
@@ -261,6 +262,9 @@ describe("B3.2, B3.3 & B4: MS Learn expansion, fetcher hardening & Pakistan cura
       "opendata-pk-psl",
       "opendata-pk-pslm",
       "opendata-pk-ecommerce",
+      "opendata-pk-precon",
+      "hec-us-pak-corridor",
+      "hec-postdoc",
     ];
 
     for (const id of expectedIds) {
@@ -273,14 +277,22 @@ describe("B3.2, B3.3 & B4: MS Learn expansion, fetcher hardening & Pakistan cura
       const timing = opportunityTiming({
         category: item.category,
         source: item.source,
+        is_free: item.is_free,
+        reward: item.reward,
         deadline: item.deadline,
         starts_at: item.starts_at,
-        ends_at: item.ends_at,
+        ends_at: item.ends_at ?? null,
         posted_at: item.posted_at,
         deadline_state: item.deadline_state,
       });
       assert.notEqual(timing.status, "Open now", `${id} must never display Open now`);
     }
+
+    assert.equal(
+      dedupeCrossSource(items).length,
+      items.length,
+      "every curated entry must have a unique canonical URL so dedupeCrossSource never collapses distinct programmes",
+    );
 
     const openDataItems = items.filter((entry) => entry.url.includes("opendata.com.pk"));
     assert.ok(openDataItems.length >= 3, "Expected at least 3 opendata.com.pk research datasets");
