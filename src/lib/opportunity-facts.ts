@@ -29,14 +29,19 @@ const SOURCE_LABELS: Record<string, string> = {
   himalayas: "Himalayas",
   jobicy: "Jobicy",
   remoteok: "Remote OK",
+  workingnomads: "Working Nomads",
+  weworkremotely: "We Work Remotely",
   devpost: "Devpost",
   mlh: "MLH",
   gdg: "GDG Pakistan",
+  cncf: "CNCF Community",
   unstop: "Unstop",
   codeforces: "Codeforces",
+  atcoder: "AtCoder",
   clist: "CLIST",
   kaggle: "Kaggle",
   mslearn: "Microsoft Learn",
+  opendata: "Open Data Pakistan",
   curated: "Curated",
 };
 
@@ -340,7 +345,7 @@ const REWARD_LABEL: Record<Category, string> = {
 };
 const SAY_NOT_STATED = new Set<Category>(["hackathons", "competitions", "scholarships", "research", "internships", "jobs"]);
 /** Job feeds also publish research roles; those are jobs, not research programmes. */
-const JOB_FEEDS = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remoteok"]);
+const JOB_FEEDS = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remoteok", "workingnomads", "weworkremotely"]);
 
 /** The kind of opportunity a listing really is (a research role from a job board is a job). */
 export function displayCategory(o: Pick<Opportunity, "category" | "source">): Category {

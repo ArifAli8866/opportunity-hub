@@ -29,7 +29,7 @@ import type { Category, Opportunity, OpportunityInput, Profile } from "./types";
 
 const MATCH_MIN = 35;
 /** Sources whose every listing is a job; their titles must be tech roles. */
-const JOB_BOARDS = new Set(["arbeitnow", "remotive", "himalayas", "jobicy", "remoteok"]);
+const JOB_BOARDS = new Set(["arbeitnow", "remotive", "himalayas", "jobicy", "remoteok", "workingnomads", "weworkremotely"]);
 const NOTIFY_MIN = 70;
 const MAX_MATCHES = 300;
 

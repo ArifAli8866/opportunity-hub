@@ -1,5 +1,7 @@
 import type { OpportunityInput } from "../types";
 import { fetchArbeitnow, fetchArbeitnowWithCheckpoint } from "./arbeitnow";
+import { fetchAtCoder } from "./atcoder";
+import { fetchCncfEvents, fetchCncfWithCheckpoint } from "./cncf";
 import { fetchClist, fetchCodeforces, fetchKaggle } from "./contests";
 import { getCurated } from "./curated";
 import { fetchDevpost } from "./devpost";
@@ -8,10 +10,13 @@ import { fetchHimalayas, fetchHimalayasWithCheckpoint } from "./himalayas";
 import { fetchJobicy, fetchJobicyWithCheckpoint } from "./jobicy";
 import { fetchMlh } from "./mlh";
 import { fetchMicrosoftLearn } from "./mslearn";
+import { fetchOpenDataPakistan } from "./opendata";
 import { normalizeFetcherOutput, runWorkerPool, type SeenUrlRecord, type SourceFetchContext, type SourceFetcherFn } from "./pool";
 import { fetchRemoteOk } from "./remoteok";
 import { fetchRemotive } from "./remotive";
 import { fetchUnstop } from "./unstop";
+import { fetchWeWorkRemotely } from "./weworkremotely";
+import { fetchWorkingNomads } from "./workingnomads";
 
 /*
  * Every source the daily sync pulls, and how. Each one was checked against the site's
@@ -28,14 +33,19 @@ export const SOURCES: Record<string, () => Promise<OpportunityInput[]>> = {
   himalayas: fetchHimalayas, // official public JSON API; robots.txt allows
   jobicy: fetchJobicy, // official public v2 JSON API
   remoteok: fetchRemoteOk, // official public JSON API; robots allows & links back to remoteok.com
+  workingnomads: fetchWorkingNomads, // official public JSON API; robots.txt Disallow empty
+  weworkremotely: fetchWeWorkRemotely, // public RSS feeds; robots.txt Allow: /
   devpost: () => fetchDevpost(), // allowed by robots; global + Pakistan in-person
   mlh: fetchMlh, // allowed by robots; university hackathons
   gdg: fetchGdgPakistan, // allowed by robots (Crawl-delay 2); PK city + campus chapters
+  cncf: fetchCncfEvents, // allowed by robots (Crawl-delay 2); PK + online CNCF events
   unstop: fetchUnstop, // robots allows /api/public/*; strict Pakistan / open-to-all filter
   codeforces: fetchCodeforces, // official API
+  atcoder: fetchAtCoder, // robots allows /contests/ upcoming table
   clist: fetchClist, // official API (key): LeetCode, CodeChef, AtCoder
   kaggle: fetchKaggle, // official API (key)
   mslearn: fetchMicrosoftLearn, // official API
+  opendata: fetchOpenDataPakistan, // official CKAN API (Crawl-delay 10); Pakistan research datasets
   curated: async () => getCurated(), // hand-checked MANUAL sources
 };
 
@@ -45,6 +55,12 @@ export const CHECKPOINT_SOURCES: Partial<Record<keyof typeof SOURCES, SourceFetc
   jobicy: (ctx) => fetchJobicyWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   gdg: (ctx) =>
     fetchGdgPakistanWithCheckpoint({
+      totalBudgetMs: ctx.budgetMs,
+      cursor: ctx.cursor,
+      seenHashes: ctx.seenHashes,
+    }),
+  cncf: (ctx) =>
+    fetchCncfWithCheckpoint({
       totalBudgetMs: ctx.budgetMs,
       cursor: ctx.cursor,
       seenHashes: ctx.seenHashes,
@@ -59,8 +75,22 @@ export const CHECKPOINT_SOURCES: Partial<Record<keyof typeof SOURCES, SourceFetc
  * "all" runs both (the once-a-day Vercel cron uses it as a fallback).
  */
 export const TIERS = {
-  fast: ["devpost", "unstop", "codeforces", "clist", "kaggle", "remotive", "arbeitnow", "himalayas", "jobicy", "remoteok"],
-  slow: ["gdg", "mlh", "mslearn", "curated"],
+  fast: [
+    "devpost",
+    "unstop",
+    "codeforces",
+    "atcoder",
+    "clist",
+    "kaggle",
+    "remotive",
+    "arbeitnow",
+    "himalayas",
+    "jobicy",
+    "remoteok",
+    "workingnomads",
+    "weworkremotely",
+  ],
+  slow: ["gdg", "cncf", "mlh", "mslearn", "opendata", "curated"],
 } as const satisfies Record<string, readonly (keyof typeof SOURCES)[]>;
 
 export type Tier = keyof typeof TIERS | "all";

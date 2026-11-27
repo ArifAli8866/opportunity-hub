@@ -120,7 +120,7 @@ export function computeSourceHash(
   return createHash("sha256").update(payload).digest("hex");
 }
 
-const JOB_BOARD_SOURCES = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remoteok"]);
+const JOB_BOARD_SOURCES = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remoteok", "workingnomads", "weworkremotely"]);
 
 export function deriveCostKind(
   item: { source?: string; category: OpportunityInput["category"]; is_free: boolean; cost_kind?: CostKind },
