@@ -29,7 +29,7 @@ import type { Category, Opportunity, OpportunityInput, Profile } from "./types";
 
 const MATCH_MIN = 35;
 /** Sources whose every listing is a job; their titles must be tech roles. */
-const JOB_BOARDS = new Set(["arbeitnow", "remotive"]);
+const JOB_BOARDS = new Set(["arbeitnow", "remotive", "himalayas", "jobicy", "remoteok"]);
 const NOTIFY_MIN = 70;
 const MAX_MATCHES = 300;
 
@@ -581,7 +581,7 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   await admin
     .from("opportunities")
     .delete()
-    .in("source", ["remotive", "arbeitnow"])
+    .in("source", [...JOB_BOARDS])
     .lt("posted_at", new Date(now - 60 * 86_400_000).toISOString());
 
   const insertedCount = [...insertedBySource.values()].reduce((a, b) => a + b, 0);

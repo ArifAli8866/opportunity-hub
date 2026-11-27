@@ -9,6 +9,9 @@ import type { Category } from "./types";
 export const SOURCE_CATEGORIES: Record<string, { allowed: readonly Category[]; fallback: Category | null }> = {
   arbeitnow: { allowed: ["jobs", "internships"], fallback: "jobs" },
   remotive: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  himalayas: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  jobicy: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  remoteok: { allowed: ["jobs", "internships"], fallback: "jobs" },
   devpost: { allowed: ["hackathons"], fallback: "hackathons" },
   mlh: { allowed: ["hackathons"], fallback: "hackathons" },
   unstop: { allowed: ["hackathons", "competitions"], fallback: null },

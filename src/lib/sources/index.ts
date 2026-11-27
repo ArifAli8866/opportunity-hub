@@ -4,9 +4,12 @@ import { fetchClist, fetchCodeforces, fetchKaggle } from "./contests";
 import { getCurated } from "./curated";
 import { fetchDevpost } from "./devpost";
 import { fetchGdgPakistan, fetchGdgPakistanWithCheckpoint } from "./gdg";
+import { fetchHimalayas, fetchHimalayasWithCheckpoint } from "./himalayas";
+import { fetchJobicy, fetchJobicyWithCheckpoint } from "./jobicy";
 import { fetchMlh } from "./mlh";
 import { fetchMicrosoftLearn } from "./mslearn";
 import { normalizeFetcherOutput, runWorkerPool, type SeenUrlRecord, type SourceFetchContext, type SourceFetcherFn } from "./pool";
+import { fetchRemoteOk } from "./remoteok";
 import { fetchRemotive } from "./remotive";
 import { fetchUnstop } from "./unstop";
 
@@ -22,6 +25,9 @@ import { fetchUnstop } from "./unstop";
 export const SOURCES: Record<string, () => Promise<OpportunityInput[]>> = {
   remotive: fetchRemotive, // official public jobs API
   arbeitnow: () => fetchArbeitnow(4), // official public jobs API (4 pages, 1s pause)
+  himalayas: fetchHimalayas, // official public JSON API; robots.txt allows
+  jobicy: fetchJobicy, // official public v2 JSON API
+  remoteok: fetchRemoteOk, // official public JSON API; robots allows & links back to remoteok.com
   devpost: () => fetchDevpost(), // allowed by robots; global + Pakistan in-person
   mlh: fetchMlh, // allowed by robots; university hackathons
   gdg: fetchGdgPakistan, // allowed by robots (Crawl-delay 2); PK city + campus chapters
@@ -35,6 +41,8 @@ export const SOURCES: Record<string, () => Promise<OpportunityInput[]>> = {
 
 export const CHECKPOINT_SOURCES: Partial<Record<keyof typeof SOURCES, SourceFetcherFn>> = {
   arbeitnow: (ctx) => fetchArbeitnowWithCheckpoint(4, { budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
+  himalayas: (ctx) => fetchHimalayasWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
+  jobicy: (ctx) => fetchJobicyWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   gdg: (ctx) =>
     fetchGdgPakistanWithCheckpoint({
       totalBudgetMs: ctx.budgetMs,
@@ -51,7 +59,7 @@ export const CHECKPOINT_SOURCES: Partial<Record<keyof typeof SOURCES, SourceFetc
  * "all" runs both (the once-a-day Vercel cron uses it as a fallback).
  */
 export const TIERS = {
-  fast: ["devpost", "unstop", "codeforces", "clist", "kaggle", "remotive", "arbeitnow"],
+  fast: ["devpost", "unstop", "codeforces", "clist", "kaggle", "remotive", "arbeitnow", "himalayas", "jobicy", "remoteok"],
   slow: ["gdg", "mlh", "mslearn", "curated"],
 } as const satisfies Record<string, readonly (keyof typeof SOURCES)[]>;
 

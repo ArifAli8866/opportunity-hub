@@ -120,11 +120,13 @@ export function computeSourceHash(
   return createHash("sha256").update(payload).digest("hex");
 }
 
+const JOB_BOARD_SOURCES = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remoteok"]);
+
 export function deriveCostKind(
   item: { source?: string; category: OpportunityInput["category"]; is_free: boolean; cost_kind?: CostKind },
 ): CostKind {
   if (item.cost_kind) return item.cost_kind;
-  if (item.category === "jobs" || item.category === "internships" || item.source === "remotive" || item.source === "arbeitnow") {
+  if (item.category === "jobs" || item.category === "internships" || (item.source ? JOB_BOARD_SOURCES.has(item.source) : false)) {
     return "free_to_apply";
   }
   if (item.is_free === false) return "paid";
@@ -137,7 +139,7 @@ export function deriveDeadlineState(
 ): DeadlineState {
   if (item.deadline_state) return item.deadline_state;
   if (item.deadline || item.ends_at) return "dated";
-  if (item.category === "jobs" || item.category === "internships" || item.source === "remotive" || item.source === "arbeitnow") {
+  if (item.category === "jobs" || item.category === "internships" || (item.source ? JOB_BOARD_SOURCES.has(item.source) : false)) {
     return "rolling";
   }
   return "check_source";
@@ -149,7 +151,7 @@ export function deriveOpenToPakistan(
   if (item.open_to_pakistan) return item.open_to_pakistan;
   if (pakistanPlace(item.location)) return "yes";
   if (item.source === "gdg") return "yes";
-  if (item.source === "remotive" || item.source === "arbeitnow") {
+  if (item.source && JOB_BOARD_SOURCES.has(item.source)) {
     return inferOpenToPakistanFromLocation(item.location);
   }
   return "unknown";
