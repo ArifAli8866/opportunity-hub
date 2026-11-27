@@ -2,6 +2,7 @@ import type { OpportunityInput } from "../types";
 import { extractTags } from "../skills";
 import { buildJobDescription, decodeEntities, htmlToText, jobDetails } from "../details";
 import { isTechRole } from "../tech";
+import type { SourceFetchOutput } from "./pool";
 import { asArray, defaultFetchJson, pastBudget, safeHttpUrl, safeIso, type FetchJson } from "./util";
 
 type ArbeitnowJob = {
@@ -27,21 +28,38 @@ const DEFAULT_SOURCE_BUDGET_MS = 150_000;
  * the posting says so (intern, Praktikum, Werkstudent, trainee). A "Research Scientist" job
  * is still a job: the Research category is for research programmes and fellowships.
  */
-export async function fetchArbeitnow(pages = 4, opts: { fetchJSON?: FetchJson; budgetMs?: number } = {}): Promise<OpportunityInput[]> {
+export function parsePageCursor(cursor?: string | null): number {
+  const m = cursor?.match(/^page:(\d+)$/);
+  const n = m ? Number(m[1]) : 1;
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
+export async function fetchArbeitnowWithCheckpoint(
+  pages = 4,
+  opts: { fetchJSON?: FetchJson; budgetMs?: number; cursor?: string | null; paceMs?: number } = {},
+): Promise<SourceFetchOutput> {
   const fetchJSON: FetchJson = opts.fetchJSON ?? defaultFetchJson;
   const budgetMs = opts.budgetMs ?? DEFAULT_SOURCE_BUDGET_MS;
+  const paceMs = opts.paceMs ?? (opts.fetchJSON ? 1_000 : 0);
+  const startPage = parsePageCursor(opts.cursor);
+  if (startPage > pages) {
+    return { items: [], nextCursor: null, partial: false };
+  }
   const startedAt = Date.now();
   const out = new Map<string, OpportunityInput>();
-  for (let page = 1; page <= pages; page++) {
-    if (pastBudget(startedAt, budgetMs)) break;
+
+  for (let page = startPage; page <= pages; page++) {
+    if (pastBudget(startedAt, budgetMs)) {
+      return { items: [...out.values()], nextCursor: `page:${page}`, partial: true };
+    }
     let data: { data?: ArbeitnowJob[] };
     try {
       data = (await fetchJSON(`https://www.arbeitnow.com/api/job-board-api?page=${page}`)) as { data?: ArbeitnowJob[] };
     } catch (e) {
-      if (page === 1) throw e;
-      // A failed later page keeps the jobs already parsed; the source is partial, not gone.
+      if (page === startPage) throw e;
+      // A failed later page keeps the jobs already parsed and checkpoints where to resume.
       console.warn(`arbeitnow: page ${page} failed; keeping ${out.size} jobs from earlier pages`);
-      break;
+      return { items: [...out.values()], nextCursor: `page:${page}`, partial: true };
     }
     const jobs = asArray<ArbeitnowJob>(data?.data);
     for (const j of jobs) {
@@ -75,7 +93,7 @@ export async function fetchArbeitnow(pages = 4, opts: { fetchJSON?: FetchJson; b
         cost_kind: "free_to_apply",
         deadline_state: "rolling",
         reward: details.salary ?? null,
-        tags: extractTags(title, j.tags.join(" "), fullPlain),
+        tags: extractTags(title, asArray<string>(j.tags).join(" "), fullPlain),
         details,
         starts_at: null,
         deadline: null,
@@ -84,10 +102,19 @@ export async function fetchArbeitnow(pages = 4, opts: { fetchJSON?: FetchJson; b
     }
     if (jobs.length === 0) break;
     if (page < pages) {
-      if (pastBudget(startedAt, budgetMs)) break;
-      // A short pause between pages keeps us a light client of their API.
-      await new Promise((r) => setTimeout(r, 1_000));
+      if (pastBudget(startedAt, budgetMs)) {
+        return { items: [...out.values()], nextCursor: `page:${page + 1}`, partial: true };
+      }
+      if (paceMs > 0) await new Promise((r) => setTimeout(r, paceMs));
     }
   }
-  return [...out.values()];
+  return { items: [...out.values()], nextCursor: null, partial: false };
+}
+
+export async function fetchArbeitnow(
+  pages = 4,
+  opts: { fetchJSON?: FetchJson; budgetMs?: number; cursor?: string | null; paceMs?: number } = {},
+): Promise<OpportunityInput[]> {
+  const res = await fetchArbeitnowWithCheckpoint(pages, opts);
+  return res.items;
 }

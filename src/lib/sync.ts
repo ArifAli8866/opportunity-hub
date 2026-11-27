@@ -20,7 +20,7 @@ import {
   isSourceDegraded,
   mergeFetcherOverGemini,
 } from "./opportunity-trust";
-import { fetchAllSources, SOURCES, TIERS, type SourceResult, type Tier } from "./sources";
+import { fetchAllSources, sourceNamesFor, SOURCES, TIERS, type SourceResult, type Tier } from "./sources";
 import { verifiedCategory } from "./source-categories";
 import { isTechRole } from "./tech";
 import type { Category, Opportunity, OpportunityInput, Profile } from "./types";
@@ -110,9 +110,51 @@ export type SyncOptions = {
   backfill?: boolean;
   backfillLimit?: number;
   includeFallback?: boolean;
+  parallel?: boolean;
+  concurrency?: number;
+  routeBudgetMs?: number;
   /** Test seam for deterministic unit testing without live HTTP. */
-  fetchOverride?: () => Promise<{ items: OpportunityInput[]; results: SourceResult[] }>;
+  fetchOverride?: (checkpoints: Map<string, string | null>) => Promise<{ items: OpportunityInput[]; results: SourceResult[] }>;
 };
+
+type SyncCheckpointRow = {
+  source_id: string;
+  phase: string;
+  cursor: string | null;
+  last_success_at: string | null;
+  last_good_count: number;
+};
+
+async function loadSyncCheckpoints(admin: SupabaseClient, sourceNames: string[]): Promise<Map<string, SyncCheckpointRow>> {
+  const map = new Map<string, SyncCheckpointRow>();
+  if (!sourceNames.length) return map;
+  try {
+    const { data, error } = await admin
+      .from("sync_checkpoints")
+      .select("source_id, phase, cursor, last_success_at, last_good_count")
+      .in("source_id", sourceNames)
+      .eq("phase", "fetch");
+    if (error || !Array.isArray(data)) return map;
+    for (const row of data as SyncCheckpointRow[]) {
+      if (row.source_id) map.set(row.source_id, row);
+    }
+  } catch {
+    // Gracefully return empty map when sync_checkpoints is absent in unit mocks.
+  }
+  return map;
+}
+
+async function upsertSyncCheckpoint(
+  admin: SupabaseClient,
+  row: { source_id: string; phase: "fetch"; cursor: string | null; last_success_at: string | null; last_good_count: number; updated_at: string },
+): Promise<void> {
+  try {
+    const { error } = await admin.from("sync_checkpoints").upsert(row, { onConflict: "source_id,phase" });
+    if (error) console.warn(`sync: checkpoint upsert failed for ${row.source_id}:`, error.message);
+  } catch {
+    // Ignore in minimal unit test mocks that do not implement sync_checkpoints writes.
+  }
+}
 
 /**
  * Phase 1 (fetch):
@@ -178,12 +220,26 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   const opts: SyncOptions = typeof tierOrOpts === "string" ? { tier: tierOrOpts } : tierOrOpts;
   const tier: Tier = opts.tier ?? "all";
   const pruneMode = opts.pruneMode ?? "window";
+  const parallel = opts.parallel ?? process.env.SYNC_PARALLEL !== "false";
 
   const { data: run } = await admin.from("sync_runs").insert({}).select("id").single();
-  const lastGoodCounts = await loadLastGoodCounts(admin);
+  const targetSources = sourceNamesFor(tier, opts.sources);
+  const [lastGoodCounts, checkpointMap] = await Promise.all([
+    loadLastGoodCounts(admin),
+    loadSyncCheckpoints(admin, targetSources),
+  ]);
+  const cursorBySource = new Map<string, string | null>(
+    targetSources.map((s) => [s, checkpointMap.get(s)?.cursor ?? null]),
+  );
+
   const { items, results } = opts.fetchOverride
-    ? await opts.fetchOverride()
-    : await fetchAllSources(tier, opts.sources);
+    ? await opts.fetchOverride(cursorBySource)
+    : await fetchAllSources(tier, opts.sources, {
+        parallel,
+        concurrency: opts.concurrency,
+        routeBudgetMs: opts.routeBudgetMs,
+        checkpoints: cursorBySource,
+      });
 
   const fixed: string[] = [];
   const checked = items.flatMap((i) => {
@@ -367,9 +423,15 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   // Drop rows from discontinued sources & removed curated entries (degrade-guarded).
   await admin.from("opportunities").delete().not("source", "in", `(${Object.keys(SOURCES).join(",")})`);
   const curatedResult = results.find((r) => r.source === "curated");
-  const curatedBaseline = lastGoodCounts.get("curated") ?? existingCountBySource.get("curated") ?? null;
-  const curatedDegraded = curatedResult ? isSourceDegraded(curatedResult.count, curatedBaseline) : false;
-  if (curatedResult?.ok && !curatedDegraded) {
+  const curatedCheckpointBaseline = checkpointMap.get("curated")?.last_good_count;
+  const curatedBaseline =
+    (curatedCheckpointBaseline && curatedCheckpointBaseline > 0 ? curatedCheckpointBaseline : null) ??
+    lastGoodCounts.get("curated") ??
+    existingCountBySource.get("curated") ??
+    null;
+  const curatedPartial = Boolean(curatedResult?.partial || curatedResult?.nextCursor || curatedResult?.skippedReason);
+  const curatedDegraded = curatedResult && !curatedPartial ? isSourceDegraded(curatedResult.count, curatedBaseline) : false;
+  if (curatedResult?.ok && !curatedPartial && !curatedDegraded) {
     const liveCurated = fetchedKeysBySource.get("curated") ?? new Set<string>();
     const staleCuratedIds = [...existingMap.values()]
       .filter((r) => r.source === "curated" && !liveCurated.has(r.external_id))
@@ -380,16 +442,21 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     }
   }
 
-  // Prune missing rows ONLY for non-degraded, ok sources.
+  // Prune missing rows ONLY for full (non-resumed), complete, non-degraded, ok sources; persist resumable checkpoints.
   const now = Date.now();
   const telemetry: FetchSourceTelemetry[] = [];
   for (const r of results) {
-    const skipNote = missingKeyReason(r.source);
-    const baseline = lastGoodCounts.get(r.source) ?? existingCountBySource.get(r.source) ?? null;
-    const degraded = r.ok && !skipNote ? isSourceDegraded(r.count, baseline) : false;
+    const skipNote = r.skippedReason ?? missingKeyReason(r.source);
+    const prevCheckpoint = checkpointMap.get(r.source);
+    const wasResumed = Boolean(cursorBySource.get(r.source));
+    const checkpointBaseline = prevCheckpoint && prevCheckpoint.last_good_count > 0 ? prevCheckpoint.last_good_count : null;
+    const baseline = checkpointBaseline ?? lastGoodCounts.get(r.source) ?? existingCountBySource.get(r.source) ?? null;
+    const isPartial = Boolean(r.partial || r.nextCursor);
+    // Resumed tail runs only contain the remaining pages, so they must neither trigger degrade false-alarms nor prune earlier pages.
+    const degraded = r.ok && !isPartial && !wasResumed && !skipNote ? isSourceDegraded(r.count, baseline) : false;
     let pruned = 0;
 
-    if (r.ok && !degraded && !skipNote && r.source !== "curated") {
+    if (r.ok && !isPartial && !wasResumed && !degraded && !skipNote && r.source !== "curated") {
       if (pruneMode === "immediate") {
         const liveIds = fetchedKeysBySource.get(r.source) ?? new Set<string>();
         const missingIds = [...existingMap.values()]
@@ -412,6 +479,32 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
         await admin.from("opportunities").delete().eq("source", r.source).lt("updated_at", cutoffIso);
       }
       removedCount += pruned;
+    }
+
+    if (r.ok && (!skipNote || r.skippedReason === "route_budget_deferred")) {
+      if (isPartial) {
+        await upsertSyncCheckpoint(admin, {
+          source_id: r.source,
+          phase: "fetch",
+          cursor: r.nextCursor ?? prevCheckpoint?.cursor ?? null,
+          last_success_at: prevCheckpoint?.last_success_at ?? null,
+          last_good_count: prevCheckpoint?.last_good_count ?? 0,
+          updated_at: nowIso,
+        });
+      } else {
+        const nextGoodCount =
+          !wasResumed && !degraded && r.count > 0
+            ? r.count
+            : Math.max(prevCheckpoint?.last_good_count ?? 0, wasResumed ? r.count : 0);
+        await upsertSyncCheckpoint(admin, {
+          source_id: r.source,
+          phase: "fetch",
+          cursor: null,
+          last_success_at: !degraded ? nowIso : (prevCheckpoint?.last_success_at ?? null),
+          last_good_count: nextGoodCount,
+          updated_at: nowIso,
+        });
+      }
     }
 
     telemetry.push({

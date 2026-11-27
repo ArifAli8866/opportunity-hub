@@ -54,11 +54,21 @@ export async function GET(request: NextRequest) {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
+  const parallelParam = sp.get("parallel");
+  const parallel = parallelParam === null ? undefined : parallelParam !== "false";
+  const concurrencyRaw = Number(sp.get("concurrency") ?? "");
+  const concurrency =
+    Number.isFinite(concurrencyRaw) && concurrencyRaw > 0
+      ? Math.max(1, Math.min(8, Math.floor(concurrencyRaw)))
+      : undefined;
+
   if (phase === "fetch") {
     const fetchRes = await syncFetchPhase(admin, {
       tier: tierParam,
       sources: sourcesParam?.length ? sourcesParam : undefined,
       pruneMode: pruneParam,
+      parallel,
+      concurrency,
     });
     return NextResponse.json({ ok: true, phase: "fetch", ms: Date.now() - started, ...fetchRes });
   }
@@ -84,6 +94,8 @@ export async function GET(request: NextRequest) {
     backfill,
     backfillLimit,
     includeFallback,
+    parallel,
+    concurrency,
   });
   const refresh = await refreshAllUsers(admin);
   return NextResponse.json({ ok: true, ms: Date.now() - started, ...sync, ...refresh });
