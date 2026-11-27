@@ -7,7 +7,6 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CategoryIcon } from "@/components/category-icon";
 import { CATEGORY_META, isCategory } from "@/lib/categories";
 import type { Category } from "@/lib/types";
-import { useHeaderVisible } from "@/lib/use-scroll-direction";
 import { cn } from "@/lib/utils";
 
 function categoryFromPath(pathname: string | null): Category | null {
@@ -228,18 +227,6 @@ export function DashboardHeader({
     if (mobileSearchOpen) setMobileSearchOpen(false);
   }
 
-  const shouldPinHeader = useCallback(() => {
-    const el = headerRef.current;
-    if (!el) return false;
-    // Keep header visible while a dropdown/popover inside it is expanded.
-    return Boolean(el.querySelector('[aria-expanded="true"]'));
-  }, []);
-
-  const visible = useHeaderVisible({
-    pinned: mobileSearchOpen || inputFocused,
-    shouldPin: shouldPinHeader,
-  });
-
   useEffect(() => {
     if (!mobileSearchOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -252,7 +239,6 @@ export function DashboardHeader({
   return (
     <header
       ref={headerRef}
-      data-header-visible={visible ? "true" : "false"}
       onFocusCapture={(e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
           setInputFocused(true);
@@ -263,10 +249,7 @@ export function DashboardHeader({
           setInputFocused(false);
         }
       }}
-      className={cn(
-        "sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xl transition-transform duration-300 ease-out will-change-transform motion-reduce:transition-none has-[:focus-visible]:translate-y-0",
-        !visible && "-translate-y-full",
-      )}
+      className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur-xl"
     >
       <div className="flex h-16 items-center gap-1.5 px-3 sm:gap-2.5 sm:px-4 lg:px-6">
         {left}

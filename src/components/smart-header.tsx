@@ -1,11 +1,10 @@
 "use client";
 
-import { useHeaderVisible } from "@/lib/use-scroll-direction";
 import { cn } from "@/lib/utils";
 
 /**
- * Reusable flush sticky header that hides smoothly on downward scroll
- * and reveals on upward scroll (headroom pattern).
+ * Permanent sticky header pinned at the top of the viewport.
+ * Remains visible at all times during scroll.
  */
 export function SmartHeader({
   className,
@@ -14,14 +13,10 @@ export function SmartHeader({
   className?: string;
   children: React.ReactNode;
 }) {
-  const visible = useHeaderVisible();
-
   return (
     <header
-      data-header-visible={visible ? "true" : "false"}
       className={cn(
-        "sticky top-0 z-20 transition-transform duration-300 ease-out will-change-transform motion-reduce:transition-none has-[:focus-visible]:translate-y-0",
-        !visible && "-translate-y-full",
+        "sticky top-0 z-20 transition-colors",
         className,
       )}
     >
