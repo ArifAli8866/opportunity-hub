@@ -65,19 +65,38 @@ export async function POST(request: NextRequest) {
     onboarded: true,
   };
 
-  const { data: profile, error } = await supabase
+  const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
+  const profilePayload = {
+    id: user.id,
+    email: user.email ?? null,
+    ...update,
+  };
+
+  const { data: profile, error } = await admin
     .from("profiles")
-    .update(update)
-    .eq("id", user.id)
+    .upsert(profilePayload, { onConflict: "id" })
     .select("*")
     .single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error("profile save error:", error);
+    const friendly =
+      error.code === "PGRST116" || error.message?.includes("coerce")
+        ? "Could not save your profile. Please try again."
+        : error.message || "Failed to save profile";
+    return NextResponse.json({ error: friendly }, { status: 500 });
+  }
 
   let stats = { matches: 0, notified: 0 };
   try {
-    stats = await refreshMatchesForUser(createAdminClient(), profile as Profile);
+    stats = await refreshMatchesForUser(admin, profile as Profile);
   } catch (err) {
     console.error("match refresh failed", err);
   }
-  return NextResponse.json({ ok: true, ...stats });
+  const res = NextResponse.json({ ok: true, ...stats });
+  res.cookies.set("wayfind_onboarded", "1", {
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+    sameSite: "lax",
+  });
+  return res;
 }

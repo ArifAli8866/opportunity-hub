@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { isProfileOnboarded } from "@/lib/types";
 
 /** OAuth (Google / GitHub) and email-confirmation redirect target. */
 export async function GET(request: NextRequest) {
@@ -13,19 +14,35 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      if (requestedNext) {
-        return NextResponse.redirect(`${origin}${requestedNext}`);
-      }
       const {
         data: { user },
       } = await supabase.auth.getUser();
       if (user) {
         const { data: profile } = await supabase
           .from("profiles")
-          .select("onboarded")
+          .select("onboarded, skills, full_name, preferred_categories, resume_path, resume_summary")
           .eq("id", user.id)
           .maybeSingle();
-        return NextResponse.redirect(`${origin}${profile?.onboarded ? "/dashboard" : "/onboarding"}`);
+
+        const onboarded = isProfileOnboarded(profile);
+
+        // If user is already onboarded, never send them to /onboarding even if requestedNext was /onboarding
+        const target =
+          requestedNext && !(requestedNext === "/onboarding" && onboarded)
+            ? requestedNext
+            : onboarded
+              ? "/dashboard"
+              : "/onboarding";
+
+        const res = NextResponse.redirect(`${origin}${target}`);
+        if (onboarded) {
+          res.cookies.set("wayfind_onboarded", "1", {
+            path: "/",
+            maxAge: 60 * 60 * 24 * 365,
+            sameSite: "lax",
+          });
+        }
+        return res;
       }
       return NextResponse.redirect(`${origin}/dashboard`);
     }

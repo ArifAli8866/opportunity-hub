@@ -88,6 +88,41 @@ export function isNotResumeAnalysis(a: ResumeAnalysis | null | undefined): boole
   return /^not a resume/i.test(a.headline?.trim() ?? "");
 }
 
+/** Check if user has completed onboarding or has existing profile setup (skills, resume, name + categories). */
+export function isProfileOnboarded(
+  profile:
+    | {
+        onboarded?: boolean | null;
+        skills?: unknown[] | null;
+        resume_path?: string | null;
+        resume_summary?: string | null;
+        preferred_categories?: unknown[] | null;
+        full_name?: string | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!profile) return false;
+  if (profile.onboarded) return true;
+
+  // Has added skills
+  if (Array.isArray(profile.skills) && profile.skills.length > 0) return true;
+
+  // Has saved resume path or resume summary
+  if (Boolean(profile.resume_path || profile.resume_summary)) return true;
+
+  // Has configured full name and selected preferred categories
+  if (
+    Boolean(profile.full_name?.trim()) &&
+    Array.isArray(profile.preferred_categories) &&
+    profile.preferred_categories.length > 0
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export type ResumeAnalysis = {
   is_resume?: boolean;
   full_name: string;
