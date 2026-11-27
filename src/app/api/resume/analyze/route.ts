@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { analyzeResume, hasGeminiConfigured } from "@/lib/gemini";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@/lib/resume-extract";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import type { ResumeAnalysis } from "@/lib/types";
 
 export const maxDuration = 120;
 
@@ -71,8 +73,17 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Same resume text as last time (re-upload, or the same CV saved as PDF instead of DOCX):
+  // reuse the stored analysis instead of spending another Gemini call.
+  const sourceHash = createHash("sha256").update(extractedText.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 24);
+  const { data: existing } = await supabase.from("profiles").select("ai_profile").eq("id", user.id).maybeSingle();
+  const previous = existing?.ai_profile as ResumeAnalysis | null | undefined;
+  if (previous?.source_hash === sourceHash) {
+    return NextResponse.json({ analysis: previous, cached: true });
+  }
+
   try {
-    const analysis = await analyzeResume(extractedText);
+    const analysis: ResumeAnalysis = { ...(await analyzeResume(extractedText)), source_hash: sourceHash };
 
     const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
     await admin

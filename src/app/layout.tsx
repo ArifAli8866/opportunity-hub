@@ -1,3 +1,5 @@
+import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/components/providers";
@@ -11,7 +13,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: { default: `${SITE.name} — every opportunity that fits you`, template: `%s · ${SITE.name}` },
   description: SITE.tagline,
-  openGraph: { title: SITE.name, description: SITE.tagline, type: "website" },
+  applicationName: SITE.name,
+  keywords: ["internships", "jobs", "hackathons", "scholarships", "research", "courses", "coding contests", "students", "Pakistan"],
+  alternates: { canonical: "/" },
+  openGraph: { title: SITE.name, description: SITE.tagline, type: "website", siteName: SITE.name, url: "/" },
+  twitter: { card: "summary_large_image", title: SITE.name, description: SITE.tagline },
 };
 
 export const viewport: Viewport = {
@@ -26,6 +32,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
       <body className="grain min-h-dvh">
         <Providers>{children}</Providers>
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );

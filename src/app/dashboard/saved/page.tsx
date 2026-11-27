@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { SavedView, type SavedEntry } from "@/components/dashboard/saved-view";
 import { getAllowedCategories } from "@/lib/categories";
 import { buildMatcher } from "@/lib/matching";
+import { LISTING_COLUMNS } from "@/lib/queries";
 import { requireProfile } from "@/lib/session";
 import type { Opportunity } from "@/lib/types";
 
@@ -15,7 +16,7 @@ export default async function SavedPage({ searchParams }: PageProps<"/dashboard/
 
   const { data } = await supabase
     .from("saved_opportunities")
-    .select("status, created_at, opportunity:opportunities(*)")
+    .select(`status, created_at, opportunity:opportunities(${LISTING_COLUMNS})`)
     .eq("user_id", profile.id)
     .order("created_at", { ascending: false });
 

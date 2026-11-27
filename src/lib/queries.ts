@@ -63,6 +63,14 @@ export type CategoryFilters = {
 
 export const PAGE_SIZE = 24;
 
+/**
+ * Columns the cards, the matcher and the insight sheet actually use. Internal ingestion
+ * bookkeeping (raw_sources, dedupe_keys, source_description, hashes...) is left in the DB
+ * instead of being shipped to every page view.
+ */
+export const LISTING_COLUMNS =
+  "id, source, category, title, organization, description, url, logo_url, location, is_remote, is_free, cost_kind, deadline_state, reward, tags, starts_at, ends_at, deadline, posted_at, created_at, updated_at, last_seen_at, open_to_pakistan";
+
 /** All open listings in a category, scored for this user in-process, filtered deterministically, and sorted. */
 export async function listCategory(
   supabase: SupabaseClient,
@@ -84,7 +92,7 @@ export async function listCategory(
   const buildBase = () => {
     let q = supabase
       .from("opportunities")
-      .select("*", { count: "exact" })
+      .select(LISTING_COLUMNS, { count: "exact" })
       .eq("category", category)
       .or(`deadline.is.null,deadline.gt.${nowIso}`)
       .or(`ends_at.is.null,ends_at.gt.${nowIso}`);
@@ -224,7 +232,7 @@ export async function listCategory(
 export async function getTopMatches(supabase: SupabaseClient, userId: string, limit = 60, profile?: Profile) {
   const { data, error } = await supabase
     .from("user_matches")
-    .select("score, reasons, opportunity:opportunities(*)")
+    .select(`score, reasons, opportunity:opportunities(${LISTING_COLUMNS})`)
     .eq("user_id", userId)
     .order("score", { ascending: false })
     .limit(limit);

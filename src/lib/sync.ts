@@ -809,7 +809,11 @@ async function loadActiveOpportunities(admin: SupabaseClient): Promise<Matchable
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("opportunities")
-      .select("id, category, title, tags, location, is_remote, deadline, posted_at, open_to_pakistan")
+      // Same fields the live category pages score with (the structured description carries
+      // eligibility and requirements), so stored matches agree with what users see.
+      .select(
+        "id, category, title, organization, description, tags, location, is_remote, is_free, reward, starts_at, ends_at, deadline, posted_at, open_to_pakistan",
+      )
       .or(`deadline.is.null,deadline.gt.${nowIso}`)
       .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
       .neq("open_to_pakistan", "no")
@@ -836,18 +840,25 @@ export async function refreshMatchesForUser(
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_MATCHES);
 
-  await admin.from("user_matches").delete().eq("user_id", profile.id);
-  if (scored.length) {
-    const rows = scored.map((m) => ({
-      user_id: profile.id,
-      opportunity_id: m.o.id,
-      score: m.score,
-      reasons: m.reasons,
-    }));
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await admin.from("user_matches").insert(rows.slice(i, i + 500));
-      if (error) throw error;
-    }
+  // Upsert the new set first, then drop rows that fell out of it, so the feed is never empty
+  // mid-refresh (the old delete-then-insert left a gap, and a failure left it empty).
+  const rows = scored.map((m) => ({
+    user_id: profile.id,
+    opportunity_id: m.o.id,
+    score: m.score,
+    reasons: m.reasons,
+  }));
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error } = await admin.from("user_matches").upsert(rows.slice(i, i + 500), { onConflict: "user_id,opportunity_id" });
+    if (error) throw error;
+  }
+  const keep = new Set(rows.map((r) => r.opportunity_id));
+  const { data: existing, error: existingErr } = await admin.from("user_matches").select("opportunity_id").eq("user_id", profile.id);
+  if (existingErr) throw existingErr;
+  const stale = (existing ?? []).map((r) => r.opportunity_id as string).filter((id) => !keep.has(id));
+  for (let i = 0; i < stale.length; i += 200) {
+    const { error } = await admin.from("user_matches").delete().eq("user_id", profile.id).in("opportunity_id", stale.slice(i, i + 200));
+    if (error) throw error;
   }
 
   const notify = scored.filter((m) => m.eligibility.status === "eligible" && m.score >= NOTIFY_MIN).slice(0, 12);
@@ -870,10 +881,21 @@ export async function refreshAllUsers(admin: SupabaseClient) {
   const opps = await loadActiveOpportunities(admin);
   const { data: profiles, error } = await admin.from("profiles").select("*").eq("onboarded", true);
   if (error) throw error;
+  // A few users at a time: fast as the user count grows, gentle on the database. One user's
+  // failure is logged and doesn't stop the rest.
+  const list = (profiles ?? []) as Profile[];
+  const CONCURRENCY = 4;
   let users = 0;
-  for (const p of (profiles ?? []) as Profile[]) {
-    await refreshMatchesForUser(admin, p, opps);
-    users++;
+  let failed = 0;
+  for (let i = 0; i < list.length; i += CONCURRENCY) {
+    const results = await Promise.allSettled(list.slice(i, i + CONCURRENCY).map((p) => refreshMatchesForUser(admin, p, opps)));
+    for (const r of results) {
+      if (r.status === "fulfilled") users++;
+      else {
+        failed++;
+        console.error("match refresh failed", r.reason);
+      }
+    }
   }
-  return { users };
+  return { users, failed };
 }

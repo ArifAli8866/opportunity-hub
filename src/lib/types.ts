@@ -162,6 +162,8 @@ export type ResumeAnalysis = {
   suggested_categories?: Category[];
   strengths?: string[];
   gaps?: string[];
+  /** Hash of the resume text this analysis came from (lets a re-upload skip Gemini). */
+  source_hash?: string;
 };
 
 export type Match = { opportunity_id: string; score: number; reasons: string[] };

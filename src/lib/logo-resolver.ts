@@ -115,6 +115,26 @@ export function parsePublicHost(rawUrl?: string | null): string | null {
   }
 }
 
+/**
+ * fetch() that follows redirects by hand and re-checks every hop with parsePublicHost, so a
+ * public URL can't bounce the server to a private/internal address (SSRF via redirect).
+ * The returned response's .url is the final, verified URL.
+ */
+async function fetchPublic(url: string, init: RequestInit, maxHops = 4): Promise<Response | null> {
+  let current = url;
+  for (let hop = 0; hop <= maxHops; hop++) {
+    if (!parsePublicHost(current)) return null;
+    const res = await fetch(current, { ...init, redirect: "manual" });
+    if (res.status < 300 || res.status >= 400) {
+      return res;
+    }
+    const location = res.headers.get("location");
+    if (!location) return null;
+    current = new URL(location, current).toString();
+  }
+  return null;
+}
+
 export function toRootDomain(host: string): string {
   const parts = host.toLowerCase().replace(/^www\./, "").split(".").filter(Boolean);
   if (parts.length <= 2) return parts.join(".");
@@ -248,12 +268,11 @@ function readImageDimensions(bytes: Uint8Array, contentType: string): { width: n
 async function fetchVerifiedImage(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<ImageCandidate | null> {
   if (!parsePublicHost(url)) return null;
   try {
-    const res = await fetch(url, {
+    const res = await fetchPublic(url, {
       headers: { "User-Agent": UA, Accept: "image/avif,image/webp,image/png,image/jpeg,image/svg+xml,image/*,*/*;q=0.5" },
-      redirect: "follow",
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return null;
+    if (!res?.ok) return null;
     if (res.url && !parsePublicHost(res.url)) return null;
 
     const rawType = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
@@ -439,12 +458,11 @@ async function lookupWikipediaOrg(
 async function fetchSiteDeclaredLogo(domain: string): Promise<ImageCandidate | null> {
   try {
     const base = `https://${domain}`;
-    const res = await fetch(base, {
+    const res = await fetchPublic(base, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; WayfindBot/1.0)", Accept: "text/html" },
-      redirect: "follow",
       signal: AbortSignal.timeout(4000),
     });
-    if (!res.ok) return null;
+    if (!res?.ok) return null;
     const finalUrl = res.url && parsePublicHost(res.url) ? res.url : base;
     const html = (await res.text()).slice(0, 80_000);
 
