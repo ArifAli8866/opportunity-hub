@@ -72,19 +72,16 @@ export async function POST(request: NextRequest) {
     ...update,
   };
 
-  const { data: profile, error } = await admin
+  const { data: savedRows, error } = await admin
     .from("profiles")
     .upsert(profilePayload, { onConflict: "id" })
-    .select("*")
-    .single();
+    .select("*");
   if (error) {
     console.error("profile save error:", error);
-    const friendly =
-      error.code === "PGRST116" || error.message?.includes("coerce")
-        ? "Could not save your profile. Please try again."
-        : error.message || "Failed to save profile";
-    return NextResponse.json({ error: friendly }, { status: 500 });
+    return NextResponse.json({ error: error.message || "Failed to save profile" }, { status: 500 });
   }
+
+  const profile = (savedRows && savedRows.length > 0 ? savedRows[0] : profilePayload) as Profile;
 
   let stats = { matches: 0, notified: 0 };
   try {

@@ -119,9 +119,9 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
               if (haystack.includes(kw)) keywordHits++;
             }
           }
-          return { opp: o, score: m.score, reasons: m.reasons, keywordHits };
+          return { opp: o, score: m.score, reasons: m.reasons, keywordHits, eligibility: m.eligibility };
         })
-        .filter((item) => (keywords.length > 0 ? item.keywordHits > 0 : true));
+        .filter((item) => item.eligibility.status !== "ineligible" && (keywords.length > 0 ? item.keywordHits > 0 : true));
 
       scored.sort((a, b) => b.keywordHits - a.keywordHits || b.score - a.score);
       const top = scored.slice(0, maxRows).map((x) => compactOpportunity(x.opp, x.score, x.reasons));
@@ -166,7 +166,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       }
 
       const [{ data: oppData, error: oppErr }, { data: savedRow }] = await Promise.all([
-        supabase.from("opportunities").select("*").eq("id", targetId).single(),
+        supabase.from("opportunities").select("*").eq("id", targetId).maybeSingle(),
         supabase
           .from("saved_opportunities")
           .select("status")
@@ -248,6 +248,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
           .limit(200);
         matches = ((data ?? []) as Opportunity[])
           .map((o) => ({ ...o, ...matcher(o) }))
+          .filter((m) => m.eligibility.status !== "ineligible")
           .sort((a, b) => b.score - a.score);
       }
 
@@ -355,7 +356,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         .from("opportunities")
         .select("id, title, organization, category")
         .eq("id", targetId)
-        .single();
+        .maybeSingle();
       if (oppErr || !oppData) {
         return JSON.stringify({ error: "Opportunity not found." });
       }
