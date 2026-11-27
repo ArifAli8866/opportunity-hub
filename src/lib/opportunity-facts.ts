@@ -1,5 +1,6 @@
 import { readFacts } from "./details";
 import { parseStructuredDescription } from "./opportunity-schema";
+import { pakistanPlace } from "./sources/pakistan";
 import type { Category, Opportunity } from "./types";
 
 /**
@@ -23,7 +24,42 @@ const TZ = "Asia/Karachi";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-type Opp = Pick<Opportunity, "category" | "starts_at" | "ends_at" | "deadline" | "reward" | "is_free" | "source" | "posted_at">;
+const SOURCE_LABELS: Record<string, string> = {
+  remotive: "Remotive",
+  arbeitnow: "Arbeitnow",
+  himalayas: "Himalayas",
+  jobicy: "Jobicy",
+  remoteok: "Remote OK",
+  workingnomads: "Working Nomads",
+  weworkremotely: "We Work Remotely",
+  devpost: "Devpost",
+  mlh: "MLH",
+  gdg: "GDG Pakistan",
+  cncf: "CNCF Community",
+  unstop: "Unstop",
+  codeforces: "Codeforces",
+  atcoder: "AtCoder",
+  clist: "CLIST",
+  kaggle: "Kaggle",
+  mslearn: "Microsoft Learn",
+  opendata: "Open Data Pakistan",
+  curated: "Curated",
+};
+
+/** Human-readable label for a registered source id. */
+export function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? source;
+}
+
+/** True when the listing is explicitly closed to applicants in Pakistan. */
+export function isRestrictedRegion(opp: Pick<Opportunity, "open_to_pakistan">): boolean {
+  return opp.open_to_pakistan === "no";
+}
+
+type Opp = Pick<
+  Opportunity,
+  "category" | "starts_at" | "ends_at" | "deadline" | "deadline_state" | "reward" | "is_free" | "cost_kind" | "source" | "posted_at"
+>;
 
 export type StatusTone = "live" | "soon" | "upcoming" | "open" | "closing" | "neutral" | "ended";
 /** Undated listings still get a calendar tile: a short label on top and an icon below. */
@@ -267,10 +303,29 @@ function timing(o: Opp, now: Date): Timing {
       progress: null,
     };
   }
+  if (o.deadline_state === "closed_season") {
+    return {
+      status: "Season closed",
+      tone: "ended",
+      tile: { kind: "label", label: "Closed", icon: "tba" },
+      primary: "Season closed — check official page",
+      secondary: "Check the official page for the next cycle",
+      countdown: null,
+      progress: null,
+    };
+  }
   // Hand-checked recurring programmes (scholarships, fellowships, annual fests) have no fixed
-  // dates on purpose. Anything scraped without dates is just "not listed", never "annual".
-  if (o.source === "curated") {
-    return { status: "Annual", tone: "neutral", tile: { kind: "label", label: "Yearly", icon: "yearly" }, primary: "Dates change every year", secondary: "Check the official page for this year's deadline", countdown: null, progress: null };
+  // dates on purpose. Never label them "Open now".
+  if (o.deadline_state === "check_source" || o.source === "curated") {
+    return {
+      status: "Check source",
+      tone: "neutral",
+      tile: { kind: "label", label: "Check", icon: "yearly" },
+      primary: "Deadline not listed — confirm on the official page",
+      secondary: "Dates change every cycle · verify on the official page",
+      countdown: null,
+      progress: null,
+    };
   }
   return { status: "No dates", tone: "neutral", tile: { kind: "label", label: "TBA", icon: "tba" }, primary: "Dates not listed", secondary: "The source did not publish dates · check the official page", countdown: null, progress: null };
 }
@@ -291,11 +346,34 @@ const REWARD_LABEL: Record<Category, string> = {
 };
 const SAY_NOT_STATED = new Set<Category>(["hackathons", "competitions", "scholarships", "research", "internships", "jobs"]);
 /** Job feeds also publish research roles; those are jobs, not research programmes. */
-const JOB_FEEDS = new Set(["remotive", "arbeitnow"]);
+const JOB_FEEDS = new Set(["remotive", "arbeitnow", "himalayas", "jobicy", "remoteok", "workingnomads", "weworkremotely"]);
 
 /** The kind of opportunity a listing really is (a research role from a job board is a job). */
 export function displayCategory(o: Pick<Opportunity, "category" | "source">): Category {
   return JOB_FEEDS.has(o.source) && o.category === "research" ? "jobs" : o.category;
+}
+
+const NON_ONSITE_LOCATION_RE =
+  /\b(remote|online|virtual|hybrid|worldwide|anywhere|global|international|multiple|various|tba|tbd|n\/a)\b/i;
+
+/**
+ * Work-mode badge for cards and detail sheets:
+ *  - "Remote" when `is_remote` is true and the location text does not already mention remote/online.
+ *  - "On-site" for non-remote jobs & internships located in an international place (outside Pakistan),
+ *    derived dynamically from `is_remote`, `category`, and `pakistanPlace(location) === null`.
+ */
+export function workModeLabel(
+  o: Pick<Opportunity, "category" | "source" | "is_remote" | "location">,
+): "Remote" | "On-site" | null {
+  const loc = (o.location ?? "").trim();
+  if (o.is_remote) {
+    return /remote|online/i.test(loc) ? null : "Remote";
+  }
+  const kind = displayCategory(o);
+  if (kind !== "jobs" && kind !== "internships") return null;
+  if (!loc || NON_ONSITE_LOCATION_RE.test(loc) || /\bon[- ]?site\b/i.test(loc)) return null;
+  if (pakistanPlace(loc) !== null) return null;
+  return "On-site";
 }
 
 export function opportunityChips(o: Opp): Chip[] {
@@ -319,11 +397,28 @@ export function opportunityChips(o: Opp): Chip[] {
     chips.push({ kind: "reward", label, text: `${label} not stated`, tone: "muted" });
   }
 
-  if (category !== "jobs" && category !== "internships") {
-    const free = category === "scholarships" || category === "research" ? "Free to apply" : "Free";
-    chips.push({ kind: "cost", label: "Cost", text: o.is_free ? free : "Paid", tone: o.is_free ? "accent" : "neutral" });
+  const isFreeProgramme = o.cost_kind ? o.cost_kind === "free_programme" : o.is_free && category !== "jobs" && category !== "internships";
+  if (category !== "jobs" && category !== "internships" && o.cost_kind !== "unknown") {
+    if (isFreeProgramme) {
+      const free = category === "scholarships" || category === "research" ? "Free to apply" : "Free";
+      chips.push({ kind: "cost", label: "Cost", text: free, tone: "accent" });
+    } else if (o.cost_kind === "paid" || !o.is_free) {
+      chips.push({ kind: "cost", label: "Cost", text: "Paid", tone: "neutral" });
+    }
   }
   return chips;
+}
+
+/** Human-readable relative freshness label from `last_seen_at` / `updated_at`. */
+export function formatCheckedAgo(iso: string | null | undefined, nowMs: number): string | null {
+  if (!iso) return null;
+  const ms = nowMs - Date.parse(iso);
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 60) return `Checked ${Math.max(1, mins)}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Checked ${hrs}h ago`;
+  return `Checked ${Math.floor(hrs / 24)}d ago`;
 }
 
 /**

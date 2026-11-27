@@ -3,15 +3,33 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAllowedCategories } from "./categories";
 import { buildMatcher, type MatchableOpportunity } from "./matching";
 import { DEFAULT_GEMINI_BATCH_SIZE, enrichOpportunityBatch } from "./opportunity-enrich";
-import { parseStructuredDescription } from "./opportunity-schema";
-import { fetchAllSources, SOURCES, TIERS, type Tier } from "./sources";
+import {
+  buildFallbackStructuredDescription,
+  parseStructuredDescription,
+  serializeStructuredDescription,
+  structuredToReadableText,
+} from "./opportunity-schema";
+import {
+  canonicalKeys,
+  computeCanonicalKey,
+  computeSourceHash,
+  dedupeCrossSource,
+  deriveCostKind,
+  deriveDeadlineState,
+  deriveOpenToPakistan,
+  isSourceDegraded,
+  mergeFetcherOverGemini,
+} from "./opportunity-trust";
+import { fetchAllSources, sourceNamesFor, SOURCES, TIERS, type SourceResult, type Tier } from "./sources";
+import { urlHash } from "./sources/sitemap";
+import { canonicalizeUrl } from "./opportunity-trust";
 import { verifiedCategory } from "./source-categories";
 import { isTechRole } from "./tech";
 import type { Category, Opportunity, OpportunityInput, Profile } from "./types";
 
 const MATCH_MIN = 35;
 /** Sources whose every listing is a job; their titles must be tech roles. */
-const JOB_BOARDS = new Set(["arbeitnow", "remotive"]);
+const JOB_BOARDS = new Set(["arbeitnow", "remotive", "himalayas", "jobicy", "remoteok", "workingnomads", "weworkremotely"]);
 const NOTIFY_MIN = 70;
 const MAX_MATCHES = 300;
 
@@ -20,7 +38,19 @@ type ExistingOpportunityMeta = {
   source: string;
   external_id: string;
   description: string | null;
+  source_hash?: string | null;
   updated_at: string | null;
+  last_seen_at?: string | null;
+  enrichment_source?: string | null;
+  dedupe_keys?: string[];
+};
+
+export type FetchSourceTelemetry = SourceResult & {
+  inserted: number;
+  updated: number;
+  pruned: number;
+  degraded: boolean;
+  skippedReason?: string;
 };
 
 async function loadExistingBySource(
@@ -33,7 +63,7 @@ async function loadExistingBySource(
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("opportunities")
-      .select("id, source, external_id, description, updated_at")
+      .select("id, source, external_id, description, source_hash, updated_at, last_seen_at, enrichment_source")
       .in("source", sourceNames)
       .range(from, from + 999);
     if (error) throw new Error(`Failed to load existing opportunities: ${error.message}`);
@@ -46,42 +76,221 @@ async function loadExistingBySource(
   return map;
 }
 
+async function loadLastGoodCounts(admin: SupabaseClient): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const { data } = await admin
+    .from("sync_runs")
+    .select("results")
+    .order("started_at", { ascending: false })
+    .limit(10);
+
+  for (const row of (data ?? []) as Array<{ results?: { results?: Array<{ source?: string; ok?: boolean; count?: number; degraded?: boolean }> } }>) {
+    for (const r of row.results?.results ?? []) {
+      if (r.source && r.ok && !r.degraded && typeof r.count === "number" && r.count > 0 && !counts.has(r.source)) {
+        counts.set(r.source, r.count);
+      }
+    }
+  }
+  return counts;
+}
+
+function missingKeyReason(source: string): string | undefined {
+  if (source === "clist" && (!process.env.CLIST_USERNAME || !process.env.CLIST_API_KEY)) {
+    return "skipped_missing_key: CLIST_USERNAME / CLIST_API_KEY not set";
+  }
+  if (source === "kaggle" && !process.env.KAGGLE_API_TOKEN && (!process.env.KAGGLE_USERNAME || !process.env.KAGGLE_KEY)) {
+    return "skipped_missing_key: KAGGLE_API_TOKEN / KAGGLE_USERNAME not set";
+  }
+  return undefined;
+}
+
 export type SyncOptions = {
   tier?: Tier;
-  /** Optional explicit subset of source names (e.g. ["curated", "remotive"]). */
   sources?: string[];
-  /**
-   * "window" (default): deletes listings absent for 7h (fast) / 30h (slow) to stay resilient to transient outages.
-   * "immediate": deletes listings missing from a successful source scrape immediately.
-   */
   pruneMode?: "window" | "immediate";
-  /** Number of new opportunities bundled into each single Gemini batch API request (default 10, max 20). */
   batchSize?: number;
-  /** Optional one-time backfill of legacy plain-text descriptions already in DB. */
   backfill?: boolean;
-  /** Max rows to backfill per request when `backfill` is true (default 40). */
   backfillLimit?: number;
-  /** When backfilling, also re-run Gemini on previous `rule_fallback` rows. */
   includeFallback?: boolean;
+  parallel?: boolean;
+  concurrency?: number;
+  routeBudgetMs?: number;
+  /** Test seam for deterministic unit testing without live HTTP. */
+  fetchOverride?: (checkpoints: Map<string, string | null>) => Promise<{ items: OpportunityInput[]; results: SourceResult[] }>;
 };
 
+type SyncCheckpointRow = {
+  source_id: string;
+  phase: string;
+  cursor: string | null;
+  last_success_at: string | null;
+  last_good_count: number;
+};
+
+async function loadSyncCheckpoints(admin: SupabaseClient, sourceNames: string[]): Promise<Map<string, SyncCheckpointRow>> {
+  const map = new Map<string, SyncCheckpointRow>();
+  if (!sourceNames.length) return map;
+  try {
+    const { data, error } = await admin
+      .from("sync_checkpoints")
+      .select("source_id, phase, cursor, last_success_at, last_good_count")
+      .in("source_id", sourceNames)
+      .eq("phase", "fetch");
+    if (error || !Array.isArray(data)) return map;
+    for (const row of data as SyncCheckpointRow[]) {
+      if (row.source_id) map.set(row.source_id, row);
+    }
+  } catch {
+    // Gracefully return empty map when sync_checkpoints is absent in unit mocks.
+  }
+  return map;
+}
+
+async function upsertSyncCheckpoint(
+  admin: SupabaseClient,
+  row: { source_id: string; phase: "fetch"; cursor: string | null; last_success_at: string | null; last_good_count: number; updated_at: string },
+): Promise<void> {
+  try {
+    const { error } = await admin.from("sync_checkpoints").upsert(row, { onConflict: "source_id,phase" });
+    if (error) console.warn(`sync: checkpoint upsert failed for ${row.source_id}:`, error.message);
+  } catch {
+    // Ignore in minimal unit test mocks that do not implement sync_checkpoints writes.
+  }
+}
+
+async function loadSeenHashesBySource(admin: SupabaseClient, sourceNames: string[]): Promise<Map<string, Set<string>>> {
+  const map = new Map<string, Set<string>>();
+  if (!sourceNames.length) return map;
+  try {
+    const cutoff7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const { data, error } = await admin
+      .from("seen_urls")
+      .select("source_id, url_hash, last_status, last_seen_at")
+      .in("source_id", sourceNames)
+      .gte("last_seen_at", cutoff7d);
+    if (error || !Array.isArray(data)) return map;
+    for (const row of data as Array<{ source_id: string; url_hash: string; last_status: string; last_seen_at: string }>) {
+      // Cache past/irrelevant/blocked/disallowed URLs so they aren't re-crawled; keep active `ok` events fresh.
+      if (row.last_status === "ok") continue;
+      if (!map.has(row.source_id)) map.set(row.source_id, new Set());
+      map.get(row.source_id)!.add(row.url_hash);
+    }
+  } catch {
+    // Gracefully skip in minimal unit test mocks.
+  }
+  return map;
+}
+
+async function upsertSeenUrls(
+  admin: SupabaseClient,
+  sourceId: string,
+  entries: NonNullable<SourceResult["seenUrls"]>,
+  nowIso: string,
+): Promise<void> {
+  if (!entries.length) return;
+  try {
+    const rows = entries.map((e) => ({
+      source_id: sourceId,
+      url_hash: urlHash(e.url),
+      canonical_url: canonicalizeUrl(e.url) || e.url,
+      last_seen_at: nowIso,
+      last_status: e.status,
+    }));
+    for (let i = 0; i < rows.length; i += 200) {
+      await admin.from("seen_urls").upsert(rows.slice(i, i + 200), { onConflict: "source_id,url_hash" });
+    }
+  } catch {
+    // Gracefully skip in minimal unit test mocks.
+  }
+}
+
 /**
- * Incremental, diff-only opportunity sync:
- *  - Existing opportunities already in the DB are NEVER overwritten or re-sent to Gemini;
- *    we only touch `updated_at` so portal-removal tracking knows they are still active.
- *  - Brand-new opportunities ONLY are passed through Gemini (fixed-syntax structured JSON
- *    requirements & eligibility rules) and inserted into `opportunities.description`.
- *  - Opportunities removed from their source portal or past deadline/ends_at are deleted.
+ * Phase 1 (fetch):
+ *  - Fetches sources, filters tech/category rules, and collapses cross-source duplicates.
+ *  - Computes source_hash: unchanged rows only get a last_seen_at/updated_at heartbeat;
+ *    new or changed rows update all fetcher fields immediately and mark enrichment_source = 'pending'.
+ *  - Guards pruning against degraded/empty upstream responses (<20% of last good count).
  */
-export async function syncOpportunities(admin: SupabaseClient, tierOrOpts: Tier | SyncOptions = "all") {
+function readableSourceDescription(row: Pick<Opportunity, "description" | "source_description">): string | null {
+  if (row.source_description && row.source_description.trim()) return row.source_description;
+  const parsed = parseStructuredDescription(row.description);
+  if (parsed) return structuredToReadableText(parsed);
+  return row.description;
+}
+
+/** Best-effort reassignment of user references before deleting a cross-source duplicate loser. */
+async function reassignDuplicateReferences(admin: SupabaseClient, loserId: string, winnerId: string): Promise<boolean> {
+  try {
+    const { data: saved, error: savedErr } = await admin.from("saved_opportunities").select("user_id, status").eq("opportunity_id", loserId);
+    if (savedErr) throw savedErr;
+    if (saved?.length) {
+      const { error } = await admin.from("saved_opportunities").upsert(
+        saved.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, status: r.status })),
+        { onConflict: "user_id,opportunity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    const { data: matches, error: matchesErr } = await admin.from("user_matches").select("user_id, score, reasons").eq("opportunity_id", loserId);
+    if (matchesErr) throw matchesErr;
+    if (matches?.length) {
+      const { error } = await admin.from("user_matches").upsert(
+        matches.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, score: r.score, reasons: r.reasons })),
+        { onConflict: "user_id,opportunity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    const { data: notifs, error: notifsErr } = await admin.from("notifications").select("user_id, type, title, body").eq("opportunity_id", loserId);
+    if (notifsErr) throw notifsErr;
+    if (notifs?.length) {
+      const { error } = await admin.from("notifications").upsert(
+        notifs.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, type: r.type, title: r.title, body: r.body })),
+        { onConflict: "user_id,opportunity_id,type", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    const { data: insights, error: insightsErr } = await admin.from("ai_insights").select("user_id, content").eq("opportunity_id", loserId);
+    if (insightsErr) throw insightsErr;
+    if (insights?.length) {
+      const { error } = await admin.from("ai_insights").upsert(
+        insights.map((r) => ({ user_id: r.user_id, opportunity_id: winnerId, content: r.content })),
+        { onConflict: "user_id,opportunity_id", ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    }
+    return true;
+  } catch (e) {
+    console.warn(`sync: failed to reassign references for duplicate ${loserId}:`, e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | SyncOptions = "all") {
   const opts: SyncOptions = typeof tierOrOpts === "string" ? { tier: tierOrOpts } : tierOrOpts;
   const tier: Tier = opts.tier ?? "all";
   const pruneMode = opts.pruneMode ?? "window";
+  const parallel = opts.parallel ?? process.env.SYNC_PARALLEL !== "false";
 
   const { data: run } = await admin.from("sync_runs").insert({}).select("id").single();
-  const { items, results } = await fetchAllSources(tier, opts.sources);
+  const targetSources = sourceNamesFor(tier, opts.sources);
+  const [lastGoodCounts, checkpointMap, seenHashesBySource] = await Promise.all([
+    loadLastGoodCounts(admin),
+    loadSyncCheckpoints(admin, targetSources),
+    loadSeenHashesBySource(admin, targetSources),
+  ]);
+  const cursorBySource = new Map<string, string | null>(
+    targetSources.map((s) => [s, checkpointMap.get(s)?.cursor ?? null]),
+  );
 
-  // Check each listing's category against what its source may publish (see source-categories.ts).
+  const { items, results } = opts.fetchOverride
+    ? await opts.fetchOverride(cursorBySource)
+    : await fetchAllSources(tier, opts.sources, {
+        parallel,
+        concurrency: opts.concurrency,
+        routeBudgetMs: opts.routeBudgetMs,
+        checkpoints: cursorBySource,
+        seenHashesBySource,
+      });
+
   const fixed: string[] = [];
   const checked = items.flatMap((i) => {
     if (JOB_BOARDS.has(i.source) && !isTechRole(i.title)) return [];
@@ -91,75 +300,169 @@ export async function syncOpportunities(admin: SupabaseClient, tierOrOpts: Tier 
   });
   if (fixed.length) console.warn(`sync: corrected ${fixed.length} categories`, fixed.slice(0, 20));
 
-  // De-duplicate within the newly fetched batch.
-  const dedupedBatch = [...new Map(checked.map((i) => [`${i.source}:${i.external_id}`, i])).values()];
+  // Within-source dedup then cross-source dedup
+  const withinSourceDeduped = [...new Map(checked.map((i) => [`${i.source}:${i.external_id}`, i])).values()];
+  const dedupedBatch = dedupeCrossSource(withinSourceDeduped);
   const fetchedSources = results.map((r) => r.source);
-
-  // Load existing rows so we NEVER overwrite or re-enrich already stored opportunities.
   const existingMap = await loadExistingBySource(admin, fetchedSources);
 
-  const seenExistingIds: string[] = [];
+  // Count existing DB rows per source as a fallback baseline when sync_runs has no history yet.
+  const existingCountBySource = new Map<string, number>();
+  for (const row of existingMap.values()) {
+    existingCountBySource.set(row.source, (existingCountBySource.get(row.source) ?? 0) + 1);
+  }
+
+  const heartbeatUpdates: Array<{ id: string; data: Record<string, unknown> }> = [];
+  const seenExistingSet = new Set<string>();
   const fetchedKeysBySource = new Map<string, Set<string>>();
-  const brandNewItems: OpportunityInput[] = [];
+  const upsertRows: Record<string, unknown>[] = [];
+  const insertedBySource = new Map<string, number>();
+  const updatedBySource = new Map<string, number>();
   const nowIso = new Date().toISOString();
 
   for (const item of dedupedBatch) {
     const key = `${item.source}:${item.external_id}`;
     if (!fetchedKeysBySource.has(item.source)) fetchedKeysBySource.set(item.source, new Set());
     fetchedKeysBySource.get(item.source)!.add(item.external_id);
+    for (const ref of item.raw_sources ?? []) {
+      if (!fetchedKeysBySource.has(ref.source)) fetchedKeysBySource.set(ref.source, new Set());
+      fetchedKeysBySource.get(ref.source)!.add(ref.external_id);
+    }
 
+    const costKind = deriveCostKind(item);
+    const deadlineState = deriveDeadlineState(item);
+    const openToPakistan = deriveOpenToPakistan(item);
+    const canonicalKey = item.canonical_key ?? computeCanonicalKey(item);
+    const itemDedupeKeys = item.dedupe_keys?.length ? item.dedupe_keys : canonicalKeys(item);
+    const rawSources = item.raw_sources ?? [{ source: item.source, external_id: item.external_id, url: item.url }];
+    const sourceHash = computeSourceHash({ ...item, cost_kind: costKind });
     const existing = existingMap.get(key);
+
     if (existing) {
-      // Already in DB: DO NOT replace description or call Gemini again!
-      seenExistingIds.push(existing.id);
+      seenExistingSet.add(existing.id);
+      if (existing.source_hash === sourceHash) {
+        heartbeatUpdates.push({
+          id: existing.id,
+          data: {
+            last_seen_at: nowIso,
+            updated_at: nowIso,
+            canonical_key: canonicalKey,
+            dedupe_keys: itemDedupeKeys,
+            raw_sources: rawSources,
+            source_description: item.description ?? null,
+          },
+        });
+        continue;
+      }
+      updatedBySource.set(item.source, (updatedBySource.get(item.source) ?? 0) + 1);
     } else {
-      // Never spend a Gemini call on a listing whose deadline or end date already passed.
       if ((item.deadline && item.deadline < nowIso) || (item.ends_at && item.ends_at < nowIso)) {
         continue;
       }
-      brandNewItems.push(item);
+      insertedBySource.set(item.source, (insertedBySource.get(item.source) ?? 0) + 1);
+    }
+
+    const fallbackStructured = mergeFetcherOverGemini(
+      { ...item, cost_kind: costKind, open_to_pakistan: openToPakistan },
+      buildFallbackStructuredDescription({
+        category: item.category,
+        title: item.title,
+        organization: item.organization,
+        description: item.description,
+        location: item.location,
+        is_remote: item.is_remote,
+        is_free: item.is_free,
+        reward: item.reward,
+        tags: item.tags,
+        details: item.details,
+      }),
+    );
+
+    const rest = { ...item };
+    delete rest.details;
+    upsertRows.push({
+      ...rest,
+      ends_at: item.ends_at ?? null,
+      cost_kind: costKind,
+      deadline_state: deadlineState,
+      open_to_pakistan: openToPakistan,
+      canonical_key: canonicalKey,
+      dedupe_keys: itemDedupeKeys,
+      source_hash: sourceHash,
+      source_description: item.description ?? null,
+      last_seen_at: nowIso,
+      updated_at: nowIso,
+      enrichment_source: "pending",
+      raw_sources: rawSources,
+      description: serializeStructuredDescription(fallbackStructured),
+    });
+  }
+
+  for (const hb of heartbeatUpdates) {
+    const { error } = await admin.from("opportunities").update(hb.data).eq("id", hb.id);
+    if (error) console.warn("sync: heartbeat update failed:", error.message);
+  }
+
+  for (let i = 0; i < upsertRows.length; i += 100) {
+    const chunk = upsertRows.slice(i, i + 100);
+    const { error } = await admin
+      .from("opportunities")
+      .upsert(chunk, { onConflict: "source,external_id", ignoreDuplicates: false });
+    if (error) throw new Error(`Upsert opportunities failed: ${error.message}`);
+  }
+
+  // Delete cross-source duplicate losers in DB that share dedupe_keys with a winner.
+  let removedCount = 0;
+  const winnerByComposite = new Map<string, { dedupeKeys: string[] }>();
+  const allWinnerKeys = new Set<string>();
+  for (const item of dedupedBatch) {
+    const keys = item.dedupe_keys?.length ? item.dedupe_keys : canonicalKeys(item);
+    if (!keys.length) continue;
+    winnerByComposite.set(`${item.source}:${item.external_id}`, { dedupeKeys: keys });
+    for (const k of keys) allWinnerKeys.add(k);
+  }
+  if (allWinnerKeys.size > 0) {
+    const keyList = [...allWinnerKeys];
+    const overlapping: Array<{ id: string; source: string; external_id: string; dedupe_keys?: string[] }> = [];
+    for (let i = 0; i < keyList.length; i += 100) {
+      const { data: overlapRows } = await admin
+        .from("opportunities")
+        .select("id, source, external_id, dedupe_keys")
+        .overlaps("dedupe_keys", keyList.slice(i, i + 100));
+      if (overlapRows?.length) {
+        overlapping.push(...(overlapRows as Array<{ id: string; source: string; external_id: string; dedupe_keys?: string[] }>));
+      }
+    }
+    const keyToWinnerId = new Map<string, string>();
+    for (const [composite, winnerMeta] of winnerByComposite) {
+      const existingWinner = existingMap.get(composite);
+      if (existingWinner) {
+        for (const k of winnerMeta.dedupeKeys) keyToWinnerId.set(k, existingWinner.id);
+      }
+    }
+    for (const row of overlapping) {
+      const composite = `${row.source}:${row.external_id}`;
+      const winnerMeta = winnerByComposite.get(composite);
+      if (winnerMeta) {
+        for (const k of winnerMeta.dedupeKeys) keyToWinnerId.set(k, row.id);
+      }
+    }
+    const loserIdsToDelete: string[] = [];
+    for (const row of overlapping) {
+      const composite = `${row.source}:${row.external_id}`;
+      if (winnerByComposite.has(composite)) continue;
+      const winnerId = (row.dedupe_keys ?? []).map((k) => keyToWinnerId.get(k)).find(Boolean) ?? [...keyToWinnerId.values()][0];
+      if (!winnerId || winnerId === row.id) continue;
+      const ok = await reassignDuplicateReferences(admin, row.id, winnerId);
+      if (ok) loserIdsToDelete.push(row.id);
+    }
+    for (let i = 0; i < loserIdsToDelete.length; i += 200) {
+      await admin.from("opportunities").delete().in("id", loserIdsToDelete.slice(i, i + 200));
+      removedCount += Math.min(200, loserIdsToDelete.length - i);
     }
   }
 
-  // 1) Touch `updated_at` ONLY on existing live opportunities (never touching `description` or other fields).
-  const seenExistingSet = new Set(seenExistingIds);
-  for (let i = 0; i < seenExistingIds.length; i += 200) {
-    const chunk = seenExistingIds.slice(i, i + 200);
-    const { error } = await admin.from("opportunities").update({ updated_at: nowIso }).in("id", chunk);
-    if (error) console.warn("sync: heartbeat updated_at failed:", error.message);
-  }
-
-  // 2) Enrich ONLY brand-new opportunities in multi-item Gemini batches (10 items per Gemini call)
-  //    and persist each completed batch directly to the DB so progress is never lost on quota limits.
-  const batchSize = Math.max(1, Math.min(opts.batchSize ?? DEFAULT_GEMINI_BATCH_SIZE, 20));
-  let newInserted = 0;
-
-  const batchSummary = await enrichOpportunityBatch(brandNewItems, {
-    batchSize,
-    budgetMs: 170_000,
-    onBatchComplete: async (batchResults) => {
-      const rows = batchResults.map(({ item, enriched }) => {
-        const rest = { ...item };
-        delete rest.details;
-        return {
-          ...rest,
-          tags: enriched.enrichedTags,
-          description: enriched.descriptionJson,
-          ends_at: item.ends_at ?? null,
-        };
-      });
-      if (!rows.length) return;
-      // ignoreDuplicates: true guarantees we NEVER overwrite an existing opportunity even on race conditions.
-      const { error } = await admin
-        .from("opportunities")
-        .upsert(rows, { onConflict: "source,external_id", ignoreDuplicates: true });
-      if (error) throw new Error(`Insert new opportunities batch failed: ${error.message}`);
-      newInserted += rows.length;
-    },
-  });
-
-  // 3) Remove non-tech job-board rows saved earlier.
-  let removedCount = 0;
+  // Remove non-tech job-board rows saved earlier.
   const { data: jobRows } = await admin.from("opportunities").select("id, title").in("source", [...JOB_BOARDS]);
   const nonTech = (jobRows ?? []).filter((r) => !isTechRole(r.title)).map((r) => r.id as string);
   for (let i = 0; i < nonTech.length; i += 200) {
@@ -167,10 +470,18 @@ export async function syncOpportunities(admin: SupabaseClient, tierOrOpts: Tier 
     removedCount += Math.min(200, nonTech.length - i);
   }
 
-  // 4) Drop rows from discontinued sources and curated entries removed from getCurated().
+  // Drop rows from discontinued sources & removed curated entries (degrade-guarded).
   await admin.from("opportunities").delete().not("source", "in", `(${Object.keys(SOURCES).join(",")})`);
-  const curatedOk = results.find((r) => r.source === "curated")?.ok;
-  if (curatedOk) {
+  const curatedResult = results.find((r) => r.source === "curated");
+  const curatedCheckpointBaseline = checkpointMap.get("curated")?.last_good_count;
+  const curatedBaseline =
+    (curatedCheckpointBaseline && curatedCheckpointBaseline > 0 ? curatedCheckpointBaseline : null) ??
+    lastGoodCounts.get("curated") ??
+    existingCountBySource.get("curated") ??
+    null;
+  const curatedPartial = Boolean(curatedResult?.partial || curatedResult?.nextCursor || curatedResult?.skippedReason);
+  const curatedDegraded = curatedResult && !curatedPartial ? isSourceDegraded(curatedResult.count, curatedBaseline) : false;
+  if (curatedResult?.ok && !curatedPartial && !curatedDegraded) {
     const liveCurated = fetchedKeysBySource.get("curated") ?? new Set<string>();
     const staleCuratedIds = [...existingMap.values()]
       .filter((r) => r.source === "curated" && !liveCurated.has(r.external_id))
@@ -181,82 +492,111 @@ export async function syncOpportunities(admin: SupabaseClient, tierOrOpts: Tier 
     }
   }
 
-  // 5) Drop listings removed from their portal (only for sources that succeeded this run).
+  // Prune missing rows ONLY for full (non-resumed), complete, non-degraded, ok sources; persist resumable checkpoints.
   const now = Date.now();
+  const telemetry: FetchSourceTelemetry[] = [];
   for (const r of results) {
-    if (!r.ok || r.source === "curated") continue;
-    if (pruneMode === "immediate") {
-      const liveIds = fetchedKeysBySource.get(r.source) ?? new Set<string>();
-      const missingIds = [...existingMap.values()]
-        .filter((row) => row.source === r.source && !liveIds.has(row.external_id))
-        .map((row) => row.id);
-      for (let i = 0; i < missingIds.length; i += 200) {
-        await admin.from("opportunities").delete().in("id", missingIds.slice(i, i + 200));
-        removedCount += Math.min(200, missingIds.length - i);
-      }
-    } else {
-      const windowH = (TIERS.slow as readonly string[]).includes(r.source) ? 30 : 7;
-      const cutoffIso = new Date(now - windowH * 3_600_000).toISOString();
-      const staleIds = [...existingMap.values()]
-        .filter((row) => row.source === r.source && !seenExistingSet.has(row.id) && row.updated_at && row.updated_at < cutoffIso)
-        .map((row) => row.id);
-      if (staleIds.length) {
+    const skipNote = r.skippedReason ?? missingKeyReason(r.source);
+    const prevCheckpoint = checkpointMap.get(r.source);
+    const wasResumed = Boolean(cursorBySource.get(r.source));
+    const checkpointBaseline = prevCheckpoint && prevCheckpoint.last_good_count > 0 ? prevCheckpoint.last_good_count : null;
+    const baseline = checkpointBaseline ?? lastGoodCounts.get(r.source) ?? existingCountBySource.get(r.source) ?? null;
+    const isPartial = Boolean(r.partial || r.nextCursor);
+    // Resumed tail runs only contain the remaining pages, so they must neither trigger degrade false-alarms nor prune earlier pages.
+    const degraded = r.ok && !isPartial && !wasResumed && !skipNote ? isSourceDegraded(r.count, baseline) : false;
+    let pruned = 0;
+
+    if (r.ok && !isPartial && !wasResumed && !degraded && !skipNote && r.source !== "curated") {
+      if (pruneMode === "immediate") {
+        const liveIds = fetchedKeysBySource.get(r.source) ?? new Set<string>();
+        const missingIds = [...existingMap.values()]
+          .filter((row) => row.source === r.source && !liveIds.has(row.external_id))
+          .map((row) => row.id);
+        for (let i = 0; i < missingIds.length; i += 200) {
+          await admin.from("opportunities").delete().in("id", missingIds.slice(i, i + 200));
+          pruned += Math.min(200, missingIds.length - i);
+        }
+      } else {
+        const windowH = (TIERS.slow as readonly string[]).includes(r.source) ? 30 : 7;
+        const cutoffIso = new Date(now - windowH * 3_600_000).toISOString();
+        const staleIds = [...existingMap.values()]
+          .filter((row) => row.source === r.source && !seenExistingSet.has(row.id) && row.updated_at && row.updated_at < cutoffIso)
+          .map((row) => row.id);
         for (let i = 0; i < staleIds.length; i += 200) {
           await admin.from("opportunities").delete().in("id", staleIds.slice(i, i + 200));
-          removedCount += Math.min(200, staleIds.length - i);
+          pruned += Math.min(200, staleIds.length - i);
         }
+        await admin.from("opportunities").delete().eq("source", r.source).lt("updated_at", cutoffIso);
       }
-      // Also catch rows older than the window that weren't in existingMap for any reason.
-      await admin.from("opportunities").delete().eq("source", r.source).lt("updated_at", cutoffIso);
+      removedCount += pruned;
     }
+
+    if (r.ok && (!skipNote || r.skippedReason === "route_budget_deferred")) {
+      if (isPartial) {
+        await upsertSyncCheckpoint(admin, {
+          source_id: r.source,
+          phase: "fetch",
+          cursor: r.nextCursor ?? prevCheckpoint?.cursor ?? null,
+          last_success_at: prevCheckpoint?.last_success_at ?? null,
+          last_good_count: prevCheckpoint?.last_good_count ?? 0,
+          updated_at: nowIso,
+        });
+      } else {
+        const nextGoodCount =
+          !wasResumed && !degraded && r.count > 0
+            ? r.count
+            : Math.max(prevCheckpoint?.last_good_count ?? 0, wasResumed ? r.count : 0);
+        await upsertSyncCheckpoint(admin, {
+          source_id: r.source,
+          phase: "fetch",
+          cursor: null,
+          last_success_at: !degraded ? nowIso : (prevCheckpoint?.last_success_at ?? null),
+          last_good_count: nextGoodCount,
+          updated_at: nowIso,
+        });
+      }
+    }
+
+    if (r.seenUrls?.length) {
+      await upsertSeenUrls(admin, r.source, r.seenUrls, nowIso);
+    }
+
+    const telemetryEntry = { ...r };
+    delete telemetryEntry.seenUrls;
+    telemetry.push({
+      ...telemetryEntry,
+      inserted: insertedBySource.get(r.source) ?? 0,
+      updated: updatedBySource.get(r.source) ?? 0,
+      pruned,
+      degraded,
+      ...(skipNote ? { skippedReason: skipNote } : {}),
+    });
   }
 
-  // 6) Drop expired listings (deadline or ends_at passed > 3 days ago, or feed jobs older than 60 days).
+  // Drop expired listings (deadline or ends_at passed > 3 days ago, or feed jobs older than 60 days).
   const expiredCutoff = new Date(now - 3 * 86_400_000).toISOString();
   await admin.from("opportunities").delete().lt("deadline", expiredCutoff);
   await admin.from("opportunities").delete().lt("ends_at", expiredCutoff);
   await admin
     .from("opportunities")
     .delete()
-    .in("source", ["remotive", "arbeitnow"])
+    .in("source", [...JOB_BOARDS])
     .lt("posted_at", new Date(now - 60 * 86_400_000).toISOString());
 
-  // 7) Optional one-time backfill for legacy plain-text rows already in DB (never re-runs on Gemini JSON rows).
-  let backfillStats = {
-    scanned: 0,
-    updated: 0,
-    batchSize,
-    totalBatches: 0,
-    geminiApiCalls: 0,
-    geminiEnriched: 0,
-    fallbackEnriched: 0,
-    quotaStopped: false,
-  };
-  if (opts.backfill) {
-    backfillStats = await backfillLegacyDescriptions(admin, {
-      limit: opts.backfillLimit ?? 40,
-      batchSize,
-      includeFallback: opts.includeFallback ?? false,
-    });
-  }
+  const insertedCount = [...insertedBySource.values()].reduce((a, b) => a + b, 0);
+  const updatedCount = [...updatedBySource.values()].reduce((a, b) => a + b, 0);
 
   const summary = {
     tier,
     pruneMode,
     fetched: dedupedBatch.length,
-    existingSkipped: seenExistingIds.length,
-    newInserted,
-    upserted: newInserted, // backward-compatible alias
-    batchSize: batchSummary.batchSize,
-    totalBatches: batchSummary.totalBatches,
-    geminiApiCalls: batchSummary.geminiApiCalls,
-    geminiBatchesSucceeded: batchSummary.geminiBatchesSucceeded,
-    geminiEnriched: batchSummary.geminiEnriched,
-    fallbackEnriched: batchSummary.fallbackEnriched,
-    quotaStopped: batchSummary.quotaStopped,
+    existingSkipped: heartbeatUpdates.length,
+    insertedCount,
+    updatedCount,
+    newInserted: insertedCount,
+    upserted: insertedCount + updatedCount,
     removedCount,
-    backfill: backfillStats,
-    results,
+    results: telemetry,
   };
 
   if (run) {
@@ -269,23 +609,126 @@ export async function syncOpportunities(admin: SupabaseClient, tierOrOpts: Tier 
 }
 
 /**
- * One-time helper to upgrade legacy plain-text rows in `opportunities.description`
- * into the fixed structured JSON format. Never touches rows already enriched by Gemini.
+ * Phase 2 (enrich):
+ *  - Drains rows with enrichment_source = 'pending' in bounded Gemini batches (<=10 per call).
+ *  - Fetcher-wins merge is applied automatically inside enrichOpportunityBatch -> finalizeStructured.
  */
+export async function syncEnrichPhase(
+  admin: SupabaseClient,
+  opts: { batchSize?: number; limit?: number; enrichBatchOverride?: typeof enrichOpportunityBatch } = {},
+) {
+  const batchSize = Math.max(1, Math.min(opts.batchSize ?? DEFAULT_GEMINI_BATCH_SIZE, 10));
+  const limit = Math.max(1, Math.min(opts.limit ?? 50, 200));
+
+  const { data, error } = await admin
+    .from("opportunities")
+    .select("*")
+    .eq("enrichment_source", "pending")
+    .order("last_seen_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(`Failed to load pending enrichment rows: ${error.message}`);
+
+  const rows = (data ?? []) as Opportunity[];
+  if (!rows.length) {
+    return {
+      pendingScanned: 0,
+      enrichedUpdated: 0,
+      batchSize,
+      totalBatches: 0,
+      geminiApiCalls: 0,
+      geminiBatchesSucceeded: 0,
+      geminiEnriched: 0,
+      fallbackEnriched: 0,
+      quotaStopped: false,
+    };
+  }
+
+  let enrichedUpdated = 0;
+  const runEnrichBatch = opts.enrichBatchOverride ?? enrichOpportunityBatch;
+  const batchSummary = await runEnrichBatch(
+    rows.map((row) => ({
+      id: row.id,
+      source: row.source,
+      category: row.category as Category,
+      title: row.title,
+      organization: row.organization,
+      description: readableSourceDescription(row),
+      location: row.location,
+      is_remote: row.is_remote,
+      is_free: row.is_free,
+      cost_kind: row.cost_kind,
+      open_to_pakistan: row.open_to_pakistan,
+      reward: row.reward,
+      tags: row.tags ?? [],
+    })),
+    {
+      batchSize,
+      budgetMs: 165_000,
+      onBatchComplete: async (batchResults) => {
+        for (const { item, enriched } of batchResults) {
+          const { error: upErr } = await admin
+            .from("opportunities")
+            .update({
+              description: enriched.descriptionJson,
+              tags: enriched.enrichedTags,
+              enrichment_source: enriched.usedGemini ? "gemini" : "rule_fallback",
+            })
+            .eq("id", item.id);
+          if (!upErr) enrichedUpdated++;
+        }
+      },
+    },
+  );
+
+  return {
+    pendingScanned: rows.length,
+    enrichedUpdated,
+    batchSize: batchSummary.batchSize,
+    totalBatches: batchSummary.totalBatches,
+    geminiApiCalls: batchSummary.geminiApiCalls,
+    geminiBatchesSucceeded: batchSummary.geminiBatchesSucceeded,
+    geminiEnriched: batchSummary.geminiEnriched,
+    fallbackEnriched: batchSummary.fallbackEnriched,
+    quotaStopped: batchSummary.quotaStopped,
+  };
+}
+
+/** Combined sync (backward-compatible entrypoint). */
+export async function syncOpportunities(admin: SupabaseClient, tierOrOpts: Tier | SyncOptions = "all") {
+  const opts: SyncOptions = typeof tierOrOpts === "string" ? { tier: tierOrOpts } : tierOrOpts;
+  const fetchRes = await syncFetchPhase(admin, opts);
+  const enrichRes = await syncEnrichPhase(admin, { batchSize: opts.batchSize });
+  let backfillStats = {
+    scanned: 0,
+    updated: 0,
+    batchSize: enrichRes.batchSize,
+    totalBatches: 0,
+    geminiApiCalls: 0,
+    geminiEnriched: 0,
+    fallbackEnriched: 0,
+    quotaStopped: false,
+  };
+  if (opts.backfill) {
+    backfillStats = await backfillLegacyDescriptions(admin, {
+      limit: opts.backfillLimit ?? 40,
+      batchSize: enrichRes.batchSize,
+      includeFallback: opts.includeFallback ?? false,
+    });
+  }
+  return { ...fetchRes, ...enrichRes, backfill: backfillStats };
+}
+
 export async function backfillLegacyDescriptions(
   admin: SupabaseClient,
   opts: { limit?: number; batchSize?: number; includeFallback?: boolean } = {},
 ) {
   const limit = Math.max(1, Math.min(opts.limit ?? 40, 1000));
-  const batchSize = Math.max(1, Math.min(opts.batchSize ?? DEFAULT_GEMINI_BATCH_SIZE, 20));
+  const batchSize = Math.max(1, Math.min(opts.batchSize ?? DEFAULT_GEMINI_BATCH_SIZE, 10));
   const includeFallback = opts.includeFallback ?? false;
 
   const candidates: Opportunity[] = [];
   for (let from = 0; candidates.length < limit; from += 500) {
-    const { data, error } = await admin
-      .from("opportunities")
-      .select("*")
-      .range(from, from + 499);
+    const { data, error } = await admin.from("opportunities").select("*").range(from, from + 499);
     if (error) throw error;
     const rows = (data ?? []) as Opportunity[];
     for (const row of rows) {
@@ -316,13 +759,16 @@ export async function backfillLegacyDescriptions(
   const batchSummary = await enrichOpportunityBatch(
     candidates.map((row) => ({
       id: row.id,
+      source: row.source,
       category: row.category as Category,
       title: row.title,
       organization: row.organization,
-      description: row.description,
+      description: readableSourceDescription(row),
       location: row.location,
       is_remote: row.is_remote,
       is_free: row.is_free,
+      cost_kind: row.cost_kind,
+      open_to_pakistan: row.open_to_pakistan,
       reward: row.reward,
       tags: row.tags ?? [],
     })),
@@ -336,6 +782,7 @@ export async function backfillLegacyDescriptions(
             .update({
               description: enriched.descriptionJson,
               tags: enriched.enrichedTags,
+              enrichment_source: enriched.usedGemini ? "gemini" : "rule_fallback",
             })
             .eq("id", item.id);
           if (!error) updated++;
@@ -362,9 +809,10 @@ async function loadActiveOpportunities(admin: SupabaseClient): Promise<Matchable
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("opportunities")
-      .select("id, category, title, organization, description, tags, location, is_remote, is_free, reward, starts_at, ends_at, deadline, posted_at")
+      .select("id, category, title, tags, location, is_remote, deadline, posted_at, open_to_pakistan")
       .or(`deadline.is.null,deadline.gt.${nowIso}`)
       .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
+      .neq("open_to_pakistan", "no")
       .range(from, from + 999);
     if (error) throw error;
     all.push(...(data as MatchableOpportunity[]));
@@ -373,7 +821,6 @@ async function loadActiveOpportunities(admin: SupabaseClient): Promise<Matchable
   return all;
 }
 
-/** Recompute stored matches for a user and create notifications for new strong matches. */
 export async function refreshMatchesForUser(
   admin: SupabaseClient,
   profile: Profile,
@@ -381,12 +828,12 @@ export async function refreshMatchesForUser(
 ) {
   const allowed = new Set(getAllowedCategories(profile.preferred_categories));
   const opps = (opportunities ?? (await loadActiveOpportunities(admin))).filter((o) => allowed.has(o.category));
-  const evaluate = buildMatcher(profile);
+  const score = buildMatcher(profile);
 
   const scored = opps
-    .map((o) => ({ o, eval: evaluate(o) }))
-    .filter((m) => m.eval.eligibility.status !== "ineligible" && m.eval.score >= MATCH_MIN)
-    .sort((a, b) => b.eval.score - a.eval.score)
+    .map((o) => ({ o, ...score(o) }))
+    .filter((m) => m.score >= MATCH_MIN && m.eligibility.status !== "ineligible")
+    .sort((a, b) => b.score - a.score)
     .slice(0, MAX_MATCHES);
 
   await admin.from("user_matches").delete().eq("user_id", profile.id);
@@ -394,8 +841,8 @@ export async function refreshMatchesForUser(
     const rows = scored.map((m) => ({
       user_id: profile.id,
       opportunity_id: m.o.id,
-      score: m.eval.score,
-      reasons: m.eval.reasons,
+      score: m.score,
+      reasons: m.reasons,
     }));
     for (let i = 0; i < rows.length; i += 500) {
       const { error } = await admin.from("user_matches").insert(rows.slice(i, i + 500));
@@ -403,18 +850,15 @@ export async function refreshMatchesForUser(
     }
   }
 
-  // Notify about the strongest strictly eligible matches (unique per user+opportunity, so no repeats).
-  const notify = scored
-    .filter((m) => m.eval.eligibility.status === "eligible" && m.eval.score >= NOTIFY_MIN)
-    .slice(0, 12);
+  const notify = scored.filter((m) => m.eligibility.status === "eligible" && m.score >= NOTIFY_MIN).slice(0, 12);
   if (notify.length) {
     await admin.from("notifications").upsert(
       notify.map((m) => ({
         user_id: profile.id,
         opportunity_id: m.o.id,
         type: "match",
-        title: `${m.eval.score}% match: ${m.o.title}`,
-        body: m.eval.reasons[0] ?? null,
+        title: `${m.score}% match: ${m.o.title}`,
+        body: m.reasons[0] ?? null,
       })),
       { onConflict: "user_id,opportunity_id,type", ignoreDuplicates: true },
     );

@@ -121,8 +121,8 @@ async function loadRobots(origin: string): Promise<Robots> {
   return p;
 }
 
-/** Serialise requests per host and keep the required gap between them. */
-async function paced<T>(host: string, gapMs: number, run: () => Promise<T>): Promise<T> {
+/** Serialise requests per host and keep at least `gapMs` between the end of one and the start of the next. */
+export async function paceHost<T>(host: string, gapMs: number, run: () => Promise<T>): Promise<T> {
   const prev = hostQueue.get(host) ?? Promise.resolve();
   let release!: () => void;
   const mine = new Promise<void>((r) => (release = r));
@@ -138,10 +138,19 @@ async function paced<T>(host: string, gapMs: number, run: () => Promise<T>): Pro
   }
 }
 
-function looksLikeChallenge(res: Response, body: string): boolean {
+/** Test-only helper to clear per-host queues and timestamps between unit tests. */
+export function resetPolitePacingForTests(): void {
+  hostQueue.clear();
+  lastHit.clear();
+}
+
+export function looksLikeChallenge(res: Response, body: string): boolean {
   if (res.headers.get("cf-mitigated") === "challenge") return true;
-  if (res.status === 403 || res.status === 429 || res.status === 503) {
-    return /just a moment|cf-chl|challenge-platform|attention required|captcha/i.test(body) || res.status !== 503;
+  if (res.status === 403 || res.status === 429) {
+    return /just a moment|cf-chl|challenge-platform|attention required|captcha/i.test(body) || res.status === 403 || res.status === 429;
+  }
+  if (res.status === 503) {
+    return /just a moment|cf-chl|challenge-platform|attention required|captcha/i.test(body);
   }
   return false;
 }
@@ -162,7 +171,7 @@ export async function politeText(url: string, opts: PoliteOptions = {}): Promise
     if (!isAllowed(robots, u.pathname + u.search)) throw new DisallowedError(url);
     gap = Math.max(gap, robots.crawlDelayMs ?? 0);
   }
-  return paced(u.host, gap, async () => {
+  return paceHost(u.host, gap, async () => {
     const res = await fetch(url, {
       headers: { "User-Agent": BOT_UA, Accept: opts.accept ?? "text/html,application/json;q=0.9", ...opts.headers },
       signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),

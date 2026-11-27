@@ -3,7 +3,7 @@ import { composeDescription, factDetails } from "../details";
 import { extractTags } from "../skills";
 import { stripHtml } from "../utils";
 import { isJunkTitle, pakistanPlace, pakistanTags } from "./pakistan";
-import { politeJSON } from "./polite";
+import { asArray, defaultFetchJson, pastBudget, safeHttpUrl, type FetchJson } from "./util";
 
 /*
  * Devpost: the public JSON its own listing page uses. robots.txt: "User-agent: * / Disallow:"
@@ -39,6 +39,59 @@ type Page = { hackathons: DevpostHackathon[]; meta: { total_count: number; per_p
 
 const BASE = "https://devpost.com/api/hackathons?status[]=upcoming&status[]=open";
 const PK_SEARCHES = ["Pakistan", "Lahore", "Karachi", "Islamabad", "Rawalpindi", "Peshawar", "Quetta", "Multan", "Faisalabad"];
+/** One source may not consume the whole serverless route; partial results beat none. */
+const DEFAULT_SOURCE_BUDGET_MS = 150_000;
+
+export async function fetchDevpost(maxPages = 12, opts: { fetchJSON?: FetchJson; budgetMs?: number } = {}): Promise<OpportunityInput[]> {
+  const fetchJSON = opts.fetchJSON ?? defaultFetchJson;
+  const budgetMs = opts.budgetMs ?? DEFAULT_SOURCE_BUDGET_MS;
+  const startedAt = Date.now();
+  const out = new Map<string, OpportunityInput>();
+
+  for (let page = 1; page <= maxPages; page++) {
+    if (pastBudget(startedAt, budgetMs)) break;
+    let data: Page | undefined;
+    try {
+      data = (await fetchJSON(`${BASE}&page=${page}`)) as Page;
+    } catch (e) {
+      if (page === 1) throw e;
+      // A failed later global page keeps the pages already parsed; the source is partial, not gone.
+      console.warn(`devpost: global page ${page} failed; keeping ${out.size} results from earlier pages`);
+      break;
+    }
+    const hackathons = asArray<DevpostHackathon>(data?.hackathons);
+    for (const h of hackathons) {
+      if (!h.title?.trim() || !safeHttpUrl(h.url)) continue;
+      if (!keep(h)) continue;
+      const loc = h.displayed_location?.location ?? "";
+      out.set(String(h.id), toInput(h, /online/i.test(loc) ? null : pakistanPlace(loc)));
+    }
+    const total = data?.meta?.total_count ?? 0;
+    const perPage = data?.meta?.per_page ?? 25;
+    if (page * perPage >= total) break;
+  }
+
+  for (const q of PK_SEARCHES) {
+    if (pastBudget(startedAt, budgetMs)) break;
+    let data: Page | undefined;
+    try {
+      data = (await fetchJSON(`${BASE}&challenge_type[]=in-person&search=${encodeURIComponent(q)}`)) as Page;
+    } catch {
+      // One failed in-person search must not drop the global results already collected.
+      console.warn(`devpost: in-person search "${q}" failed; continuing with the remaining searches`);
+      continue;
+    }
+    const hackathons = asArray<DevpostHackathon>(data?.hackathons);
+    for (const h of hackathons) {
+      if (!h.title?.trim() || !safeHttpUrl(h.url)) continue;
+      if (!keep(h)) continue;
+      const place = pakistanPlace(h.displayed_location?.location, h.organization_name);
+      if (place) out.set(String(h.id), toInput(h, place));
+    }
+  }
+
+  return [...out.values()];
+}
 
 /**
  * Devpost date strings -> [start, end] (UTC):
@@ -47,7 +100,7 @@ const PK_SEARCHES = ["Pakistan", "Lahore", "Karachi", "Islamabad", "Rawalpindi",
 export function parsePeriod(s: string): [Date | null, Date | null] {
   const m = s
     .trim()
-    .match(/^([A-Za-z]{3}) (\d{1,2})(?:, (\d{4}))?(?: - (?:([A-Za-z]{3}) )?(\d{1,2}), (\d{4}))?$/);
+    .match(/^([A-Za-z]{3}) (\d{1,2})(?:, (\d{4}))?(?: ?[–-] ?(?:([A-Za-z]{3}) )?(\d{1,2}), (\d{4}))?$/);
   if (!m) return [null, null];
   const [, sm, sd, sy, em, ed, ey] = m;
   if (!ed) {
@@ -83,7 +136,7 @@ function audienceClueFromTitle(title: string): string | null {
 
 function toInput(h: DevpostHackathon, pkPlace: string | null): OpportunityInput {
   const [start, end] = parsePeriod(h.submission_period_dates);
-  const themes = h.themes.map((t) => t.name);
+  const themes = asArray<{ id: number; name: string }>(h.themes).map((t) => t.name);
   const location = h.displayed_location?.location ?? "Online";
   const prize = stripHtml(h.prize_amount).replace(/\$\s+/, "$");
   const isOnline = /online/i.test(location);
@@ -160,29 +213,4 @@ function toInput(h: DevpostHackathon, pkPlace: string | null): OpportunityInput 
 
 function keep(h: DevpostHackathon): boolean {
   return !h.invite_only && !isJunkTitle(h.title);
-}
-
-export async function fetchDevpost(maxPages = 12): Promise<OpportunityInput[]> {
-  const out = new Map<string, OpportunityInput>();
-
-  for (let page = 1; page <= maxPages; page++) {
-    const data = await politeJSON<Page>(`${BASE}&page=${page}`);
-    for (const h of data.hackathons) {
-      if (!keep(h)) continue;
-      const loc = h.displayed_location?.location ?? "";
-      out.set(String(h.id), toInput(h, /online/i.test(loc) ? null : pakistanPlace(loc)));
-    }
-    if (page * data.meta.per_page >= data.meta.total_count) break;
-  }
-
-  for (const q of PK_SEARCHES) {
-    const data = await politeJSON<Page>(`${BASE}&challenge_type[]=in-person&search=${encodeURIComponent(q)}`);
-    for (const h of data.hackathons) {
-      if (!keep(h)) continue;
-      const place = pakistanPlace(h.displayed_location?.location, h.organization_name);
-      if (place) out.set(String(h.id), toInput(h, place));
-    }
-  }
-
-  return [...out.values()];
 }

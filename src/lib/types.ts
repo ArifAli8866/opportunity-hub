@@ -13,6 +13,12 @@ export const CATEGORIES = [
 
 export type Category = (typeof CATEGORIES)[number];
 
+export type CostKind = "free_programme" | "free_to_apply" | "paid" | "unknown";
+export type DeadlineState = "dated" | "rolling" | "check_source" | "closed_season";
+export type EnrichmentSource = "pending" | "gemini" | "rule_fallback";
+export type OpenToPakistan = "yes" | "no" | "unknown";
+export type RawSourceRef = { source: string; external_id: string; url: string };
+
 export type Opportunity = {
   id: string;
   source: string;
@@ -21,11 +27,23 @@ export type Opportunity = {
   title: string;
   organization: string | null;
   description: string | null;
+  /** Raw description text from the upstream fetcher, preserved across Gemini enrichment. */
+  source_description?: string | null;
   url: string;
   logo_url: string | null;
   location: string | null;
   is_remote: boolean;
   is_free: boolean;
+  cost_kind?: CostKind;
+  deadline_state?: DeadlineState;
+  source_hash?: string | null;
+  last_seen_at?: string | null;
+  canonical_key?: string | null;
+  /** Every dedupe key this row matched on (canonical URL and/or title+org+start day). */
+  dedupe_keys?: string[];
+  enrichment_source?: EnrichmentSource;
+  open_to_pakistan?: OpenToPakistan;
+  raw_sources?: RawSourceRef[];
   reward: string | null;
   tags: string[];
   starts_at: string | null;
@@ -34,10 +52,11 @@ export type Opportunity = {
   deadline: string | null;
   posted_at: string | null;
   created_at: string;
+  updated_at?: string;
 };
 
 /** Shape produced by source fetchers before it hits the DB. */
-export type OpportunityInput = Omit<Opportunity, "id" | "created_at" | "ends_at"> & {
+export type OpportunityInput = Omit<Opportunity, "id" | "created_at" | "ends_at" | "updated_at"> & {
   ends_at?: string | null;
   /**
    * Facts a fetcher read from the source (src/lib/details.ts). Not a column: the sync writes

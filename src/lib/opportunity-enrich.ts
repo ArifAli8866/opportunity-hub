@@ -7,6 +7,7 @@ import {
   type EnrichableInput,
   type StructuredOpportunityDescription,
 } from "./opportunity-schema";
+import { mergeFetcherOverGemini } from "./opportunity-trust";
 
 export const DEFAULT_GEMINI_BATCH_SIZE = 10;
 const DEFAULT_BATCH_DELAY_MS = 1_500;
@@ -23,7 +24,7 @@ function finalizeStructured(
   structured: StructuredOpportunityDescription,
   usedGemini: boolean,
 ): EnrichedResult {
-  let finalData = structured;
+  let finalData = mergeFetcherOverGemini(input, structured);
   // Guarantee cards always have crisp highlights if Gemini returned fewer than 2.
   if (usedGemini && finalData.highlights.length < 2 && input.details?.points?.length) {
     const merged = [...finalData.highlights];

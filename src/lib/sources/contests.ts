@@ -1,5 +1,6 @@
 import type { OpportunityInput } from "../types";
 import { composeDescription, factDetails } from "../details";
+import { asArray, defaultFetchJson, pastBudget, type FetchJson } from "./util";
 import { politeJSON } from "./polite";
 
 /*
@@ -21,11 +22,20 @@ const hours = (sec: number) => {
   return h >= 24 ? `${Math.round(h / 24)} days` : `${+h.toFixed(1)} hours`;
 };
 
-export async function fetchCodeforces(): Promise<OpportunityInput[]> {
-  const data = await politeJSON<{
-    result: { id: number; name: string; type: string; phase: string; durationSeconds: number; startTimeSeconds?: number }[];
-  }>("https://codeforces.com/api/contest.list?gym=false", { robots: false });
-  return data.result
+export async function fetchCodeforces(opts: { fetchJSON?: FetchJson } = {}): Promise<OpportunityInput[]> {
+  const url = "https://codeforces.com/api/contest.list?gym=false";
+  const data = (opts.fetchJSON ? await opts.fetchJSON(url) : await politeJSON(url, { robots: false })) as {
+    result?: { id: number; name: string; type: string; phase: string; durationSeconds: number; startTimeSeconds?: number }[];
+  };
+  const contests = asArray<{
+    id: number;
+    name: string;
+    type: string;
+    phase: string;
+    durationSeconds: number;
+    startTimeSeconds?: number;
+  }>(data?.result);
+  return contests
     .filter((c) => c.phase === "BEFORE" && c.startTimeSeconds)
     .map((c) => {
       const start = new Date(c.startTimeSeconds! * 1000);
@@ -57,7 +67,7 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
             body: [
               `${c.type} scoring format · Duration: ${hours(c.durationSeconds)}${div ? ` · Division ${div}` : ""}`,
               "Individual competitive programming round — register on Codeforces before the contest starts.",
-              "Supported languages include C++, Python, Java, Rust, Go and more.",
+              "Typical languages: C++, Python, Java, Rust, Go and more.",
             ],
           },
         ]),
@@ -73,7 +83,7 @@ export async function fetchCodeforces(): Promise<OpportunityInput[]> {
             `Online · free · rated · ${hours(c.durationSeconds)}`,
             `${c.type} format${div ? ` · Division ${div}` : ""}`,
             div === "3" || div === "4" ? "Beginner friendly" : div === "1" ? "For high-rated contestants" : div === "2" ? "For intermediate contestants" : null,
-            "Languages: C++, Python, Java and more",
+            "Typical languages: C++, Python, Java and more",
           ],
           { format: "Online", duration: hours(c.durationSeconds) },
         ),
@@ -122,7 +132,7 @@ export function clistLink(href: string, host: string, fallback: string): string 
 
 const utc = (s: string) => new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 
-export async function fetchClist(): Promise<OpportunityInput[]> {
+export async function fetchClist(opts: { fetchJSON?: FetchJson } = {}): Promise<OpportunityInput[]> {
   const user = process.env.CLIST_USERNAME;
   const key = process.env.CLIST_API_KEY;
   if (!user || !key) {
@@ -136,12 +146,16 @@ export async function fetchClist(): Promise<OpportunityInput[]> {
     limit: "100",
     format: "json",
   });
-  const data = await politeJSON<{ objects: ClistContest[] }>(`https://clist.by/api/v4/contest/?${params}`, {
-    robots: false,
-    headers: { Authorization: `ApiKey ${user}:${key}` },
-  });
+  const url = `https://clist.by/api/v4/contest/?${params}`;
+  const data = (opts.fetchJSON
+    ? await opts.fetchJSON(url, { robots: false, headers: { Authorization: `ApiKey ${user}:${key}` } })
+    : await politeJSON<{ objects?: ClistContest[] }>(url, {
+        robots: false,
+        headers: { Authorization: `ApiKey ${user}:${key}` },
+      })) as { objects?: ClistContest[] };
 
-  return data.objects.flatMap((c) => {
+  const contests = asArray<ClistContest>(data?.objects);
+  return contests.flatMap((c) => {
     const meta = CLIST_RESOURCES[c.host];
     const start = utc(c.start);
     const end = utc(c.end);
@@ -236,20 +250,31 @@ function kaggleReward(r: string | undefined): string | null {
 const KAGGLE_PAGES = 5;
 /** Kaggle gives always-open practice competitions a placeholder deadline years away. */
 const PLACEHOLDER_DEADLINE_MS = 2 * 365 * 86_400_000;
+/** One source may not consume the whole serverless route; partial results beat none. */
+const DEFAULT_SOURCE_BUDGET_MS = 150_000;
 
-export async function fetchKaggle(): Promise<OpportunityInput[]> {
+export async function fetchKaggle(opts: { fetchJSON?: FetchJson; budgetMs?: number } = {}): Promise<OpportunityInput[]> {
   const auth = kaggleAuth();
   if (!auth) {
     console.info("kaggle: KAGGLE_API_TOKEN (or KAGGLE_USERNAME / KAGGLE_KEY) not set, skipping");
     return [];
   }
 
+  const fetchJSON: FetchJson = opts.fetchJSON ?? defaultFetchJson;
+  const budgetMs = opts.budgetMs ?? DEFAULT_SOURCE_BUDGET_MS;
+  const startedAt = Date.now();
   const out = new Map<string, OpportunityInput>();
   for (let page = 1; page <= KAGGLE_PAGES; page++) {
-    const list = await politeJSON<KaggleCompetition[]>(
-      `https://www.kaggle.com/api/v1/competitions/list?sortBy=latestDeadline&page=${page}`,
-      { robots: false, headers: { Authorization: auth } },
-    );
+    if (pastBudget(startedAt, budgetMs)) break;
+    let list: KaggleCompetition[];
+    try {
+      list = asArray<KaggleCompetition>(await fetchJSON(`https://www.kaggle.com/api/v1/competitions/list?sortBy=latestDeadline&page=${page}`, { headers: { Authorization: auth } }));
+    } catch (e) {
+      if (page === 1) throw e;
+      // A failed later page keeps the competitions already parsed; the source is partial, not gone.
+      console.warn(`kaggle: page ${page} failed; keeping ${out.size} competitions`);
+      break;
+    }
     if (!list.length) break;
 
     for (const c of list) {
