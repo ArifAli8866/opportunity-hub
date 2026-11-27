@@ -40,6 +40,17 @@ function hashKey(raw: string): string {
   return createHash("sha256").update(raw).digest("hex").slice(0, 32);
 }
 
+/** Single source of truth for the metadata-key payload used by both key helpers. */
+function metadataKeyParts(item: Pick<OpportunityInput, "title" | "organization" | "starts_at">): {
+  raw: string;
+  complete: boolean;
+} {
+  const title = normalizeText(item.title);
+  const organization = normalizeText(item.organization);
+  const startDay = item.starts_at ? item.starts_at.slice(0, 10) : "";
+  return { raw: `meta:${title}|${organization}|${startDay}`, complete: Boolean(title && organization && startDay) };
+}
+
 /**
  * Every deterministic key an item can be deduplicated on:
  * - canonical URL, when the URL is usable;
@@ -51,12 +62,8 @@ export function canonicalKeys(item: Pick<OpportunityInput, "url" | "title" | "or
   if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
     keys.push(hashKey(`url:${cleanUrl}`));
   }
-  const title = normalizeText(item.title);
-  const organization = normalizeText(item.organization);
-  const startDay = item.starts_at ? item.starts_at.slice(0, 10) : "";
-  if (title && organization && startDay) {
-    keys.push(hashKey(`meta:${title}|${organization}|${startDay}`));
-  }
+  const metadata = metadataKeyParts(item);
+  if (metadata.complete) keys.push(hashKey(metadata.raw));
   return keys;
 }
 
@@ -67,8 +74,7 @@ export function canonicalKeys(item: Pick<OpportunityInput, "url" | "title" | "or
 export function computeCanonicalKey(item: Pick<OpportunityInput, "url" | "title" | "organization" | "starts_at">): string {
   const primary = canonicalKeys(item)[0];
   if (primary) return primary;
-  const startDay = item.starts_at ? item.starts_at.slice(0, 10) : "";
-  return hashKey(`meta:${normalizeText(item.title)}|${normalizeText(item.organization)}|${startDay}`);
+  return hashKey(metadataKeyParts(item).raw);
 }
 
 /** Deterministic hash of raw fetcher fields + description to detect upstream changes. */
@@ -246,15 +252,33 @@ const FOREIGN_LOCATION_RE = new RegExp(
 );
 
 /**
- * Country rule for job-board location text. Job fetchers call this explicitly because
+ * Country/region rule for job-board location text. Job fetchers call this explicitly because
  * their location field is free text ("USA Only", "Worldwide", "Remote") rather than a place.
  * Pakistan wins over a foreign marker; "Remote"/"Online"/"Hybrid" alone stay unknown.
+ *
+ * Pakistan-inclusive regions ("South Asia", "Asia Pacific", "APAC") are open to Pakistani
+ * applicants even though they are foreign-only for other countries; mixed lists that include
+ * Pakistan ("India/Pakistan") are open too; "anywhere in <restricted region>" is a foreign-only
+ * pool, not a worldwide one.
  */
+const PAKISTAN_REGION_RE = /\b(south asia|asia pacific|apac|south asian|saarc|asia)\b/i;
+
+const RESTRICTED_ANYWHERE_RE =
+  /\banywhere\b[^.;]{0,60}\b(usa|u\.s\.a?|united states|uk|u\.k\.|united kingdom|europe|germany|france|spain|italy|netherlands|belgium|switzerland|austria|sweden|norway|denmark|finland|poland|portugal|greece|canada|china|japan|india|singapore|australia|brazil|mexico|argentina|israel|turkey|saudi arabia|united arab emirates|uae|us)\b/i;
+
 export function inferOpenToPakistanFromLocation(text: string | null | undefined): OpenToPakistan {
   const location = (text ?? "").trim();
   if (!location) return "unknown";
+  // Pakistan wins over a foreign marker; a mixed list that includes Pakistan stays open.
+  if (/\bpakistan\b|\bpk\b/i.test(location)) return "yes";
   if (pakistanPlace(location)) return "yes";
-  if (WORLDWIDE_LOCATION_RE.test(location)) return "yes";
+  if (PAKISTAN_REGION_RE.test(location)) return "yes";
+  const worldwide = WORLDWIDE_LOCATION_RE.test(location);
+  const anywhere = /\banywhere\b/i.test(location);
+  if (worldwide || anywhere) {
+    const restricted = anywhere && RESTRICTED_ANYWHERE_RE.test(location);
+    return restricted ? "no" : "yes";
+  }
   if (FOREIGN_LOCATION_RE.test(location) || /\bUS\b/.test(location)) return "no";
   return "unknown";
 }
@@ -357,7 +381,10 @@ export function mergeFetcherOverGemini(
   structured: StructuredOpportunityDescription,
 ): StructuredOpportunityDescription {
   const costKind = deriveCostKind(item);
-  const openPk = item.open_to_pakistan ?? (pakistanPlace(item.location) ? "yes" : undefined);
+  // Fetcher wins only on a decision: "yes" or "no". An unknown fetcher value keeps whatever
+  // structure the enriched description already concluded (e.g. curated text-derived eligibility).
+  const openPk: OpenToPakistan | undefined =
+    item.open_to_pakistan === "yes" || item.open_to_pakistan === "no" ? item.open_to_pakistan : pakistanPlace(item.location) ? "yes" : undefined;
 
   return {
     ...structured,

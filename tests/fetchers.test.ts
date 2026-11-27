@@ -76,6 +76,18 @@ describe("Epic A curated & polite & GDG fixes", () => {
     }
   });
 
+  it("curated programmes whose own text names Pakistan are open to Pakistan; explicit no stays", () => {
+    const items = getCurated();
+    const fulbright = items.find((i) => i.external_id === "fulbright");
+    assert.equal(fulbright?.open_to_pakistan, "yes");
+
+    const daadRise = items.find((i) => i.external_id === "daad-rise");
+    assert.equal(daadRise?.open_to_pakistan, "no");
+
+    const googleGen = items.find((i) => i.external_id === "google-gen");
+    assert.equal(googleGen?.open_to_pakistan, undefined);
+  });
+
   it("looksLikeChallenge does not treat a plain 503 outage as a bot challenge", () => {
     const plain503 = new Response("Service Unavailable", { status: 503 });
     assert.equal(looksLikeChallenge(plain503, "Service Unavailable"), false);

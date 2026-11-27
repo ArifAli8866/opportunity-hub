@@ -92,6 +92,56 @@ describe("opportunity-trust helpers", () => {
     assert.equal(result[0]!.canonical_key, computeCanonicalKey(rich));
   });
 
+  it("dedupeCrossSource unions transitively across URL and metadata keys", () => {
+    const a = baseItem({
+      source: "mlh",
+      external_id: "a",
+      url: "https://shared.example/event",
+      title: "Alpha Hack",
+      organization: "Org Alpha",
+      starts_at: "2026-12-01T00:00:00.000Z",
+      deadline: null,
+      description: "Short.",
+    });
+    const b = baseItem({
+      source: "devpost",
+      external_id: "b",
+      url: "https://shared.example/event/",
+      title: "Beta Hack",
+      organization: "Org Beta",
+      starts_at: "2026-12-02T00:00:00.000Z",
+      deadline: null,
+      description: "Short.",
+    });
+    const c = baseItem({
+      source: "devfest",
+      external_id: "c",
+      url: "https://other.example/event",
+      title: "Beta Hack",
+      organization: "Org Beta",
+      starts_at: "2026-12-02T00:00:00.000Z",
+      deadline: "2026-12-20T00:00:00.000Z",
+      description: "A".repeat(500),
+    });
+    const result = dedupeCrossSource([a, b, c]);
+    assert.equal(result.length, 1);
+    assert.equal(result[0]!.source, "devfest");
+    assert.deepEqual(
+      result[0]!.raw_sources?.map((r) => `${r.source}:${r.external_id}`).sort(),
+      ["devfest:c", "devpost:b", "mlh:a"],
+    );
+    assert.equal(result[0]!.dedupe_keys?.length, 4);
+  });
+
+  it("dedupeCrossSource keeps items with no usable key separate", () => {
+    const a = baseItem({ source: "curated", external_id: "keyless-a", url: "", starts_at: null });
+    const b = baseItem({ source: "curated", external_id: "keyless-b", url: "", starts_at: null });
+    const result = dedupeCrossSource([a, b]);
+    assert.equal(result.length, 2);
+    assert.deepEqual(result.map((item) => item.external_id).sort(), ["keyless-a", "keyless-b"]);
+    assert.ok(result.every((item) => item.dedupe_keys?.length === 0));
+  });
+
   it("dedupeCrossSource collapses same URL and keeps richer record + raw_sources", () => {
     const poor = baseItem({
       source: "mlh",
@@ -144,6 +194,26 @@ describe("opportunity-trust helpers", () => {
     assert.equal(inferOpenToPakistanFromLocation(null), "unknown");
   });
 
+  it("inferOpenToPakistanFromLocation treats Pakistan-inclusive regions as open", () => {
+    assert.equal(inferOpenToPakistanFromLocation("Asia"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("South Asia"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("Asia Pacific"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("APAC"), "yes");
+  });
+
+  it("inferOpenToPakistanFromLocation honors Pakistan in mixed-country text", () => {
+    assert.equal(inferOpenToPakistanFromLocation("India/Pakistan"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("India, Pakistan, Bangladesh"), "yes");
+  });
+
+  it("inferOpenToPakistanFromLocation does not treat region-restricted anywhere as worldwide", () => {
+    assert.equal(inferOpenToPakistanFromLocation("Anywhere in the US"), "no");
+    assert.equal(inferOpenToPakistanFromLocation("Anywhere in Europe"), "no");
+    assert.equal(inferOpenToPakistanFromLocation("Worldwide"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("Anywhere"), "yes");
+    assert.equal(inferOpenToPakistanFromLocation("Worldwide (except USA)"), "yes");
+  });
+
   it("deriveCostKind distinguishes free_to_apply jobs from free_programme courses", () => {
     assert.equal(deriveCostKind(baseItem({ source: "remotive", category: "jobs", is_free: true })), "free_to_apply");
     assert.equal(deriveCostKind(baseItem({ source: "arbeitnow", category: "internships", is_free: true })), "free_to_apply");
@@ -170,6 +240,14 @@ describe("opportunity-trust helpers", () => {
     const merged = mergeFetcherOverGemini(item, geminiPayload);
     assert.equal(merged.eligibility.open_to_pakistan, "no");
     assert.equal(merged.compensation.amount_text, "$10,000");
+  });
+
+  it("mergeFetcherOverGemini preserves the structured yes when the fetcher is unknown", () => {
+    const item = baseItem({ open_to_pakistan: "unknown" });
+    const geminiPayload = buildFallbackStructuredDescription(item);
+    geminiPayload.eligibility.open_to_pakistan = "yes";
+    const merged = mergeFetcherOverGemini(item, geminiPayload);
+    assert.equal(merged.eligibility.open_to_pakistan, "yes");
   });
 
   it("isSourceDegraded detects empty or <20% drops when last good count >= 5", () => {

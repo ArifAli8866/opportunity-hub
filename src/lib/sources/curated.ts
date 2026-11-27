@@ -89,6 +89,13 @@ const ITEMS: Curated[] = [
   { id: "picoctf", category: "competitions", title: "picoCTF", organization: "Carnegie Mellon University", description: "Free capture-the-flag cybersecurity competition and practice platform for students.", eligibility: "Practice gym is open worldwide to everyone; annual live competition prizes typically have separate US middle/high-school and college/general leaderboards.", requirements: "Free picoCTF account; solve cybersecurity challenges across web, crypto, forensics, reverse engineering and binary exploitation.", url: "https://picoctf.org/", location: "Online", remote: true, reward: "Prizes", extraTags: ["security", "beginner friendly"] },
 ];
 
+const PAKISTAN_NAME_RE = /\bpakistan\b|\bpk\b/i;
+
+/** True when the entry's own eligibility/description text names Pakistan/PK. */
+function textNamesPakistan(...texts: (string | undefined)[]): boolean {
+  return texts.some((t) => typeof t === "string" && PAKISTAN_NAME_RE.test(t));
+}
+
 function curatedDetails(i: Curated) {
   const fromDesc = proseDetails(i.description);
   const d = { ...proseDetails(`${i.description} ${i.eligibility}`), duration: fromDesc.duration };
@@ -135,7 +142,9 @@ export function getCurated(): OpportunityInput[] {
     is_free: i.free ?? true,
     cost_kind: i.free === false ? "paid" : "free_programme",
     deadline_state: "check_source",
-    open_to_pakistan: i.open_to_pakistan,
+    // No explicit country rule on the entry: read it from the entry's own eligibility text,
+    // and never invent "no" for programmes that do not name Pakistan.
+    open_to_pakistan: i.open_to_pakistan ?? (textNamesPakistan(i.eligibility, i.description) ? "yes" : undefined),
     reward: i.reward ?? null,
     tags: [...new Set([...extractTags(i.title, i.description, i.eligibility, i.requirements), ...(i.extraTags ?? [])])],
     // Facts read from the entry's own text and fields (level, funding, who it is for, cost).
