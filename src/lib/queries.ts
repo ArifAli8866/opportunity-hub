@@ -121,10 +121,12 @@ export async function listCategory(
     const { data, count, error } = await q.range(from, to);
     if (error) throw error;
     const total = count ?? (data?.length ?? 0);
-    const items: ScoredOpportunity[] = ((data ?? []) as Opportunity[]).map((o) => {
-      const evaluation = evaluate(o);
-      return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
-    });
+    const items: ScoredOpportunity[] = ((data ?? []) as Opportunity[])
+      .map((o) => {
+        const evaluation = evaluate(o);
+        return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
+      })
+      .filter((o) => o.evaluation?.eligibility.status !== "ineligible");
     return {
       total,
       page,
@@ -146,10 +148,12 @@ export async function listCategory(
     if (chunk.length < 1000) break;
   }
 
-  let rows: ScoredOpportunity[] = allRows.map((o) => {
-    const evaluation = evaluate(o);
-    return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
-  });
+  let rows: ScoredOpportunity[] = allRows
+    .map((o) => {
+      const evaluation = evaluate(o);
+      return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
+    })
+    .filter((o) => o.evaluation?.eligibility.status !== "ineligible");
 
   if (mode === "remote") {
     rows = rows.filter((o) => o.is_remote || /\b(remote|online|virtual|worldwide|global|anywhere)\b/i.test(o.location ?? ""));
