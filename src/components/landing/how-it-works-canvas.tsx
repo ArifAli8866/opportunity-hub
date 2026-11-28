@@ -262,7 +262,7 @@ function CanvasDesktop({ signedIn }: { signedIn: boolean }) {
   // Frame-rate independent easing: each frame closes a share of the remaining gap that depends on
   // elapsed time, so 60Hz and 120Hz screens move the same. TAU is the catch-up time constant:
   // smaller is snappier, larger is more floaty.
-  const TAU = 150;
+  const TAU = 260;
   const last = useRef(0);
   const animateTo = (val: number) => {
     target.current = clamp(val, 0, 1);
@@ -342,8 +342,8 @@ function CanvasDesktop({ signedIn }: { signedIn: boolean }) {
       // Normalise to pixels (line-based wheels report lines), then cap one event so a hard flick
       // can't leap more than about a step. A mouse notch and a trackpad swipe then feel alike.
       const px = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * 600 : e.deltaY;
-      const delta = Math.max(-90, Math.min(90, px));
-      animateTo(target.current + delta * 0.00085);
+      const delta = Math.max(-55, Math.min(55, px));
+      animateTo(target.current + delta * 0.00042);
       settleSoon();
       nudge.set(Math.sign(delta) * 7);
       animate(nudge, 0, { duration: 0.45, ease: EASE });

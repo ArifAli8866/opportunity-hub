@@ -379,7 +379,7 @@ function MatchConsole() {
           <div
             role="group"
             aria-label="Your skills. Tap to change"
-            className="mt-3 flex flex-wrap gap-1.5 max-sm:-mx-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-1 max-sm:pb-1"
+            className="mt-3 flex flex-wrap gap-1.5"
           >
             {SKILLS.map((s) => {
               const on = skills.has(s);

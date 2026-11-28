@@ -92,6 +92,7 @@ export function CategoriesSection({ counts, total }: { counts: Record<Category, 
   const wrapRef = useRef<HTMLDivElement>(null);
   const inView = useInView(wrapRef, { margin: "-15% 0px -15% 0px" });
   const [hold, setHold] = useState(false);
+  const swipe = useRef<number | null>(null); // touch swipe start x
   const running = inView && !hold && !reduced;
 
   useEffect(() => {
@@ -117,8 +118,16 @@ export function CategoriesSection({ counts, total }: { counts: Record<Category, 
       <div ref={wrapRef} onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} className="mt-9 lg:mt-11">
         {/* Stage */}
         <div
-          className="relative mx-auto h-[420px] w-full max-w-[1720px] [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] [perspective:1500px]"
+          className="relative mx-auto h-[420px] w-full max-w-[1720px] touch-pan-y [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] [perspective:1500px]"
           role="group"
+          onPointerDown={(e) => (swipe.current = e.pointerType === "mouse" ? null : e.clientX)}
+          onPointerUp={(e) => {
+            if (swipe.current === null) return;
+            const dx = e.clientX - swipe.current;
+            swipe.current = null;
+            if (Math.abs(dx) > 40) setActive((c) => (c + (dx < 0 ? 1 : N - 1)) % N);
+          }}
+          onPointerCancel={() => (swipe.current = null)}
           aria-roledescription="carousel"
           aria-label="Kinds of opportunity"
         >

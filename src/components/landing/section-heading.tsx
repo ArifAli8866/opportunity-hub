@@ -6,7 +6,7 @@ import { Reveal } from "@/components/landing/reveal";
 import { cn } from "@/lib/utils";
 
 /** Page container shared by every landing section, so edges line up down the page. */
-export const CONTAINER = "mx-auto w-full max-w-[1720px] px-5 sm:px-8 lg:px-12";
+export const CONTAINER = "mx-auto w-full max-w-[1720px] px-5 sm:px-8 lg:px-12 min-[2200px]:max-w-[2100px] min-[3000px]:max-w-[2600px]";
 
 export function SectionHeading({
   id,

@@ -28,6 +28,15 @@ export function HeroStage({ children }: { children: React.ReactNode }) {
   const [m, setM] = useState({ h: 0, vh: 0 });
   const [covered, setCovered] = useState(false);
   const [frozen, setFrozen] = useState(false);
+  // Phones and tablets skip the live blur (too heavy for their GPUs): the hero still drifts and the sheet still rises.
+  const [light, setLight] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1023px), (pointer: coarse)");
+    const on = () => setLight(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
 
   useEffect(() => {
     const el = ref.current;
@@ -52,6 +61,7 @@ export function HeroStage({ children }: { children: React.ReactNode }) {
   // The blur follows the scroll through a spring, so it breathes in and out instead of tracking every tick.
   const eased = useSpring(p, { stiffness: 85, damping: 20, mass: 0.8 });
   const filter = useTransform(eased, (v) => {
+    if (light) return "none";
     const px = Math.round(Math.min(1, Math.max(0, v)) * MAX_BLUR * 2) / 2;
     return px < 0.5 ? "none" : `blur(${px}px)`;
   });
@@ -72,7 +82,7 @@ export function HeroStage({ children }: { children: React.ReactNode }) {
       <HeroFrozen.Provider value={frozen}>
         <motion.div
           ref={ref}
-          style={{ y, filter, willChange: frozen ? "transform, filter" : "transform" }}
+          style={{ y, filter, willChange: frozen && !light ? "transform, filter" : "transform" }}
           className="relative"
         >
           {children}

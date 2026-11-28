@@ -97,7 +97,7 @@ function FaqItem({ qa, open, onToggle, reduced }: { qa: QA; open: boolean; onTog
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
-            <p className="pb-5 pr-12 text-pretty text-[15px] leading-relaxed text-fg-muted">{qa.a}</p>
+            <p className="pb-5 pr-2 text-pretty sm:pr-12 text-[15px] leading-relaxed text-fg-muted">{qa.a}</p>
           </motion.div>
         )}
       </AnimatePresence>

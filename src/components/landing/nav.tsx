@@ -1,8 +1,8 @@
 "use client";
 
-// Landing nav: always-visible sticky header (never hides on scroll). Translucent over the page,
-// with a hairline that appears once the page has scrolled. Section links show which section
-// you are in with a pill that slides between them.
+// Landing nav: an always-visible tab attached to the top edge of the page (never hides on scroll), in the
+// footer's soft charcoal, with concave corners where it meets the edge. It mirrors the footer's notch.
+// Section links show which section you are in with a highlight that slides between them.
 
 import { ArrowRight, List, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
@@ -95,23 +95,29 @@ export function Nav() {
 
   return (
     <>
-      <header className="sticky top-0 z-50 w-full">
-        <nav
-          className={cn(
-            "flex h-16 w-full items-center border-b bg-bg/95 transition-[border-color,box-shadow] duration-300",
-            scrolled
-              ? "border-border shadow-[0_8px_24px_-18px_oklch(0.2_0.03_155/0.35)] dark:shadow-[0_8px_24px_-16px_rgba(0,0,0,0.6)]"
-              : "border-transparent",
-          )}
-          aria-label="Main"
-        >
-          <div className={cn(CONTAINER, "flex items-center justify-between gap-3")}>
-            <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-lg">
-              <LogoMark className="size-9 rounded-[0.65rem]" />
-              <span className="text-[19px] font-semibold tracking-[-0.02em] text-fg">{SITE.name}</span>
+      {/* One soft-charcoal tab (the footer's colour) hangs from the top edge, centred, inside a 64px sticky strip that
+          keeps its place in the page's flow. The strip itself is transparent and lets clicks through. */}
+      <header className="pointer-events-none sticky top-0 z-50 h-16 w-full">
+        <div className={cn(CONTAINER, "flex justify-center")}>
+          <nav
+            aria-label="Main"
+            className={cn(
+              "pointer-events-auto relative flex h-14 w-full max-w-full items-center justify-between gap-2 rounded-b-[26px] bg-[var(--nav-bg)] pl-4 pr-2 text-white transition-shadow duration-300 [--nav-bg:oklch(0.27_0.016_155)] md:w-auto md:justify-start md:gap-3 md:pr-3 lg:gap-6 dark:[--nav-bg:oklch(0.23_0.014_155)]",
+              scrolled
+                ? "shadow-[0_18px_36px_-18px_oklch(0.2_0.03_155/0.6)]"
+                : "shadow-[0_12px_28px_-20px_oklch(0.2_0.03_155/0.5)]",
+            )}
+          >
+            {/* Attached to the top edge: concave fillets flare the tab into the page's top edge, the mirror of the
+                footer's notch, so the nav and footer form one pattern. */}
+            <span aria-hidden="true" className="pointer-events-none absolute -left-5 top-0 hidden size-5 md:block [background:radial-gradient(circle_at_0_100%,transparent_20px,var(--nav-bg)_20px)]" />
+            <span aria-hidden="true" className="pointer-events-none absolute -right-5 top-0 hidden size-5 md:block [background:radial-gradient(circle_at_100%_100%,transparent_20px,var(--nav-bg)_20px)]" />
+            <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-full pr-2">
+              <LogoMark className="size-8 rounded-[0.6rem] [&_rect]:!fill-white [&_path]:!stroke-[oklch(0.27_0.016_155)]" />
+              <span className="text-[17px] font-semibold tracking-[-0.02em] max-[339px]:hidden">{SITE.name}</span>
             </Link>
 
-            <div className="hidden items-center rounded-full border border-border bg-surface/80 p-1 shadow-[0_1px_2px_oklch(0.25_0.03_155/0.05)] md:flex lg:p-1.5">
+            <div className="hidden items-center md:flex">
               {links.map((l) => {
                 const on = current === l.href;
                 return (
@@ -121,15 +127,15 @@ export function Nav() {
                     onClick={(e) => handleAnchorClick(e, l.href)}
                     aria-current={on ? "location" : undefined}
                     className={cn(
-                      "relative isolate whitespace-nowrap rounded-full px-3.5 py-1.5 text-[14.5px] font-medium transition-colors duration-200 lg:px-5 lg:py-2 lg:text-[15.5px]",
-                      on ? "text-accent-ink dark:text-accent" : "text-fg/75 hover:text-fg",
+                      "relative isolate whitespace-nowrap rounded-full px-3.5 py-2 text-[14.5px] font-medium transition-colors duration-200 lg:px-4 lg:text-[15px]",
+                      on ? "text-accent" : "text-white/70 hover:text-white",
                     )}
                   >
                     {on && (
                       <motion.span
                         layoutId="nav-pill"
                         transition={{ type: "spring", stiffness: 500, damping: 40 }}
-                        className="absolute inset-0 -z-10 rounded-full bg-accent-soft ring-1 ring-accent/25"
+                        className="absolute inset-0 -z-10 rounded-full bg-white/10 ring-1 ring-white/10"
                       />
                     )}
                     {l.label}
@@ -138,17 +144,17 @@ export function Nav() {
               })}
             </div>
 
-            <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-              <ThemeToggle className="size-10 rounded-full border-border bg-transparent text-fg/75 hover:text-fg" />
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <ThemeToggle className="size-9 rounded-full border-white/15 bg-transparent text-white/75 shadow-none ring-0 hover:bg-white/10 hover:text-white hover:ring-0" />
               <Link
                 href="/login"
-                className="hidden h-10 items-center rounded-full px-4 text-[15px] font-medium text-fg/80 transition-colors hover:text-fg lg:inline-flex"
+                className="hidden h-9 items-center rounded-full px-3.5 text-[14.5px] font-medium text-white/75 transition-colors hover:text-white lg:inline-flex"
               >
                 Log in
               </Link>
               <Link
                 href="/signup"
-                className="inline-flex h-10 items-center rounded-full bg-fg px-4 text-[14.5px] font-semibold text-bg shadow-[0_8px_20px_-12px_oklch(0.3_0.05_155/0.55)] transition-[opacity,transform] duration-200 hover:opacity-90 active:scale-[0.98] sm:px-5 lg:text-[15px]"
+                className="inline-flex h-9 items-center rounded-full bg-accent px-4 text-[14px] font-semibold text-accent-fg transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98] sm:px-5"
               >
                 Get started
               </Link>
@@ -159,13 +165,13 @@ export function Nav() {
                 aria-expanded={menuOpen}
                 aria-controls="mobile-landing-nav"
                 aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-                className="grid size-9 shrink-0 place-items-center rounded-full border border-border text-fg transition-colors hover:bg-surface-2 md:hidden"
+                className="grid size-9 shrink-0 place-items-center rounded-full border border-white/15 text-white transition-colors hover:bg-white/10 md:hidden"
               >
                 {menuOpen ? <X size={17} weight="bold" /> : <List size={17} weight="bold" />}
               </button>
             </div>
-          </div>
-        </nav>
+          </nav>
+        </div>
       </header>
 
       {mounted &&
