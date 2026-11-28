@@ -1055,20 +1055,20 @@ function MatchBody({ t }: { t: number }) {
         <p className="text-[15px] font-semibold tracking-[-0.01em]">For you</p>
         <span className="text-[12px] tabular-nums text-fg-subtle">Sorted by match</span>
       </div>
-      <div className="mt-3 grid gap-1.5">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-1.5">
         {rows.map((r, k) => {
           const v = clamp((t - k * 0.09) / 0.36);
           return (
             <div
               key={r.title}
               className={cn(
-                "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors duration-300",
+                "flex min-w-0 items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors duration-300",
                 k === 0 && saved ? "border-accent/40 bg-accent-soft/60" : "border-border bg-surface",
               )}
               style={{ opacity: lerp(0.25, 1, clamp(v * 2.5)), transform: `translateY(${(1 - ease(v)) * 10}px)` }}
             >
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block truncate text-[13.5px] font-medium">{r.title}</span>
+                <span className="block text-[13.5px] font-medium sm:truncate">{r.title}</span>
                 <span className="mt-0.5 block truncate text-[11.5px] text-fg-subtle">{r.sub}</span>
               </span>
               {k === 0 && (
@@ -1119,11 +1119,11 @@ function AlertsBody({ t }: { t: number }) {
           )}
         </span>
       </div>
-      <div className="mt-3 grid gap-2">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-2">
         {items.map((n) => (
           <div
             key={n.title + n.body}
-            className="flex items-start gap-3 rounded-xl border border-border bg-surface px-3 py-2.5"
+            className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-surface px-3 py-2.5"
             style={pop((t - n.at) / 0.1)}
           >
             <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-ink">
@@ -1134,7 +1134,7 @@ function AlertsBody({ t }: { t: number }) {
                 <span className="text-[13px] font-semibold">{n.title}</span>
                 <span className="text-[11px] text-fg-subtle">{n.meta}</span>
               </span>
-              <span className="mt-0.5 block truncate text-[12px] text-fg-muted">{n.body}</span>
+              <span className="mt-0.5 block text-[12px] text-fg-muted sm:truncate">{n.body}</span>
             </span>
           </div>
         ))}

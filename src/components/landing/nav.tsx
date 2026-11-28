@@ -74,6 +74,26 @@ export function Nav() {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   const { current, scrolled } = useSectionSpy();
 
+  // Phones only: the tab slides away while you scroll down and returns the moment you scroll up (or are near
+  // the top). It flips a data attribute directly, so scrolling never triggers a React render.
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    let last = window.scrollY;
+    const onScroll = () => {
+      const bar = barRef.current;
+      if (!bar) return;
+      const y = Math.max(0, window.scrollY);
+      const dy = y - last;
+      if (!mq.matches || y < 80) bar.dataset.hidden = "false";
+      else if (dy > 6) bar.dataset.hidden = "true";
+      else if (dy < -6) bar.dataset.hidden = "false";
+      if (Math.abs(dy) > 6) last = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   useDialog({
     open: menuOpen,
     onClose: closeMenu,
@@ -105,7 +125,11 @@ export function Nav() {
       {/* One soft-charcoal tab (the footer's colour) hangs from the top edge, centred, inside a 64px sticky strip that
           keeps its place in the page's flow. The strip itself is transparent and lets clicks through. */}
       <header className="pointer-events-none sticky top-0 z-50 h-16 w-full">
-        <div className={cn(CONTAINER, "flex justify-center")}>
+        <div
+          ref={barRef}
+          data-hidden="false"
+          className={cn(CONTAINER, "flex justify-center transition-transform duration-300 ease-out max-md:data-[hidden=true]:-translate-y-[125%]")}
+        >
           <nav
             aria-label="Main"
             className={cn(
