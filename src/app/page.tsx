@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { ContactSection } from "@/components/landing/contact-section";
 import { CategoriesSection } from "@/components/landing/categories-section";
 import { Hero } from "@/components/landing/hero";
+import { HeroStage, RisingLayer } from "@/components/landing/hero-stage";
 import { HowItWorksCanvas } from "@/components/landing/how-it-works-canvas";
 import { Nav } from "@/components/landing/nav";
 import { SourcesSection } from "@/components/landing/sources-section";
@@ -99,27 +100,21 @@ export default async function Home() {
   const total = counts ? Object.values(counts).reduce((a, b) => a + b, 0) : null;
 
   return (
-    <div className="relative overflow-x-clip">
+    <div className="landing relative min-h-dvh overflow-x-clip">
       <Nav />
       <SmoothScroll />
-
-      {/* Hero */}
-      <Hero total={total} preview={preview} />
-
-      {/* Sources */}
-      <SourcesSection />
-
-      {/* How it works */}
-      <HowItWorksCanvas signedIn={false} />
-
-      {/* Categories */}
-      <CategoriesSection counts={counts} />
-
-      {/* FAQ & Contact */}
-      <ContactSection />
-
-      <SiteFooter />
+      <main>
+        <HeroStage>
+          <Hero total={total} counts={counts} preview={preview} />
+        </HeroStage>
+        <RisingLayer>
+          <HowItWorksCanvas signedIn={false} />
+          <SourcesSection />
+          <CategoriesSection counts={counts} total={total} />
+          <ContactSection />
+          <SiteFooter />
+        </RisingLayer>
+      </main>
     </div>
   );
 }
-

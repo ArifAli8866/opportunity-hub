@@ -5,7 +5,8 @@
 // without a public logo get a monogram tile.
 // Live sources that need an API key (CLIST, Kaggle) are listed only when configured.
 
-import { SectionHeading } from "@/components/landing/section-heading";
+import { Reveal } from "@/components/landing/reveal";
+import { CONTAINER } from "@/components/landing/section-heading";
 import { InfiniteSlider } from "@/components/ui/infinite-slider";
 
 type Source = { name: string; href: string; logo?: string; short?: string };
@@ -158,29 +159,39 @@ export function SourcesSection() {
   const total = live.length + official.length;
 
   return (
-    <section aria-labelledby="sources-title" className="relative isolate overflow-hidden px-4 pb-10 pt-6 sm:px-6 md:pb-12 md:pt-8 lg:px-10 xl:px-14">
+    <section
+      id="sources"
+      aria-labelledby="sources-title"
+      className="relative isolate scroll-mt-20 overflow-hidden border-t border-border pb-14 pt-16 md:pb-16 md:pt-20"
+    >
       {/* faint glow from above, like light falling on the logos */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-1/3 left-1/2 -z-10 h-[110vmin] w-[110vmin] -translate-x-1/2 rounded-b-full bg-[radial-gradient(ellipse_at_center,var(--accent-soft),transparent_55%)] opacity-80 blur-[30px]"
       />
 
-      <SectionHeading
-        id="sources-title"
-        eyebrow="Sources"
-        connector={false}
-        size="md"
-        title={
-          <>
+      <div className="mx-auto flex max-w-4xl flex-col items-center text-center">
+        <Reveal>
+          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium tracking-wide text-fg-muted shadow-[0_1px_2px_oklch(0.2_0.01_260/0.04)]">
+            <span className="size-1.5 rounded-full bg-accent" />
+            Sources
+          </span>
+        </Reveal>
+        <Reveal delay={0.06}>
+          <h2 id="sources-title" className="mt-3.5 text-balance text-2xl font-semibold leading-[1.15] tracking-tighter md:text-4xl">
             <span className="text-fg-muted">Pulling from {total} sources.</span>
             <br />
             <span>Live feeds and official programmes.</span>
-          </>
-        }
-        subtitle={`${live.length} live feeds refresh automatically once a day (09:30 UTC). The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
-      />
+          </h2>
+        </Reveal>
+        <Reveal delay={0.12}>
+          <p className="mx-auto mt-3.5 max-w-2xl text-pretty text-base leading-relaxed text-fg-muted md:text-[17px]">
+            {`${live.length} live feeds refresh automatically once a day (09:30 UTC). The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
+          </p>
+        </Reveal>
+      </div>
 
-      <div className="mx-auto mt-6 w-full max-w-[1680px] md:mt-8">
+      <div className={`${CONTAINER} mt-6 md:mt-8`}>
         <Hairline narrow />
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-4">
           <Row label="Live feeds" items={live} live speed={38} reverse />
