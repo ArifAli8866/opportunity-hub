@@ -118,7 +118,7 @@ export function sourceNamesFor(tier: Tier, onlySources?: string[]): string[] {
 
 /** Per-source time budget, so one slow site cannot stall the whole sync (route limit is 300 s). */
 const SOURCE_TIMEOUT_MS = 200_000;
-export const ROUTE_FETCH_BUDGET_MS = 240_000;
+export const ROUTE_FETCH_BUDGET_MS = 180_000;
 export const DEFAULT_POOL_CONCURRENCY = 5;
 
 function withTimeout<T>(p: Promise<T>, ms: number, name: string): Promise<T> {

@@ -35,8 +35,8 @@ export type OpenInternResponse = {
   has_more?: boolean;
 };
 
-const DEFAULT_SOURCE_BUDGET_MS = 120_000;
-const DEFAULT_MAX_PAGES = 10;
+const DEFAULT_SOURCE_BUDGET_MS = 30_000;
+const DEFAULT_MAX_PAGES = 5;
 
 export function parseOpenInternCursor(cursor?: string | null): number {
   const m = cursor?.match(/^page:(\d+)$/);
@@ -59,10 +59,10 @@ export async function fetchOpenInternWithCheckpoint(
     paceMs?: number;
   } = {},
 ): Promise<SourceFetchOutput> {
-  const fetchJSON: FetchJson = opts.fetchJSON ?? ((url) => getJSON(url, undefined, 20_000, 1_000));
+  const fetchJSON: FetchJson = opts.fetchJSON ?? ((url) => getJSON(url, undefined, 15_000, 500));
   const maxPages = opts.maxPages ?? DEFAULT_MAX_PAGES;
   const budgetMs = opts.budgetMs ?? DEFAULT_SOURCE_BUDGET_MS;
-  const paceMs = opts.paceMs ?? 1_000;
+  const paceMs = opts.paceMs ?? 500;
   const startPage = parseOpenInternCursor(opts.cursor);
   const startedAt = Date.now();
 
@@ -74,14 +74,26 @@ export async function fetchOpenInternWithCheckpoint(
     }
 
     const url = `https://openintern.dev/api/v1/jobs?region=remote&limit=100&page=${page}`;
-    let data: OpenInternResponse;
-    try {
-      data = (await fetchJSON(url)) as OpenInternResponse;
-    } catch (e) {
-      if (page === startPage && out.size === 0) throw e;
-      console.warn(`openintern: page ${page} failed; keeping ${out.size} internships from earlier pages`);
-      return { items: [...out.values()], nextCursor: `page:${page}`, partial: true };
+    let data: OpenInternResponse | null = null;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        data = (await fetchJSON(url)) as OpenInternResponse;
+        break;
+      } catch (e) {
+        if (attempt === 1) {
+          await new Promise((r) => setTimeout(r, 1_500));
+          continue;
+        }
+        if (page === startPage && out.size === 0) {
+          console.warn(`openintern: page ${page} failed: ${(e as Error)?.message}`);
+          return { items: [], nextCursor: `page:${page}`, partial: true };
+        }
+        console.warn(`openintern: page ${page} failed; keeping ${out.size} internships from earlier pages`);
+        return { items: [...out.values()], nextCursor: `page:${page}`, partial: true };
+      }
     }
+
+    if (!data) break;
 
     const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
     if (jobs.length === 0) {

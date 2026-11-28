@@ -31,9 +31,9 @@ export type RemoShiftResponse = {
   jobs?: RemoShiftJob[];
 };
 
-const DEFAULT_SOURCE_BUDGET_MS = 120_000;
-const DEFAULT_MAX_INTERN_PAGES = 30; // ~750 internships per cycle
-const DEFAULT_MAX_JOB_PAGES = 30; // ~750 jobs per cycle
+const DEFAULT_SOURCE_BUDGET_MS = 30_000;
+const DEFAULT_MAX_INTERN_PAGES = 8; // ~200 internships per cycle
+const DEFAULT_MAX_JOB_PAGES = 8; // ~200 jobs per cycle
 
 const TECH_INTERN_RE =
   /\b(software|developer|engineer|engineering|data scientist|data engineer|data analyst|machine learning|ai|ml|full[- ]?stack|frontend|front-end|backend|back-end|mobile|ios|android|flutter|cloud|devops|sre|cyber ?security|qa|tester|test automation|product design|ui\/ux|ux\/ui|python|java|c\+\+|golang|rust|react|node|mern)\b/i;
@@ -183,11 +183,11 @@ export async function fetchRemoshiftWithCheckpoint(
     paceMs?: number;
   } = {},
 ): Promise<SourceFetchOutput> {
-  const fetchJSON: FetchJson = opts.fetchJSON ?? ((url) => getJSON(url, undefined, 20_000, 1_000));
+  const fetchJSON: FetchJson = opts.fetchJSON ?? ((url) => getJSON(url, undefined, 15_000, 500));
   const maxInternPages = opts.maxPages ?? DEFAULT_MAX_INTERN_PAGES;
   const maxJobPages = opts.maxPages ?? DEFAULT_MAX_JOB_PAGES;
   const budgetMs = opts.budgetMs ?? DEFAULT_SOURCE_BUDGET_MS;
-  const paceMs = opts.paceMs ?? 1_000;
+  const paceMs = opts.paceMs ?? 500;
   const cursorInfo = parseRemoshiftCursor(opts.cursor);
   const startedAt = Date.now();
 
@@ -203,14 +203,26 @@ export async function fetchRemoshiftWithCheckpoint(
       }
 
       const url = `https://remoshift.com/api/v1/jobs.open?q=internship&per=25&page=${page}`;
-      let data: RemoShiftResponse;
-      try {
-        data = (await fetchJSON(url)) as RemoShiftResponse;
-      } catch (e) {
-        if (page === startPage && out.size === 0) throw e;
-        console.warn(`remoshift: intern page ${page} failed; keeping ${out.size} items from earlier pages`);
-        return { items: [...out.values()], nextCursor: `intern:${page}`, partial: true };
+      let data: RemoShiftResponse | null = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          data = (await fetchJSON(url)) as RemoShiftResponse;
+          break;
+        } catch (e) {
+          if (attempt === 1) {
+            await new Promise((r) => setTimeout(r, 1_500));
+            continue;
+          }
+          if (page === startPage && out.size === 0) {
+            console.warn(`remoshift: intern page ${page} failed: ${(e as Error)?.message}`);
+            return { items: [], nextCursor: `intern:${page}`, partial: true };
+          }
+          console.warn(`remoshift: intern page ${page} failed; keeping ${out.size} items from earlier pages`);
+          return { items: [...out.values()], nextCursor: `intern:${page}`, partial: true };
+        }
       }
+
+      if (!data) break;
 
       const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
       if (jobs.length === 0) {
@@ -252,14 +264,26 @@ export async function fetchRemoshiftWithCheckpoint(
       }
 
       const url = `https://remoshift.com/api/v1/jobs.open?per=25&page=${page}`;
-      let data: RemoShiftResponse;
-      try {
-        data = (await fetchJSON(url)) as RemoShiftResponse;
-      } catch (e) {
-        if (page === startPage && out.size === 0) throw e;
-        console.warn(`remoshift: jobs page ${page} failed; keeping ${out.size} items from earlier pages`);
-        return { items: [...out.values()], nextCursor: `jobs:${page}`, partial: true };
+      let data: RemoShiftResponse | null = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          data = (await fetchJSON(url)) as RemoShiftResponse;
+          break;
+        } catch (e) {
+          if (attempt === 1) {
+            await new Promise((r) => setTimeout(r, 1_500));
+            continue;
+          }
+          if (page === startPage && out.size === 0) {
+            console.warn(`remoshift: jobs page ${page} failed: ${(e as Error)?.message}`);
+            return { items: [], nextCursor: `jobs:${page}`, partial: true };
+          }
+          console.warn(`remoshift: jobs page ${page} failed; keeping ${out.size} items from earlier pages`);
+          return { items: [...out.values()], nextCursor: `jobs:${page}`, partial: true };
+        }
       }
+
+      if (!data) break;
 
       const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
       if (jobs.length === 0) {
