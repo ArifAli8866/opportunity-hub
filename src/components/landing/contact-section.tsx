@@ -1,15 +1,15 @@
 "use client";
 
-// Unified FAQ & Contact section:
-// - One shared heading for the whole block.
-// - Large screens (lg+): FAQ on the left and a compact, simple Contact form on the right in one row.
-// - Small screens (< lg): FAQ and Contact stack cleanly as separate blocks with working #faq and #contact anchors.
+// FAQs and Contact as two equal panels side by side, each with its own heading: the questions on the
+// left, a short contact form on the right. Same size, same padding, same height. Stacks on small screens;
+// #faq and #contact both resolve.
 
 import { ArrowRight, Check, CheckCircle, Copy, EnvelopeSimple } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { FaqList } from "@/components/landing/faq";
-import { SectionHeading } from "@/components/landing/section-heading";
+import { CONTAINER } from "@/components/landing/section-heading";
+import { useReducedMotionSafe } from "@/lib/use-reduced-motion-safe";
 
 const ACCESS_KEY = (process.env.NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY ?? "").trim();
 const CONTACT_EMAIL = (process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "").trim();
@@ -27,7 +27,7 @@ function SimpleContactForm() {
   const [error, setError] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<PreparedMessage | null>(null);
   const [copied, setCopied] = useState(false);
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionSafe();
 
   async function copyPrepared() {
     if (!prepared) return;
@@ -103,7 +103,7 @@ function SimpleContactForm() {
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "-8% 0px" }}
       transition={{ type: "spring", stiffness: 110, damping: 22 }}
-      className="relative flex flex-1 flex-col overflow-hidden rounded-[1.5rem] border border-border bg-surface p-5 shadow-[0_24px_60px_-36px_oklch(0.2_0.04_220/0.28)] sm:p-6 lg:p-7"
+      className="relative flex flex-1 flex-col"
     >
       <AnimatePresence mode="wait" initial={false}>
         {state === "sent" ? (
@@ -113,7 +113,7 @@ function SimpleContactForm() {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
             transition={{ type: "spring", stiffness: 200, damping: 22 }}
-            className="flex flex-1 min-h-[340px] flex-col items-center justify-center text-center"
+            className="flex min-h-[300px] flex-col items-center justify-center text-center"
           >
             <span className="grid size-14 place-items-center rounded-full bg-accent-soft text-accent-ink">
               <CheckCircle size={30} weight="fill" />
@@ -137,7 +137,7 @@ function SimpleContactForm() {
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
             transition={{ type: "spring", stiffness: 200, damping: 22 }}
-            className="flex flex-1 min-h-[340px] flex-col items-center justify-center text-center"
+            className="flex min-h-[300px] flex-col items-center justify-center text-center"
           >
             <span className="grid size-13 place-items-center rounded-full bg-accent-soft text-accent-ink">
               <EnvelopeSimple size={26} weight="duotone" />
@@ -163,7 +163,7 @@ function SimpleContactForm() {
               <button
                 type="button"
                 onClick={copyPrepared}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-bg px-3.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
               >
                 {copied ? <Check size={14} weight="bold" className="text-accent-ink" /> : <Copy size={14} />}
                 {copied ? "Copied" : "Copy"}
@@ -207,10 +207,10 @@ function SimpleContactForm() {
               <textarea
                 name="message"
                 required
-                rows={5}
+                rows={4}
                 maxLength={3000}
                 placeholder="Tell us what you have in mind…"
-                className="min-h-[140px] w-full flex-1 resize-y rounded-xl border border-border bg-bg px-3.5 py-3 text-sm leading-relaxed outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15 lg:min-h-[168px]"
+                className="min-h-[96px] w-full flex-1 resize-none rounded-xl border border-border bg-surface px-3.5 py-3 text-sm leading-relaxed outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15"
               />
             </label>
 
@@ -234,7 +234,7 @@ function SimpleContactForm() {
             <button
               type="submit"
               disabled={state === "sending"}
-              className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-fg text-[14.5px] font-semibold text-bg transition-[transform,opacity] hover:opacity-92 active:scale-[0.98] disabled:opacity-70"
+              className="group inline-flex h-11 items-center justify-center gap-2 rounded-full bg-fg text-[14px] font-semibold text-bg transition-[transform,opacity] hover:opacity-90 active:scale-[0.98] disabled:opacity-70"
             >
               {state === "sending" ? (
                 <>
@@ -254,35 +254,37 @@ function SimpleContactForm() {
   );
 }
 
+function PanelHead({ id, title, accent, sub }: { id?: string; title: string; accent: string; sub: string }) {
+  return (
+    <div className="mb-5 lg:mb-6">
+      <h2 id={id} className="text-balance text-[1.75rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[2.1rem]">
+        {title}{" "}
+        <em className="font-serif text-[1.1em] font-normal italic leading-none tracking-[-0.02em] text-brand">{accent}</em>
+      </h2>
+      <p className="mt-2 max-w-md text-pretty text-[15px] leading-relaxed text-fg-muted">{sub}</p>
+    </div>
+  );
+}
+
+const PANEL = "flex flex-col rounded-[28px] border border-border bg-bg-subtle p-6 sm:p-8 lg:min-h-[560px] lg:p-9";
+
 export function ContactSection() {
   return (
-    <section
-      id="faq"
-      aria-labelledby="faq-contact-title"
-      className="scroll-mt-20 px-4 pb-12 pt-4 sm:px-6 md:pb-16 md:pt-6 lg:px-10 xl:px-14"
-    >
-      <SectionHeading
-        id="faq-contact-title"
-        eyebrow="FAQ & Contact"
-        title="Questions? Get in touch."
-        subtitle="Quick answers to common questions, or send us a short note directly."
-      />
+    <section className="relative isolate scroll-mt-16 overflow-hidden border-t border-border py-16 lg:py-20">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-24 top-1/3 -z-10 size-[420px] rounded-full bg-accent-soft/70 blur-3xl" />
+      <div className={CONTAINER}>
+        <div className="grid items-stretch gap-6 lg:grid-cols-2 lg:gap-8">
+          {/* FAQs */}
+          <div id="faq" aria-labelledby="faq-title" role="region" className={`${PANEL} scroll-mt-20`}>
+            <PanelHead id="faq-title" title="Frequently asked" accent="questions." sub="The short version of how Wayfind works, in five answers." />
+            <FaqList />
+          </div>
 
-      <div className="mx-auto mt-7 grid w-full max-w-[1680px] grid-cols-1 items-stretch gap-8 lg:mt-8 lg:grid-cols-2 lg:gap-8">
-        {/* FAQ column */}
-        <div className="flex min-w-0 flex-col">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-fg-subtle">
-            Frequently asked
-          </p>
-          <FaqList />
-        </div>
-
-        {/* Contact column (separate block on small screens, matched height side-by-side on large screens) */}
-        <div id="contact" className="flex min-w-0 scroll-mt-24 flex-col">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-fg-subtle">
-            Send a message
-          </p>
-          <SimpleContactForm />
+          {/* Contact */}
+          <div id="contact" aria-labelledby="contact-title" role="region" className={`${PANEL} scroll-mt-20`}>
+            <PanelHead id="contact-title" title="Get in" accent="touch." sub="Anything the answers don’t cover? Write to us and we’ll reply by email." />
+            <SimpleContactForm />
+          </div>
         </div>
       </div>
     </section>
@@ -314,7 +316,7 @@ function Field({
         placeholder={placeholder}
         autoComplete={autoComplete}
         maxLength={200}
-        className="h-11 w-full rounded-xl border border-border bg-bg px-3.5 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15"
+        className="h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15"
       />
     </label>
   );

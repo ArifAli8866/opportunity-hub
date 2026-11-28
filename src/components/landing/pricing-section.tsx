@@ -114,7 +114,6 @@ export function PricingSection({ signedIn = false }: { signedIn?: boolean }) {
 
       <SectionHeading
         id="pricing-title"
-        eyebrow="Pricing"
         title={
           <>
             Simple pricing.

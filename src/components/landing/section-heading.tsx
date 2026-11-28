@@ -1,61 +1,58 @@
-// Shared landing-section heading, so every section opens the same way:
-// a thin glowing connector dropping in from the section above, an eyebrow chip,
-// a large centred title and an optional subtitle. One rhythm keeps the page reading
-// as a single connected story.
+// Shared landing-section heading. No eyebrow chip: the heading carries the section on its own.
+// Two layouts: "split" puts the title on the left and the supporting copy in a narrower column on
+// the right (desktop), "center" stacks them. One type scale and one spacing rhythm for every section.
 
 import { Reveal } from "@/components/landing/reveal";
 import { cn } from "@/lib/utils";
 
+/** Page container shared by every landing section, so edges line up down the page. */
+export const CONTAINER = "mx-auto w-full max-w-[1720px] px-5 sm:px-8 lg:px-12";
+
 export function SectionHeading({
   id,
-  eyebrow,
   title,
   subtitle,
   className,
-  connector = true,
-  size = "lg",
+  layout = "split",
+  display = false,
 }: {
   id?: string;
-  eyebrow: string;
-  /** Optional: a closing section can show just the connector and eyebrow. */
-  title?: React.ReactNode;
+  title: React.ReactNode;
   subtitle?: React.ReactNode;
   className?: string;
-  /** The vertical line linking this section to the one above. */
-  connector?: boolean;
-  /** "md" for compact strips such as the logo cloud. */
-  size?: "lg" | "md";
+  layout?: "split" | "center";
+  /** Larger, tighter headline for a section that opens a "page" of its own. */
+  display?: boolean;
 }) {
-  return (
-    <div className={cn("mx-auto flex max-w-4xl flex-col items-center text-center", className)}>
-      {connector && (
-        <span aria-hidden="true" className="mb-3.5 flex flex-col items-center">
-          <span className="h-9 w-px bg-gradient-to-b from-transparent via-border-strong to-accent/70" />
-          <span className="size-1.5 rounded-full bg-accent shadow-[0_0_0_4px_var(--accent-soft),0_0_18px_var(--accent)]" />
-        </span>
-      )}
-      <Reveal>
-        <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium tracking-wide text-fg-muted shadow-[0_1px_2px_oklch(0.2_0.01_260/0.04)]">
-          <span className="size-1.5 rounded-full bg-accent" />
-          {eyebrow}
-        </span>
-      </Reveal>
-      {title && (
-        <Reveal delay={0.06}>
-          <h2
-            id={id}
-            className={cn(
-              "mt-3.5 text-balance font-semibold tracking-tighter",
-              size === "md" ? "text-2xl leading-[1.15] md:text-4xl" : "text-3xl leading-[1.06] sm:text-4xl md:text-5xl",
-            )}
-          >
+  const h2 = display
+    ? "text-balance text-[2.6rem] font-medium leading-[0.98] tracking-[-0.04em] sm:text-[3.75rem] lg:text-[5rem] xl:text-[5.5rem]"
+    : "text-balance text-[2rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[2.5rem] lg:text-[3rem]";
+  if (layout === "center") {
+    return (
+      <div className={cn("mx-auto flex max-w-3xl flex-col items-center text-center", className)}>
+        <Reveal>
+          <h2 id={id} className={h2}>
             {title}
           </h2>
         </Reveal>
-      )}
+        {subtitle && (
+          <Reveal delay={0.06}>
+            <p className="mx-auto mt-5 max-w-xl text-pretty text-base leading-relaxed text-fg-muted sm:text-[17px]">{subtitle}</p>
+          </Reveal>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className={cn("grid gap-5 lg:grid-cols-12 lg:items-end lg:gap-10", className)}>
+      <Reveal className={display ? "lg:col-span-8" : "lg:col-span-7"}>
+        <h2 id={id} className={h2}>
+          {title}
+        </h2>
+      </Reveal>
       {subtitle && (
-        <Reveal delay={0.12}>
-          <p className="mx-auto mt-3.5 max-w-2xl text-pretty text-base leading-relaxed text-fg-muted md:text-[17px]">{subtitle}</p>
+        <Reveal delay={0.06} className={display ? "lg:col-span-4 lg:pb-3" : "lg:col-span-5 lg:pb-1.5"}>
+          <p className="max-w-xl text-pretty text-base leading-relaxed text-fg-muted sm:text-[17px]">{subtitle}</p>
         </Reveal>
       )}
     </div>
