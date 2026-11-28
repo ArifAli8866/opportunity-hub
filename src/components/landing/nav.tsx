@@ -102,7 +102,7 @@ export function Nav() {
           <nav
             aria-label="Main"
             className={cn(
-              "pointer-events-auto relative flex h-14 w-full max-w-full items-center justify-between gap-2 rounded-b-[26px] bg-[var(--nav-bg)] pl-4 pr-2 text-white transition-shadow duration-300 [--nav-bg:oklch(0.27_0.016_155)] md:w-auto md:justify-start md:gap-3 md:pr-3 lg:gap-6 dark:[--nav-bg:oklch(0.23_0.014_155)]",
+              "pointer-events-auto relative flex h-14 w-full max-w-full items-center justify-between gap-2 rounded-b-[26px] bg-[var(--nav-bg)] pl-4 pr-2 text-white transition-shadow duration-300 [--nav-bg:oklch(0.19_0.012_155)] md:w-auto md:justify-start md:gap-3 md:pr-3 lg:gap-6 dark:[--nav-bg:oklch(0.14_0.01_155)]",
               scrolled
                 ? "shadow-[0_18px_36px_-18px_oklch(0.2_0.03_155/0.6)]"
                 : "shadow-[0_12px_28px_-20px_oklch(0.2_0.03_155/0.5)]",
@@ -113,7 +113,7 @@ export function Nav() {
             <span aria-hidden="true" className="pointer-events-none absolute -left-5 top-0 hidden size-5 md:block [background:radial-gradient(circle_at_0_100%,transparent_20px,var(--nav-bg)_20px)]" />
             <span aria-hidden="true" className="pointer-events-none absolute -right-5 top-0 hidden size-5 md:block [background:radial-gradient(circle_at_100%_100%,transparent_20px,var(--nav-bg)_20px)]" />
             <Link href="/" className="flex shrink-0 items-center gap-2.5 rounded-full pr-2">
-              <LogoMark className="size-8 rounded-[0.6rem] [&_rect]:!fill-white [&_path]:!stroke-[oklch(0.27_0.016_155)]" />
+              <LogoMark className="size-8 rounded-[0.6rem] [&_rect]:!fill-white [&_path]:!stroke-[oklch(0.19_0.012_155)]" />
               <span className="text-[17px] font-semibold tracking-[-0.02em] max-[339px]:hidden">{SITE.name}</span>
             </Link>
 

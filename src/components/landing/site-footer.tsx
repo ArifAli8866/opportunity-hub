@@ -49,7 +49,7 @@ const TEAM = [
 export function SiteFooter() {
   const year = new Date().getFullYear();
   return (
-    <footer className="relative mt-[2.125rem] flex min-h-[max(36rem,calc(100dvh-6.125rem))] flex-col bg-[oklch(0.27_0.016_155)] text-white dark:bg-[oklch(0.2_0.014_155)] [--ft-bg:oklch(0.27_0.016_155)] [--ft-ink:oklch(0.35_0.018_155)] [--ft-dot:oklch(0.42_0.02_155)] dark:[--ft-bg:oklch(0.2_0.014_155)] dark:[--ft-ink:oklch(0.28_0.016_155)] dark:[--ft-dot:oklch(0.34_0.02_155)]">
+    <footer className="relative mt-[2.125rem] flex min-h-[max(36rem,calc(100dvh-6.125rem))] flex-col bg-[oklch(0.19_0.012_155)] text-white dark:bg-[oklch(0.14_0.01_155)] [--ft-bg:oklch(0.19_0.012_155)] [--ft-ink:oklch(0.3_0.014_155)] [--ft-dot:oklch(0.4_0.02_155)] dark:[--ft-bg:oklch(0.14_0.01_155)] dark:[--ft-ink:oklch(0.23_0.012_155)] dark:[--ft-dot:oklch(0.31_0.018_155)]">
       {/* The notch: the page colour dips into the footer's top edge under the nav pill, with rounded corners on
           the tab and on the footer where it meets it, so the nav and footer read as one shape. */}
       <div
@@ -64,7 +64,7 @@ export function SiteFooter() {
           {/* Brand, promise, call to action, credit */}
           <div className="lg:col-span-5">
             <Link href="/" className="inline-flex items-center gap-2.5">
-              <LogoMark className="size-9 rounded-[0.65rem] [&_rect]:!fill-white [&_path]:!stroke-[oklch(0.27_0.016_155)]" />
+              <LogoMark className="size-9 rounded-[0.65rem] [&_rect]:!fill-white [&_path]:!stroke-[oklch(0.19_0.012_155)]" />
               <span className="text-[18px] font-semibold tracking-tight">{SITE.name}</span>
               <span className="text-[14px] text-white/45">for students</span>
             </Link>
