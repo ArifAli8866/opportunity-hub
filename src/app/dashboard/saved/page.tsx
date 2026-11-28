@@ -2,6 +2,11 @@ import type { Metadata } from "next";
 import { SavedView, type SavedEntry } from "@/components/dashboard/saved-view";
 import { getAllowedCategories } from "@/lib/categories";
 import { buildMatcher } from "@/lib/matching";
+import {
+  isOpportunityExpired,
+  isOpportunityStale,
+  validateApplicationUrl,
+} from "@/lib/opportunity-trust";
 import { LISTING_COLUMNS } from "@/lib/queries";
 import { requireProfile } from "@/lib/session";
 import type { Opportunity } from "@/lib/types";
@@ -23,7 +28,13 @@ export default async function SavedPage({ searchParams }: PageProps<"/dashboard/
   const evaluate = buildMatcher(profile);
   const rows = (data ?? []).filter((r) => {
     const opp = r.opportunity as unknown as Opportunity | null;
-    return opp && allowedSet.has(opp.category);
+    return (
+      opp &&
+      allowedSet.has(opp.category) &&
+      !isOpportunityExpired(opp).expired &&
+      !isOpportunityStale(opp).stale &&
+      (!opp.url || validateApplicationUrl(opp.url).valid)
+    );
   });
 
   const entries: SavedEntry[] = rows.map((r) => {

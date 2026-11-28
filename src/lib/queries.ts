@@ -2,7 +2,12 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAllowedCategories, isCategoryAllowed } from "./categories";
 import { buildMatcher, type MatchEvaluation } from "./matching";
-import { isOpportunityExpired, validateApplicationUrl } from "./opportunity-trust";
+import {
+  getDbDeadlineCutoff,
+  isOpportunityExpired,
+  isOpportunityStale,
+  validateApplicationUrl,
+} from "./opportunity-trust";
 import type { Category, Opportunity, Profile } from "./types";
 
 export type ScoredOpportunity = Opportunity & {
@@ -83,7 +88,7 @@ export async function listCategory(
     return { total: 0, page: 1, pages: 1, items: [] as ScoredOpportunity[] };
   }
 
-  const nowIso = new Date().toISOString();
+  const pktDateCutoff = getDbDeadlineCutoff();
   const nowMs = Date.now();
   const page = Math.max(1, f.page ?? 1);
   const sort = f.sort ?? "match";
@@ -94,8 +99,8 @@ export async function listCategory(
       .from("opportunities")
       .select(LISTING_COLUMNS, { count: "exact" })
       .eq("category", category)
-      .or(`deadline.is.null,deadline.gt.${nowIso}`)
-      .or(`ends_at.is.null,ends_at.gt.${nowIso}`);
+      .or(`deadline.is.null,deadline.gte.${pktDateCutoff}`)
+      .or(`ends_at.is.null,ends_at.gte.${pktDateCutoff}`);
 
     if (f.q) {
       const clean = f.q.replace(/[%,()]/g, " ").trim();
@@ -122,7 +127,7 @@ export async function listCategory(
   }
 
   let rows: ScoredOpportunity[] = allRows
-    .filter((o) => !isOpportunityExpired(o).expired && (!o.url || validateApplicationUrl(o.url).valid))
+    .filter((o) => !isOpportunityExpired(o).expired && !isOpportunityStale(o).stale && (!o.url || validateApplicationUrl(o.url).valid))
     .map((o) => {
       const evaluation = evaluate(o);
       return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
@@ -231,6 +236,7 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
       (o) =>
         (!allowedSet || allowedSet.has(o.category)) &&
         !isOpportunityExpired(o).expired &&
+        !isOpportunityStale(o).stale &&
         (!o.url || validateApplicationUrl(o.url).valid) &&
         o.open_to_pakistan !== "no" &&
         (!o.evaluation || o.evaluation.eligibility.status !== "ineligible"),

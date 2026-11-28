@@ -13,6 +13,12 @@
  * 9. All 6 Finalized Category Pages (/dashboard/[category])
  */
 
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, "..");
 const SUPABASE_URL = "http://127.0.0.1:54321";
 const CRON_SECRET = "local-cron-secret-opportunity-hub";
 
@@ -36,6 +42,24 @@ const CATEGORIES = [
 ];
 
 async function runTests() {
+  let spawnedBackend = null;
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/opportunities?limit=1`);
+  } catch {
+    console.log("⚡ Local Supabase not running, starting emulator on 54321...");
+    spawnedBackend = spawn("node", ["scripts/local-supabase.mjs"], {
+      cwd: ROOT_DIR,
+      stdio: "ignore",
+    });
+    for (let i = 0; i < 25; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      try {
+        await fetch(`${SUPABASE_URL}/rest/v1/opportunities?limit=1`);
+        break;
+      } catch {}
+    }
+  }
+
   const BASE_URL = await detectBaseUrl();
   console.log(`🌐 Testing against Frontend: ${BASE_URL}`);
   console.log("=================================================");
@@ -284,6 +308,44 @@ Experience:
     }
   } catch (err) {
     assert("Category Pages", false, err.message);
+  }
+
+  // TEST 9: Account Deletion (/api/profile)
+  try {
+    const deleteRes = await fetch(`${BASE_URL}/api/profile`, {
+      method: "DELETE",
+      headers: { Cookie: cookieHeader },
+    });
+    const deleteData = await deleteRes.json();
+    assert("Account Deletion API (/api/profile)", Boolean(deleteData?.ok || deleteData?.success), `Result: ${JSON.stringify(deleteData)}`);
+
+    // Verify user profile is deleted from DB
+    const profileCheck = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${userId}`, {
+      headers: { apikey: "local-anon-key-opportunity-hub-development" },
+    });
+    const profileCheckData = await profileCheck.json();
+    assert(
+      "User Profile Deleted from DB",
+      Array.isArray(profileCheckData) && profileCheckData.length === 0,
+      `Remaining: ${profileCheckData?.length ?? 0}`,
+    );
+
+    // Verify storage files are wiped
+    const storageCheck = await fetch(`${SUPABASE_URL}/storage/v1/object/resumes/${testResumePath}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: "local-anon-key-opportunity-hub-development",
+      },
+    });
+    assert("User Storage Cleared", storageCheck.status === 404, `Storage status: ${storageCheck.status}`);
+  } catch (err) {
+    assert("Account Deletion Flow", false, err.message);
+  }
+
+  if (spawnedBackend) {
+    try {
+      spawnedBackend.kill();
+    } catch {}
   }
 
   console.log("\n=================================================");

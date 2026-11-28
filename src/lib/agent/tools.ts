@@ -4,7 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getAllowedCategories } from "@/lib/categories";
 import { buildMatcher } from "@/lib/matching";
-import { isOpportunityExpired } from "@/lib/opportunity-trust";
+import {
+  getDbDeadlineCutoff,
+  isOpportunityExpired,
+  isOpportunityStale,
+} from "@/lib/opportunity-trust";
 import { parseStructuredDescription, structuredToReadableText } from "@/lib/opportunity-schema";
 import { getTopMatches } from "@/lib/queries";
 import { CATEGORIES, type Category, type Opportunity, type Profile } from "@/lib/types";
@@ -65,14 +69,14 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
         });
       }
 
-      const nowIso = new Date().toISOString();
+      const pktDateCutoff = getDbDeadlineCutoff();
       const maxRows = Math.min(Math.max(limit ?? 6, 1), 8);
 
       let dbQuery = supabase
         .from("opportunities")
         .select("*")
-        .or(`deadline.is.null,deadline.gt.${nowIso}`)
-        .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
+        .or(`deadline.is.null,deadline.gte.${pktDateCutoff}`)
+        .or(`ends_at.is.null,ends_at.gte.${pktDateCutoff}`)
         .limit(400);
 
       if (category) dbQuery = dbQuery.eq("category", category);
@@ -84,7 +88,9 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       if (error) return JSON.stringify({ error: "Could not search opportunities right now." });
 
       const now = Date.now();
-      let rows = ((data ?? []) as Opportunity[]).filter((o) => !isOpportunityExpired(o).expired);
+      let rows = ((data ?? []) as Opportunity[]).filter(
+        (o) => !isOpportunityExpired(o).expired && !isOpportunityStale(o).stale,
+      );
 
       if (closing_within_days && closing_within_days > 0) {
         const cutoff = now + closing_within_days * 86_400_000;
@@ -239,15 +245,16 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       let matches = await getTopMatches(supabase, profile.id, 60, profile).catch(() => []);
 
       if (matches.length === 0) {
-        const nowIso = new Date().toISOString();
+        const pktDateCutoff = getDbDeadlineCutoff();
         const { data } = await supabase
           .from("opportunities")
           .select("*")
           .in("category", allowedCategories)
-          .or(`deadline.is.null,deadline.gt.${nowIso}`)
-          .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
+          .or(`deadline.is.null,deadline.gte.${pktDateCutoff}`)
+          .or(`ends_at.is.null,ends_at.gte.${pktDateCutoff}`)
           .limit(200);
         matches = ((data ?? []) as Opportunity[])
+          .filter((o) => !isOpportunityExpired(o).expired && !isOpportunityStale(o).stale)
           .map((o) => ({ ...o, ...matcher(o) }))
           .filter((m) => m.eligibility.status !== "ineligible")
           .sort((a, b) => b.score - a.score);
@@ -317,7 +324,12 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       const items = (data ?? [])
         .filter((r) => {
           const opp = r.opportunity as unknown as Opportunity | null;
-          return opp && allowedSet.has(opp.category);
+          return (
+            opp &&
+            allowedSet.has(opp.category) &&
+            !isOpportunityExpired(opp).expired &&
+            !isOpportunityStale(opp).stale
+          );
         })
         .filter((r) => (filter === "all" ? true : r.status === filter))
         .map((r) => {

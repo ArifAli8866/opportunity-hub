@@ -870,6 +870,48 @@ export async function extractOpportunityBatchStructure(
   );
 }
 
+function generateInsightFallback(profile: Profile, opp: Opportunity): Insight {
+  const profileSkills = new Set((profile.skills ?? []).map((s) => s.toLowerCase().trim()));
+  const oppText = `${opp.title} ${opp.organization ?? ""} ${opp.description ?? ""} ${(opp.tags ?? []).join(" ")}`.toLowerCase();
+
+  const matchedSkills: string[] = [];
+  for (const skill of profileSkills) {
+    if (skill && oppText.includes(skill)) {
+      matchedSkills.push(skill);
+    }
+  }
+
+  const strengths =
+    matchedSkills.length > 0
+      ? [
+          `Strong alignment on key technical proficiencies: ${matchedSkills.slice(0, 4).join(", ")}.`,
+          `Matches your career interest in ${opp.category}.`,
+        ]
+      : [
+          `Strong background in ${profile.education || "computing"} with adaptable technical foundations.`,
+          `Relevant profile for ${opp.category} opportunities.`,
+        ];
+
+  const gaps =
+    matchedSkills.length > 0 && (opp.tags ?? []).length > matchedSkills.length
+      ? [`Review specific domain requirements in ${(opp.tags ?? []).slice(0, 3).join(", ")}.`]
+      : [`Ensure all prerequisite coursework and portfolio samples are up to date.`];
+
+  const tips = [
+    `Highlight your experience in ${matchedSkills[0] || (profile.skills?.[0] ?? "software engineering")} in your application.`,
+    `Tailor your statement of purpose to ${opp.organization || "the host organization"}'s focus areas.`,
+  ];
+
+  return {
+    fit_summary: `Your profile matches key technical skills for this ${opp.category} opportunity with ${opp.organization || "the organization"}.`,
+    strengths,
+    gaps,
+    tips,
+    weaknesses: gaps,
+    recommendations: tips,
+  };
+}
+
 export async function generateInsight(profile: Profile, opp: Opportunity): Promise<Insight> {
   const p = {
     type: profile.user_type,
@@ -895,28 +937,34 @@ export async function generateInsight(profile: Profile, opp: Opportunity): Promi
       : { description: opp.description?.slice(0, 3500) }),
   };
   const isCourse = opp.category === "courses";
-  if (isCourse) {
-    const raw = await generateJSON<{ strengths: string[]; weaknesses: string[]; recommendations: string[] }>(
-      [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nCOURSE:\n${JSON.stringify(o)}` }],
-      COURSE_INSIGHT_SCHEMA,
-      "You are a coach for Wayfind evaluating candidate fit for this course based on their details to output exactly three sections: Strengths, Weaknesses, and Recommendations on what to learn next to achieve their goal, with honest, concise points and zero fluff.",
-    );
-    const cleanStrengths = cleanStringList(raw.strengths);
-    const cleanWeaknesses = cleanStringList(raw.weaknesses);
-    const cleanRecs = cleanStringList(raw.recommendations);
-    return {
-      fit_summary: `Course fit analysis: ${cleanStrengths.length} strengths identified, ${cleanWeaknesses.length} gaps to address.`,
-      strengths: cleanStrengths,
-      gaps: cleanWeaknesses,
-      tips: cleanRecs,
-      weaknesses: cleanWeaknesses,
-      recommendations: cleanRecs,
-    };
-  }
 
-  return generateJSON<Insight>(
-    [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nOPPORTUNITY:\n${JSON.stringify(o)}` }],
-    INSIGHT_SCHEMA,
-    "You are a concise, honest career coach. Base everything on the given profile and opportunity. No fluff, no emojis.",
-  );
+  try {
+    if (isCourse) {
+      const raw = await generateJSON<{ strengths: string[]; weaknesses: string[]; recommendations: string[] }>(
+        [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nCOURSE:\n${JSON.stringify(o)}` }],
+        COURSE_INSIGHT_SCHEMA,
+        "You are a coach for Wayfind evaluating candidate fit for this course based on their details to output exactly three sections: Strengths, Weaknesses, and Recommendations on what to learn next to achieve their goal, with honest, concise points and zero fluff.",
+      );
+      const cleanStrengths = cleanStringList(raw.strengths);
+      const cleanWeaknesses = cleanStringList(raw.weaknesses);
+      const cleanRecs = cleanStringList(raw.recommendations);
+      return {
+        fit_summary: `Course fit analysis: ${cleanStrengths.length} strengths identified, ${cleanWeaknesses.length} gaps to address.`,
+        strengths: cleanStrengths,
+        gaps: cleanWeaknesses,
+        tips: cleanRecs,
+        weaknesses: cleanWeaknesses,
+        recommendations: cleanRecs,
+      };
+    }
+
+    return await generateJSON<Insight>(
+      [{ text: `PROFILE:\n${JSON.stringify(p)}\n\nOPPORTUNITY:\n${JSON.stringify(o)}` }],
+      INSIGHT_SCHEMA,
+      "You are a concise, honest career coach. Base everything on the given profile and opportunity. No fluff, no emojis.",
+    );
+  } catch (err) {
+    console.warn("All Gemini models rate-limited or unavailable for insight; using heuristic fallback:", String(err).slice(0, 180));
+    return generateInsightFallback(profile, opp);
+  }
 }

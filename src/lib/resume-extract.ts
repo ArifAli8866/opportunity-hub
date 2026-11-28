@@ -3,7 +3,7 @@ import JSZip from "jszip";
 import * as mupdf from "mupdf";
 import WordExtractor from "word-extractor";
 
-export const SUPPORTED_RESUME_EXTENSIONS = ["pdf", "doc", "docx"] as const;
+export const SUPPORTED_RESUME_EXTENSIONS = ["pdf", "doc", "docx", "txt"] as const;
 export type SupportedResumeExtension = (typeof SUPPORTED_RESUME_EXTENSIONS)[number];
 
 const SUPPORTED_SET = new Set<string>(SUPPORTED_RESUME_EXTENSIONS);
@@ -223,6 +223,7 @@ export async function extractResumeText(buffer: Buffer, fileName: string): Promi
     throw new UnsupportedResumeFormatError(rawExt);
   }
 
+  if (ext === "txt") return buffer.toString("utf-8").trim();
   if (ext === "pdf") return extractPdfText(buffer);
   if (ext === "docx") return extractDocxText(buffer);
   return extractDocText(buffer);

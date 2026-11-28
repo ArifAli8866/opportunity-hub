@@ -45,7 +45,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-6 space-y-1.5">
               <li><strong className="text-fg">Account Information:</strong> Your email address and authenticated user ID via Supabase Auth (or third-party OAuth providers such as Google or GitHub).</li>
               <li><strong className="text-fg">Profile Attributes:</strong> Full name, student or professional seniority tier, education background, city and country of residence, career goals, technical skills, and preferred opportunity categories.</li>
-              <li><strong className="text-fg">Resume &amp; CV Content:</strong> Text extracted in memory from uploaded PDF, DOC, or DOCX documents to identify technical proficiencies, education credentials, and experience history.</li>
+              <li><strong className="text-fg">Resume &amp; CV Content:</strong> Text extracted strictly in volatile server memory from uploaded PDF, DOC, or DOCX documents to identify technical proficiencies, education credentials, and experience history. Uploaded resume files are never saved to disk or persistent storage buckets.</li>
               <li><strong className="text-fg">Platform Interactions:</strong> Saved listings, applied records, search preferences, and generated AI match fit analyses.</li>
             </ul>
           </section>
@@ -61,8 +61,8 @@ export default function PrivacyPage() {
             </p>
             <ul className="list-disc pl-6 space-y-1.5">
               <li><strong className="text-fg">Strict Isolation:</strong> You can only read and update your own profile records, saved opportunities, match scores, and notifications. Other users cannot inspect your data.</li>
-              <li><strong className="text-fg">Private File Storage:</strong> Resume files and private documents are stored in non-public Supabase storage buckets restricted to authenticated owner access. Public URLs are never provisioned for uploaded resumes.</li>
-              <li><strong className="text-fg">Volatile Memory Processing:</strong> Resume document text extraction happens strictly in server memory during upload.</li>
+              <li><strong className="text-fg">Volatile In-Memory Resume Processing:</strong> Uploaded resume documents are processed purely in temporary memory during text extraction and are discarded immediately afterward. Wayfind does not store, host, or archive raw resume files.</li>
+              <li><strong className="text-fg">Private File Storage:</strong> Any private user assets (such as profile avatar images) are stored in non-public Supabase storage buckets restricted by PostgreSQL Row-Level Security (RLS) policies to authenticated owner access. Public URLs are never provisioned.</li>
             </ul>
           </section>
 
@@ -77,9 +77,10 @@ export default function PrivacyPage() {
               evidence-based opportunity fit assessments:
             </p>
             <ul className="list-disc pl-6 space-y-1.5">
-              <li><strong className="text-fg">Structured Extraction:</strong> Gemini analyzes extracted plain text to detect skills, tools, and seniority levels. We do not transmit binary PDF or raw document files to external LLM providers.</li>
+              <li><strong className="text-fg">Structured Plain-Text Only:</strong> Gemini analyzes extracted plain text to detect skills, tools, and seniority levels. We do not transmit binary PDF or raw document files to external LLM providers.</li>
               <li><strong className="text-fg">Personal Fit Insights:</strong> When requested, Gemini evaluates opportunity descriptions against your structured profile to highlight strengths and requirements.</li>
-              <li><strong className="text-fg">No Foundation Model Training:</strong> Under commercial API agreements, user prompt data and resume text submitted to Google Gemini API endpoints are not utilized to train public foundation models.</li>
+              <li><strong className="text-fg">No Foundation Model Training:</strong> Under commercial enterprise API agreements, user prompt text and resume snippets submitted to Google Gemini API endpoints are not utilized to train or fine-tune public foundation models.</li>
+              <li><strong className="text-fg">Ephemeral AI Inference:</strong> Data transmitted to Google Gemini is evaluated in real time during the request lifecycle. No personal candidate profiles or resume contents are retained on external AI servers.</li>
             </ul>
           </section>
 
@@ -109,7 +110,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-6 space-y-1.5">
               <li><strong className="text-fg">Access &amp; Export:</strong> View your profile data, saved items, and match ratings at any time directly through your dashboard.</li>
               <li><strong className="text-fg">Immediate Correction:</strong> Update or overwrite skills, location, resume summary, and category preferences whenever your credentials evolve.</li>
-              <li><strong className="text-fg">Instant Permanent Deletion:</strong> You can permanently delete your entire account and all associated personal data via your Profile Settings. Account deletion immediately wipes your profile, storage files, saved opportunities, match evaluations, AI insights, and authentication credentials.</li>
+              <li><strong className="text-fg">Verified Permanent Deletion:</strong> You can permanently delete your entire account and all associated personal data via your Profile Settings. Account deletion verifies the removal of your profile, all database records, storage bucket assets, saved opportunities, match evaluations, AI insights, and Supabase authentication credentials. Deletion operations are confirmed across all storage buckets, database tables, and Auth before reporting completion.</li>
             </ul>
           </section>
 
