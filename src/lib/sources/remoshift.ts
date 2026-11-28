@@ -36,7 +36,7 @@ const DEFAULT_MAX_INTERN_PAGES = 8; // ~200 internships per cycle
 const DEFAULT_MAX_JOB_PAGES = 8; // ~200 jobs per cycle
 
 const TECH_INTERN_RE =
-  /\b(software|developer|engineer|engineering|data scientist|data engineer|data analyst|machine learning|ai|ml|full[- ]?stack|frontend|front-end|backend|back-end|mobile|ios|android|flutter|cloud|devops|sre|cyber ?security|qa|tester|test automation|product design|ui\/ux|ux\/ui|python|java|c\+\+|golang|rust|react|node|mern)\b/i;
+  /\b(software|developer|development|engineer|engineering|data|database|scientist|analyst|analytics|machine learning|ai|ml|deep learning|computer vision|nlp|llm|full[- ]?stack|frontend|front-end|backend|back-end|web|mobile|ios|android|flutter|react|node|cloud|devops|sre|platform|infrastructure|systems?|network|security|cyber ?security|qa|test|tester|quality assurance|automation|product design|ui|ux|ui\/ux|ux\/ui|interaction design|python|java|c\+\+|golang|rust|typescript|javascript|mern|mean|stack|computer science|informatik|computing|it|tech|technology)\b/i;
 
 const INTERN_TITLE_RE =
   /\b(intern|internship|trainee|apprentice|werkstudent|praktikum|working student|stage)\b/i;

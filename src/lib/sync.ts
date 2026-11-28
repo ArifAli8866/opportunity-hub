@@ -25,6 +25,7 @@ import { urlHash } from "./sources/sitemap";
 import { canonicalizeUrl } from "./opportunity-trust";
 import { verifiedCategory } from "./source-categories";
 import { isTechRole } from "./tech";
+import { isTechInternship } from "./sources/remoshift";
 import type { Category, Opportunity, OpportunityInput, Profile } from "./types";
 
 const MATCH_MIN = 35;
@@ -303,7 +304,10 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
 
   const fixed: string[] = [];
   const checked = items.flatMap((i) => {
-    if (JOB_BOARDS.has(i.source) && !isTechRole(i.title)) return [];
+    if (JOB_BOARDS.has(i.source)) {
+      const isTech = isTechRole(i.title) || (i.category === "internships" && isTechInternship(i.title));
+      if (!isTech) return [];
+    }
     const category = verifiedCategory(i.source, i.category);
     if (category !== i.category) fixed.push(`${i.source}:${i.external_id} ${i.category} -> ${category ?? "dropped"}`);
     return category ? [{ ...i, category }] : [];
@@ -408,9 +412,15 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     });
   }
 
-  for (const hb of heartbeatUpdates) {
-    const { error } = await admin.from("opportunities").update(hb.data).eq("id", hb.id);
-    if (error) console.warn("sync: heartbeat update failed:", error.message);
+  const HEARTBEAT_CHUNK_SIZE = 25;
+  for (let i = 0; i < heartbeatUpdates.length; i += HEARTBEAT_CHUNK_SIZE) {
+    const chunk = heartbeatUpdates.slice(i, i + HEARTBEAT_CHUNK_SIZE);
+    await Promise.all(
+      chunk.map(async (hb) => {
+        const { error } = await admin.from("opportunities").update(hb.data).eq("id", hb.id);
+        if (error) console.warn("sync: heartbeat update failed:", error.message);
+      }),
+    );
   }
 
   for (let i = 0; i < upsertRows.length; i += 100) {
@@ -458,13 +468,26 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
       }
     }
     const loserIdsToDelete: string[] = [];
+    const reassignmentTasks: Array<{ rowId: string; winnerId: string }> = [];
     for (const row of overlapping) {
       const composite = `${row.source}:${row.external_id}`;
       if (winnerByComposite.has(composite)) continue;
       const winnerId = (row.dedupe_keys ?? []).map((k) => keyToWinnerId.get(k)).find(Boolean) ?? [...keyToWinnerId.values()][0];
       if (!winnerId || winnerId === row.id) continue;
-      const ok = await reassignDuplicateReferences(admin, row.id, winnerId);
-      if (ok) loserIdsToDelete.push(row.id);
+      reassignmentTasks.push({ rowId: row.id, winnerId });
+    }
+    const REASSIGN_CHUNK_SIZE = 15;
+    for (let i = 0; i < reassignmentTasks.length; i += REASSIGN_CHUNK_SIZE) {
+      const chunk = reassignmentTasks.slice(i, i + REASSIGN_CHUNK_SIZE);
+      const results = await Promise.all(
+        chunk.map(async (task) => {
+          const ok = await reassignDuplicateReferences(admin, task.rowId, task.winnerId);
+          return ok ? task.rowId : null;
+        }),
+      );
+      for (const id of results) {
+        if (id) loserIdsToDelete.push(id);
+      }
     }
     for (let i = 0; i < loserIdsToDelete.length; i += 200) {
       await admin.from("opportunities").delete().in("id", loserIdsToDelete.slice(i, i + 200));
@@ -473,8 +496,11 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   }
 
   // Remove non-tech job-board rows saved earlier.
-  const { data: jobRows } = await admin.from("opportunities").select("id, title").in("source", [...JOB_BOARDS]);
-  const nonTech = (jobRows ?? []).filter((r) => !isTechRole(r.title)).map((r) => r.id as string);
+  const { data: jobRows } = await admin.from("opportunities").select("id, title, category").in("source", [...JOB_BOARDS]);
+  const nonTech = (jobRows ?? []).filter((r) => {
+    if (r.category === "internships") return !isTechRole(r.title) && !isTechInternship(r.title);
+    return !isTechRole(r.title);
+  }).map((r) => r.id as string);
   for (let i = 0; i < nonTech.length; i += 200) {
     await admin.from("opportunities").delete().in("id", nonTech.slice(i, i + 200));
     removedCount += Math.min(200, nonTech.length - i);

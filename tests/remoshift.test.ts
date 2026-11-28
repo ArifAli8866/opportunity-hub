@@ -14,6 +14,10 @@ describe("RemoShift: remote tech jobs and internships source", () => {
     assert.equal(isTechInternship("Summer Internship | Front-End Engineer"), true);
     assert.equal(isTechInternship("Summer Internship | Software Engineer Full Stack | Back-End"), true);
     assert.equal(isTechInternship("AI Engineer Intern"), true);
+    assert.equal(isTechInternship("Engineering Intern"), true);
+    assert.equal(isTechInternship("Tech Intern"), true);
+    assert.equal(isTechInternship("Systems Engineering Intern"), true);
+    assert.equal(isTechInternship("Test Engineering Intern"), true);
     assert.equal(isTechInternship("Intern – Java"), true);
     assert.equal(isTechInternship("Intern - MERN stack"), true);
     assert.equal(isTechInternship("Cloud Architect Internship"), true);
