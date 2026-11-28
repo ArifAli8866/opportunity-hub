@@ -496,8 +496,10 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   }
 
   // Remove non-tech job-board rows saved earlier.
-  const { data: jobRows } = await admin.from("opportunities").select("id, title, category").in("source", [...JOB_BOARDS]);
+  const { data: jobRows } = await admin.from("opportunities").select("id, title, category, source").in("source", [...JOB_BOARDS]);
   const nonTech = (jobRows ?? []).filter((r) => {
+    // Dedicated tech internship feeds are curated exclusively for tech
+    if (r.source === "openintern") return false;
     if (r.category === "internships") return !isTechRole(r.title) && !isTechInternship(r.title);
     return !isTechRole(r.title);
   }).map((r) => r.id as string);

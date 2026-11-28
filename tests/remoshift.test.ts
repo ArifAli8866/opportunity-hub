@@ -23,6 +23,16 @@ describe("RemoShift: remote tech jobs and internships source", () => {
     assert.equal(isTechInternship("Cloud Architect Internship"), true);
     assert.equal(isTechInternship("Cybersecurity Intern"), true);
     assert.equal(isTechInternship("Machine Learning Intern"), true);
+    assert.equal(isTechInternship("InfoSec Intern"), true);
+    assert.equal(isTechInternship("Cyber Defense Intern"), true);
+    assert.equal(isTechInternship("Technical Solutions Intern"), true);
+    assert.equal(isTechInternship("AppSec Intern"), true);
+    assert.equal(isTechInternship("Natural Language Processing Intern"), true);
+    assert.equal(isTechInternship("SWE Intern"), true);
+    assert.equal(isTechInternship("SDE Intern"), true);
+    assert.equal(isTechInternship("Intern - Cloud Operations"), true);
+    assert.equal(isTechInternship("AI Associate Trainee - Fresher (WFH)"), true);
+    assert.equal(isTechInternship("Replit Vibe Coding Intern"), true);
 
     // Non-tech roles should be strictly rejected
     assert.equal(isTechInternship("Internship: Business Development Representative"), false);

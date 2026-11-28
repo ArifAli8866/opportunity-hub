@@ -85,11 +85,11 @@ export async function fetchOpenInternWithCheckpoint(
           continue;
         }
         if (page === startPage && out.size === 0) {
-          console.warn(`openintern: page ${page} failed: ${(e as Error)?.message}`);
-          return { items: [], nextCursor: `page:${page}`, partial: true };
+          console.warn(`openintern: page ${page} failed: ${(e as Error)?.message}; proceeding to secondary stream`);
+          break;
         }
         console.warn(`openintern: page ${page} failed; keeping ${out.size} internships from earlier pages`);
-        return { items: [...out.values()], nextCursor: `page:${page}`, partial: true };
+        break;
       }
     }
 
