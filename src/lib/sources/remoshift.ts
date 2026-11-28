@@ -214,14 +214,108 @@ function processRemoShiftJob(j: RemoShiftJob): OpportunityInput | null {
   } satisfies OpportunityInput;
 }
 
+export const REMOSHIFT_MCP_INTERN_QUERIES = [
+  { query: "software intern", limit: 25 },
+  { query: "intern", category: "developer", limit: 25 },
+  { query: "internship", category: "developer", limit: 25 },
+  { query: "engineering intern", limit: 25 },
+  { query: "data science intern", limit: 25 },
+  { query: "ai intern", limit: 25 },
+  { query: "machine learning intern", limit: 25 },
+  { query: "cybersecurity intern", limit: 25 },
+  { query: "cloud intern", limit: 25 },
+  { query: "product design intern", limit: 25 },
+  { query: "web developer intern", limit: 25 },
+  { query: "frontend intern", limit: 25 },
+  { query: "backend intern", limit: 25 },
+  { query: "full stack intern", limit: 25 },
+  { query: "qa intern", limit: 25 },
+  { query: "mobile intern", limit: 25 },
+  { query: "robotics intern", limit: 25 },
+  { query: "ui ux intern", limit: 25 },
+];
+
+export const REMOSHIFT_MCP_JOB_QUERIES = [
+  { category: "developer", limit: 25, sort: "newest" as const },
+  { query: "software engineer", limit: 25, sort: "newest" as const },
+  { query: "full stack", limit: 25, sort: "newest" as const },
+  { query: "devops", limit: 25, sort: "newest" as const },
+  { query: "data engineer", limit: 25, sort: "newest" as const },
+];
+
+export type RemoShiftMcpQuery = {
+  query?: string;
+  category?: string;
+  seniority?: string;
+  work_anywhere?: boolean;
+  sort?: "relevance" | "newest" | "salary";
+  limit?: number;
+};
+
+export async function fetchRemoShiftViaMcp(
+  opts: {
+    fetchFn?: typeof fetch;
+    queries?: RemoShiftMcpQuery[];
+  } = {},
+): Promise<RemoShiftJob[]> {
+  const fetchFn = opts.fetchFn ?? fetch;
+  const queries = opts.queries ?? [...REMOSHIFT_MCP_INTERN_QUERIES, ...REMOSHIFT_MCP_JOB_QUERIES];
+  const allJobs: RemoShiftJob[] = [];
+  const seenIds = new Set<string>();
+
+  const CHUNK_SIZE = 5;
+  for (let i = 0; i < queries.length; i += CHUNK_SIZE) {
+    const chunk = queries.slice(i, i + CHUNK_SIZE);
+    await Promise.all(
+      chunk.map(async (q) => {
+        try {
+          const res = await fetchFn("https://remoshift.com/mcp", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "User-Agent": "OpportunityHubBot/1.0 (+https://opportunity-hub-taupe.vercel.app/bot)",
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: {
+                name: "search_jobs",
+                arguments: q,
+              },
+            }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (!res.ok) return;
+          const data = (await res.json()) as { result?: { content?: Array<{ text?: string }> } };
+          const rawText = data?.result?.content?.[0]?.text;
+          if (!rawText) return;
+          const parsed = JSON.parse(rawText) as { jobs?: RemoShiftJob[] };
+          for (const j of parsed.jobs ?? []) {
+            if (j.id && !seenIds.has(j.id)) {
+              seenIds.add(j.id);
+              allJobs.push(j);
+            }
+          }
+        } catch (e) {
+          console.warn(`remoshift mcp error: ${(e as Error)?.message}`);
+        }
+      }),
+    );
+  }
+  return allJobs;
+}
+
 /**
- * RemoShift open data API (https://remoshift.com/api/v1/jobs.open).
+ * RemoShift open data API and MCP server (https://remoshift.com/mcp & /api/v1/jobs.open).
  * Aggregates live remote tech jobs and internships from 23 sources including ATS feeds (Ashby, Greenhouse, Workday, etc.).
  * Permitted by robots.txt and open data API terms. Attributed with canonical detail link.
  */
 export async function fetchRemoshiftWithCheckpoint(
   opts: {
     fetchJSON?: FetchJson;
+    fetchMcp?: () => Promise<RemoShiftJob[]>;
     maxPages?: number;
     cursor?: string | null;
     budgetMs?: number;
@@ -237,9 +331,35 @@ export async function fetchRemoshiftWithCheckpoint(
   const startedAt = Date.now();
 
   const out = new Map<string, OpportunityInput>();
+  let lastWarning: string | undefined;
+
+  // Primary High-Volume Strategy: RemoShift Official MCP Protocol (No Cloudflare 503, hundreds of tech internships + jobs)
+  if (!opts.fetchJSON || opts.fetchMcp) {
+    try {
+      const mcpJobs = opts.fetchMcp
+        ? await opts.fetchMcp()
+        : await fetchRemoShiftViaMcp();
+      for (const j of mcpJobs) {
+        const item = processRemoShiftJob(j);
+        if (item) {
+          out.set(item.external_id, item);
+        }
+      }
+      if (out.size > 0) {
+        return {
+          items: [...out.values()],
+          nextCursor: null,
+          partial: false,
+        };
+      }
+    } catch (mcpErr) {
+      lastWarning = (mcpErr as Error)?.message;
+      console.warn(`remoshift: mcp strategy failed: ${lastWarning}`);
+    }
+  }
+
   let currentPhase = cursorInfo.phase;
   let startPage = cursorInfo.page;
-  let lastWarning: string | undefined;
 
   // Phase 1: Tech & Engineering Internships
   if (currentPhase === "intern") {

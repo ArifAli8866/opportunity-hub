@@ -155,4 +155,48 @@ describe("RemoShift: remote tech jobs and internships source", () => {
     assert.equal(res.items[0]!.category, "jobs");
     assert.ok(res.skippedReason?.includes("api_fallback_to_feed"));
   });
+
+  it("fetchRemoshiftWithCheckpoint prioritizes MCP strategy returning tech internships and jobs", async () => {
+    const mockMcpJobs = [
+      {
+        id: "mcp-intern-1",
+        title: "Software Engineering Intern - Frontend",
+        company: "Stripe",
+        location: "Remote - Worldwide",
+        source: "Ashby",
+        posted_at: "2026-11-25T12:00:00Z",
+        work_anywhere: true,
+        apply_url: "https://stripe.com/jobs/intern-1",
+        detail_url: "https://remoshift.com/job/mcp-intern-1",
+      },
+      {
+        id: "mcp-job-1",
+        title: "Full Stack Engineer",
+        company: "Vercel",
+        location: "Remote",
+        source: "Greenhouse",
+        posted_at: "2026-11-26T12:00:00Z",
+        work_anywhere: true,
+        apply_url: "https://vercel.com/jobs/dev-1",
+        detail_url: "https://remoshift.com/job/mcp-job-1",
+      },
+    ];
+
+    const res = await fetchRemoshiftWithCheckpoint({
+      fetchMcp: async () => mockMcpJobs,
+      paceMs: 0,
+    });
+
+    assert.equal(res.items.length, 2);
+    const internItem = res.items.find((i) => i.external_id === "mcp-intern-1")!;
+    assert.equal(internItem.category, "internships");
+    assert.equal(internItem.title, "Software Engineering Intern - Frontend");
+    assert.equal(internItem.organization, "Stripe");
+    assert.equal(internItem.is_remote, true);
+
+    const jobItem = res.items.find((i) => i.external_id === "mcp-job-1")!;
+    assert.equal(jobItem.category, "jobs");
+    assert.equal(jobItem.title, "Full Stack Engineer");
+    assert.equal(jobItem.organization, "Vercel");
+  });
 });
