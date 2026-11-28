@@ -81,10 +81,10 @@ const DEFAULT_MAX_INTERN_PAGES = 6;
 const DEFAULT_MAX_JOB_PAGES = 6;
 
 const TECH_INTERN_RE =
-  /\b(software|developer|development|engineer|engineering|data|database|scientist|analyst|analytics|machine learning|ai|ml|deep learning|computer vision|nlp|llm|full[- ]?stack|frontend|front-end|backend|back-end|web|mobile|ios|android|flutter|react|node|cloud|devops|sre|platform|infrastructure|systems?|network|security|cyber ?security|qa|test|tester|quality assurance|automation|product design|ui|ux|ui\/ux|ux\/ui|interaction design|python|java|c\+\+|golang|rust|typescript|javascript|mern|mean|stack|computer science|informatik|computing|it|tech|technology)\b/i;
+  /\b(software|developer|development|engineer|engineering|data|database|scientist|analyst|analytics|machine learning|ai|ml|deep learning|computer vision|nlp|llm|full[- ]?stack|frontend|front-end|backend|back-end|web|mobile|ios|android|flutter|react|node|cloud|devops|sre|platform|infrastructure|systems?|network|security|cyber ?security|qa|test|tester|testing|quality assurance|automation|product design|ui|ux|ui\/ux|ux\/ui|interaction design|python|java|c\+\+|golang|rust|typescript|javascript|mern|mean|stack|computer science|informatik|computing|it|tech|technology|code|coding|programmer|programming|azure|aws|gcp|linux|hardware|firmware|embedded|robotics|crypto|web3|blockchain|site reliability|product manager|technical writer|(ai|ml|data|software|computing|cs|tech) (research|researcher)|research (scientist|engineer)|vibe coding|agentic)\b/i;
 
 const INTERN_TITLE_RE =
-  /\b(intern|internship|trainee|apprentice|werkstudent|praktikum|working student|stage)\b/i;
+  /\b(intern|internship|trainee|apprentice|werkstudent|praktikum|working student|stage|fellow|fellowship|co-op|coop)\b/i;
 
 /**
  * Strict filter for tech and engineering internships only.
@@ -93,7 +93,7 @@ const INTERN_TITLE_RE =
 export function isTechInternship(title: string): boolean {
   if (isNonTechRole(title)) {
     // Only keep if it has an explicit engineering/coding title (e.g. "Software Engineer, Marketing Tech")
-    return /\b(software|developer|data scientist|ai engineer|machine learning)\b/i.test(title);
+    return /\b(software|developer|data scientist|ai engineer|machine learning|full[- ]?stack|frontend|backend)\b/i.test(title);
   }
   if (isTechRole(title)) return true;
   return TECH_INTERN_RE.test(title);
@@ -214,25 +214,89 @@ function processRemoShiftJob(j: RemoShiftJob): OpportunityInput | null {
   } satisfies OpportunityInput;
 }
 
-export const REMOSHIFT_MCP_INTERN_QUERIES = [
+export const REMOSHIFT_MCP_INTERN_QUERIES: RemoShiftMcpQuery[] = [
+  // Location-independent / worldwide remote roles (100% accessible globally)
+  { query: "intern", work_anywhere: true, limit: 25 },
+  { query: "internship", work_anywhere: true, limit: 25 },
+  { query: "software intern", work_anywhere: true, limit: 25 },
+  { query: "engineering intern", work_anywhere: true, limit: 25 },
+  { query: "data intern", work_anywhere: true, limit: 25 },
+  { query: "ai intern", work_anywhere: true, limit: 25 },
+  { query: "web intern", work_anywhere: true, limit: 25 },
+  { query: "frontend intern", work_anywhere: true, limit: 25 },
+  { query: "backend intern", work_anywhere: true, limit: 25 },
+  { query: "design intern", work_anywhere: true, limit: 25 },
+  { query: "qa intern", work_anywhere: true, limit: 25 },
+  { query: "cloud intern", work_anywhere: true, limit: 25 },
+
+  // Internshala verified remote WFH tech internships
+  { source: "Internshala", query: "developer", limit: 25 },
+  { source: "Internshala", query: "software", limit: 25 },
+  { source: "Internshala", query: "intern", limit: 25 },
+  { source: "Internshala", query: "frontend", limit: 25 },
+  { source: "Internshala", query: "backend", limit: 25 },
+  { source: "Internshala", query: "full stack", limit: 25 },
+  { source: "Internshala", query: "data", limit: 25 },
+  { source: "Internshala", query: "ai", limit: 25 },
+  { source: "Internshala", query: "machine learning", limit: 25 },
+  { source: "Internshala", query: "python", limit: 25 },
+  { source: "Internshala", query: "web development", limit: 25 },
+  { source: "Internshala", query: "react", limit: 25 },
+  { source: "Internshala", query: "node", limit: 25 },
+  { source: "Internshala", query: "app developer", limit: 25 },
+  { source: "Internshala", query: "ui ux", limit: 25 },
+  { source: "Internshala", query: "cloud", limit: 25 },
+  { source: "Internshala", query: "devops", limit: 25 },
+  { source: "Internshala", query: "cyber security", limit: 25 },
+  { source: "Internshala", query: "qa testing", limit: 25 },
+
+  // Direct ATS board queries for student internships
+  { source: "Greenhouse", query: "intern", limit: 25 },
+  { source: "Greenhouse", query: "internship", limit: 25 },
+  { source: "Greenhouse", query: "software intern", limit: 25 },
+  { source: "Ashby", query: "intern", limit: 25 },
+  { source: "Ashby", query: "internship", limit: 25 },
+  { source: "Lever", query: "intern", limit: 25 },
+  { source: "Lever", query: "internship", limit: 25 },
+  { source: "Workday", query: "intern", limit: 25 },
+  { source: "Workday", query: "internship", limit: 25 },
+  { source: "SmartRecruiters", query: "intern", limit: 25 },
+  { source: "Workable", query: "intern", limit: 25 },
+  { source: "Teamtailor", query: "intern", limit: 25 },
+  { source: "Web3Career", query: "intern", limit: 25 },
+
+  // Category queries across relevance and newest
+  { query: "intern", category: "developer", sort: "relevance", limit: 25 },
+  { query: "intern", category: "developer", sort: "newest", limit: 25 },
+  { query: "internship", category: "developer", sort: "relevance", limit: 25 },
+  { query: "internship", category: "developer", sort: "newest", limit: 25 },
+  { query: "intern", category: "data science", sort: "relevance", limit: 25 },
+  { query: "intern", category: "data science", sort: "newest", limit: 25 },
+  { query: "intern", category: "design", sort: "relevance", limit: 25 },
+  { query: "intern", category: "design", sort: "newest", limit: 25 },
+
+  // Specific role queries
   { query: "software intern", limit: 25 },
-  { query: "intern", category: "developer", limit: 25 },
-  { query: "internship", category: "developer", limit: 25 },
+  { query: "software engineer intern", limit: 25 },
   { query: "engineering intern", limit: 25 },
-  { query: "data science intern", limit: 25 },
-  { query: "ai intern", limit: 25 },
-  { query: "machine learning intern", limit: 25 },
-  { query: "cybersecurity intern", limit: 25 },
-  { query: "cloud intern", limit: 25 },
-  { query: "product design intern", limit: 25 },
-  { query: "web developer intern", limit: 25 },
   { query: "frontend intern", limit: 25 },
   { query: "backend intern", limit: 25 },
   { query: "full stack intern", limit: 25 },
+  { query: "web developer intern", limit: 25 },
+  { query: "data science intern", limit: 25 },
+  { query: "data analyst intern", limit: 25 },
+  { query: "machine learning intern", limit: 25 },
+  { query: "ai intern", limit: 25 },
+  { query: "cloud intern", limit: 25 },
+  { query: "devops intern", limit: 25 },
+  { query: "cybersecurity intern", limit: 25 },
   { query: "qa intern", limit: 25 },
   { query: "mobile intern", limit: 25 },
   { query: "robotics intern", limit: 25 },
   { query: "ui ux intern", limit: 25 },
+  { query: "product design intern", limit: 25 },
+  { query: "computer science intern", limit: 25 },
+  { query: "tech intern", limit: 25 },
 ];
 
 export const REMOSHIFT_MCP_JOB_QUERIES = [
@@ -247,6 +311,9 @@ export type RemoShiftMcpQuery = {
   query?: string;
   category?: string;
   seniority?: string;
+  source?: string;
+  country?: string;
+  tag?: string;
   work_anywhere?: boolean;
   sort?: "relevance" | "newest" | "salary";
   limit?: number;
@@ -263,7 +330,7 @@ export async function fetchRemoShiftViaMcp(
   const allJobs: RemoShiftJob[] = [];
   const seenIds = new Set<string>();
 
-  const CHUNK_SIZE = 5;
+  const CHUNK_SIZE = 8;
   for (let i = 0; i < queries.length; i += CHUNK_SIZE) {
     const chunk = queries.slice(i, i + CHUNK_SIZE);
     await Promise.all(

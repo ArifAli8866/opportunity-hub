@@ -188,6 +188,93 @@ export async function fetchOpenInternWithCheckpoint(
     }
   }
 
+  // Secondary high-quality feed: open ATS community listings (SimplifyJobs verified active remote tech internships)
+  try {
+    const simplifyUrl =
+      "https://raw.githubusercontent.com/SimplifyJobs/Summer2026-Internships/dev/.github/scripts/listings.json";
+    const simplifyListings = (await fetchJSON(simplifyUrl)) as Array<{
+      id?: string;
+      title?: string;
+      company_name?: string;
+      url?: string;
+      active?: boolean;
+      locations?: string[];
+      date_posted?: number;
+    }>;
+    if (Array.isArray(simplifyListings)) {
+      for (const item of simplifyListings) {
+        if (!item.active || !item.url) continue;
+        const locs = Array.isArray(item.locations) ? item.locations : [];
+        const isRemote = locs.some((l) => /remote/i.test(l)) || /remote/i.test(item.title || "");
+        if (!isRemote) continue;
+
+        const title = decodeEntities(item.title || "").trim();
+        if (!title || !isTechInternship(title)) continue;
+        const jobUrl = safeHttpUrl(item.url);
+        if (!jobUrl) continue;
+
+        const org = decodeEntities(item.company_name || "").trim() || "Technology Company";
+        const location = locs.join(", ") || "Remote";
+        const openToPakistan = inferOpenToPakistanFromLocation(location);
+
+        const points: string[] = ["Remote Tech Internship", location, "Via Verified ATS"];
+
+        const details = factDetails(points, {
+          employment: "Internship",
+          seniority: "Entry level",
+        });
+
+        const description = composeDescription([
+          {
+            heading: "Overview",
+            body: [
+              `Remote tech internship at ${org}.`,
+              `Location: ${location}.`,
+              "Direct employer ATS posting.",
+              "Apply directly on the employer posting via the link.",
+            ],
+          },
+          {
+            heading: "Eligibility & Details",
+            body: [
+              "Target audience: Students and early-career software/tech applicants.",
+              `Eligibility region: ${location}.`,
+              "Format: Remote internship.",
+            ],
+          },
+        ]);
+
+        const externalId = `simplify-${item.id ?? jobUrl}`;
+        if (!out.has(externalId) && !out.has(jobUrl)) {
+          out.set(externalId, {
+            source: "openintern",
+            external_id: externalId,
+            category: "internships",
+            title,
+            organization: org,
+            description,
+            url: jobUrl,
+            logo_url: null,
+            location,
+            is_remote: true,
+            is_free: true,
+            cost_kind: "free_to_apply",
+            open_to_pakistan: openToPakistan,
+            deadline_state: "rolling",
+            reward: null,
+            tags: extractTags(title, location, org),
+            details,
+            starts_at: null,
+            deadline: null,
+            posted_at: item.date_posted ? new Date(item.date_posted * 1000).toISOString() : null,
+          } satisfies OpportunityInput);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn(`openintern: simplify listings fallback error: ${(e as Error)?.message}`);
+  }
+
   return { items: [...out.values()], nextCursor: null, partial: false };
 }
 
