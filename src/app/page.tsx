@@ -9,7 +9,12 @@ import { SiteFooter } from "@/components/landing/site-footer";
 import { SmoothScroll } from "@/components/landing/smooth-scroll";
 import { createClient } from "@/lib/supabase/server";
 import type { PreviewItem } from "@/components/landing/feed-preview";
-import { CATEGORIES, isProfileOnboarded, type Category } from "@/lib/types";
+import {
+  getDbDeadlineCutoff,
+  isOpportunityExpired,
+  isOpportunityStale,
+} from "@/lib/opportunity-trust";
+import { CATEGORIES, isProfileOnboarded, type Category, type Opportunity } from "@/lib/types";
 
 /**
  * Categories shown in the hero's live preview, one real open listing each. Internships are left
@@ -24,9 +29,9 @@ async function getLandingData() {
     const supabase = await createClient();
     const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000));
     // "Open" means still open: deadline not passed and not already finished.
-    const nowIso = new Date().toISOString();
+    const pktDateCutoff = getDbDeadlineCutoff();
     const open = <T extends { or: (f: string) => T }>(q: T) =>
-      q.or(`deadline.is.null,deadline.gt.${nowIso}`).or(`ends_at.is.null,ends_at.gt.${nowIso}`);
+      q.or(`deadline.is.null,deadline.gte.${pktDateCutoff}`).or(`ends_at.is.null,ends_at.gte.${pktDateCutoff}`);
     const [previewRows, ...counts] = await Promise.race([timeout, Promise.all([
       Promise.all(
         PREVIEW_CATEGORIES.map((c) =>
@@ -51,7 +56,11 @@ async function getLandingData() {
     // Per category: pick a globally accessible remote listing or the soonest closing open listing for students worldwide.
     const preview: PreviewItem[] = previewRows
       .flatMap((r) => {
-        const rows = r.data ?? [];
+        const rows = (r.data ?? []).filter(
+          (o) =>
+            !isOpportunityExpired(o as unknown as Opportunity).expired &&
+            !isOpportunityStale(o as unknown as Opportunity).stale,
+        );
         const pick =
           rows.find((o) => o.is_remote) ?? // open to students worldwide
           rows[0];

@@ -14,7 +14,7 @@ async function purgeStorageBucket(
   admin: ReturnType<typeof createAdminClient>,
   bucket: string,
   prefix: string,
-): Promise<number> {
+): Promise<{ cleared: number; error?: string }> {
   let cleared = 0;
   try {
     while (true) {
@@ -23,24 +23,26 @@ async function purgeStorageBucket(
         .list(prefix, { limit: 100, offset: 0 });
 
       if (listError) {
-        console.warn(`[account-delete] Note: listing ${bucket}/${prefix} returned:`, listError.message);
-        break;
+        console.error(`[account-delete] Error listing ${bucket}/${prefix}:`, listError.message);
+        return { cleared, error: listError.message };
       }
       if (!files || files.length === 0) break;
 
       const paths = files.map((f) => `${prefix}/${f.name}`);
       const { data: removed, error: removeError } = await admin.storage.from(bucket).remove(paths);
       if (removeError) {
-        console.warn(`[account-delete] Warning: removing ${paths.length} files from ${bucket} returned:`, removeError.message);
-        break;
+        console.error(`[account-delete] Error removing ${paths.length} files from ${bucket}:`, removeError.message);
+        return { cleared, error: removeError.message };
       }
       cleared += removed?.length ?? paths.length;
       if (files.length < 100) break;
     }
+    return { cleared };
   } catch (err) {
-    console.warn(`[account-delete] Exception cleaning bucket ${bucket} for ${prefix}:`, err);
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[account-delete] Exception cleaning bucket ${bucket} for ${prefix}:`, err);
+    return { cleared, error: msg };
   }
-  return cleared;
 }
 
 /**
@@ -49,7 +51,7 @@ async function purgeStorageBucket(
  *  2. Saved opportunities, user matches, notifications, AI insights, chat messages
  *  3. Profiles table record
  *  4. Supabase auth.users record
- *  5. Verifies complete removal from both profiles and auth before reporting success
+ *  5. Verifies complete removal from storage, profiles, and auth before reporting success
  */
 export async function deleteUserAccount(
   userId: string,
@@ -59,10 +61,58 @@ export async function deleteUserAccount(
   let clearedStorageFiles = 0;
 
   // 1. Remove files from avatars bucket (paginated)
-  clearedStorageFiles += await purgeStorageBucket(admin, AVATAR_BUCKET, userId);
+  const avatarPurge = await purgeStorageBucket(admin, AVATAR_BUCKET, userId);
+  clearedStorageFiles += avatarPurge.cleared;
+  if (avatarPurge.error) {
+    return {
+      success: false,
+      userId,
+      clearedStorageFiles,
+      error: `Failed to remove avatar storage files: ${avatarPurge.error}`,
+    };
+  }
 
   // 2. Remove files from resumes bucket (paginated)
-  clearedStorageFiles += await purgeStorageBucket(admin, "resumes", userId);
+  const resumePurge = await purgeStorageBucket(admin, "resumes", userId);
+  clearedStorageFiles += resumePurge.cleared;
+  if (resumePurge.error) {
+    return {
+      success: false,
+      userId,
+      clearedStorageFiles,
+      error: `Failed to remove resume storage files: ${resumePurge.error}`,
+    };
+  }
+
+  // Verify that storage has 0 files left for both buckets
+  for (const b of [AVATAR_BUCKET, "resumes"]) {
+    try {
+      const { data: leftover, error: checkErr } = await admin.storage.from(b).list(userId, { limit: 1 });
+      if (checkErr) {
+        return {
+          success: false,
+          userId,
+          clearedStorageFiles,
+          error: `Failed to verify ${b} storage cleanup: ${checkErr.message}`,
+        };
+      }
+      if (leftover && leftover.length > 0) {
+        return {
+          success: false,
+          userId,
+          clearedStorageFiles,
+          error: `Storage files remain in ${b} for user ${userId}`,
+        };
+      }
+    } catch (err) {
+      return {
+        success: false,
+        userId,
+        clearedStorageFiles,
+        error: `Storage verification failed for ${b}: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+  }
 
   // 3. Delete database rows across tables and inspect EVERY error response
   const tableDeletes = [

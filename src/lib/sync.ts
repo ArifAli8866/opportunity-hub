@@ -17,11 +17,13 @@ import {
   deriveCostKind,
   deriveDeadlineState,
   deriveOpenToPakistan,
+  getDbDeadlineCutoff,
   isOpportunityExpired,
   isOpportunityStale,
   isSourceDegraded,
   mergeFetcherOverGemini,
   validateApplicationUrl,
+  verifyOpportunityListing,
 } from "./opportunity-trust";
 import { fetchAllSources, sourceNamesFor, SOURCES, TIERS, type SourceResult, type Tier } from "./sources";
 import { urlHash } from "./sources/sitemap";
@@ -315,26 +317,16 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     if (category !== i.category) fixed.push(`${i.source}:${i.external_id} ${i.category} -> ${category ?? "dropped"}`);
     if (!category) return [];
 
-    // URL verification: reject malformed or non-http(s) links and normalize valid URLs
-    const urlCheck = validateApplicationUrl(i.url);
-    if (!urlCheck.valid) {
-      console.warn(`sync: dropped ${i.source}:${i.external_id} with invalid URL (${urlCheck.reason}): ${i.url}`);
+    // Verification: URL validity, deadline/event expiry, and freshness
+    const verification = verifyOpportunityListing(i);
+    if (!verification.valid) {
+      if (verification.status === "invalid_url") {
+        console.warn(`sync: dropped ${i.source}:${i.external_id} with invalid URL (${verification.reason}): ${i.url}`);
+      }
       return [];
     }
 
-    // Expiry verification: exclude expired application deadlines and concluded single-day events
-    const expiry = isOpportunityExpired(i);
-    if (expiry.expired) {
-      return [];
-    }
-
-    // Freshness verification: exclude stale unconfirmed listings
-    const freshness = isOpportunityStale(i);
-    if (freshness.stale) {
-      return [];
-    }
-
-    return [{ ...i, category, url: urlCheck.normalizedUrl ?? i.url }];
+    return [{ ...i, category, url: validateApplicationUrl(i.url).normalizedUrl ?? i.url }];
   });
   if (fixed.length) console.warn(`sync: corrected ${fixed.length} categories`, fixed.slice(0, 20));
 
@@ -872,7 +864,7 @@ export async function backfillLegacyDescriptions(
 }
 
 async function loadActiveOpportunities(admin: SupabaseClient): Promise<MatchableOpportunity[]> {
-  const nowIso = new Date().toISOString();
+  const pktDateCutoff = getDbDeadlineCutoff();
   const all: MatchableOpportunity[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
@@ -882,15 +874,15 @@ async function loadActiveOpportunities(admin: SupabaseClient): Promise<Matchable
       .select(
         "id, category, title, organization, description, tags, location, is_remote, is_free, reward, starts_at, ends_at, deadline, posted_at, open_to_pakistan",
       )
-      .or(`deadline.is.null,deadline.gt.${nowIso}`)
-      .or(`ends_at.is.null,ends_at.gt.${nowIso}`)
+      .or(`deadline.is.null,deadline.gte.${pktDateCutoff}`)
+      .or(`ends_at.is.null,ends_at.gte.${pktDateCutoff}`)
       .neq("open_to_pakistan", "no")
       .range(from, from + 999);
     if (error) throw error;
     all.push(...(data as MatchableOpportunity[]));
     if (!data || data.length < 1000) break;
   }
-  return all.filter((o) => !isOpportunityExpired(o).expired);
+  return all.filter((o) => !isOpportunityExpired(o).expired && !isOpportunityStale(o).stale);
 }
 
 export async function refreshMatchesForUser(

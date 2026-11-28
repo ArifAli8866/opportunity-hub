@@ -15,11 +15,13 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
 const DATA_DIR = path.join(ROOT_DIR, "local-data");
-const STORAGE_DIR = path.join(DATA_DIR, "storage", "resumes");
+const STORAGE_BASE_DIR = path.join(DATA_DIR, "storage");
+const STORAGE_DIR = path.join(STORAGE_BASE_DIR, "resumes");
 const DB_PATH = path.join(DATA_DIR, "opportunity-hub.db");
 
 // Ensure directories exist
 fs.mkdirSync(STORAGE_DIR, { recursive: true });
+fs.mkdirSync(path.join(STORAGE_BASE_DIR, "avatars"), { recursive: true });
 
 // Initialize SQLite database
 const db = new DatabaseSync(DB_PATH);
@@ -320,6 +322,8 @@ const JSON_COLUMNS = new Set([
   "content",
   "results",
   "raw_user_meta_data",
+  "dedupe_keys",
+  "raw_sources",
 ]);
 
 const BOOLEAN_COLUMNS = new Set([
@@ -520,6 +524,22 @@ function parsePostgrestQuery(urlSearchParams) {
     } else if (rawVal.startsWith("ilike.")) {
       whereClauses.push(`${key} LIKE ? COLLATE NOCASE`);
       params.push(rawVal.slice(6));
+    } else if (rawVal.startsWith("ov.")) {
+      // PostgREST array overlaps: e.g. dedupe_keys=ov.{k1,k2} or ov.{"k1","k2"}
+      const items = rawVal
+        .slice(3)
+        .replace(/^\{|\}$/g, "")
+        .split(",")
+        .map((s) => s.trim().replace(/^"|"$/g, ""))
+        .filter(Boolean);
+      if (items.length) {
+        whereClauses.push(
+          `(${key} IS NOT NULL AND json_valid(${key}) AND EXISTS (SELECT 1 FROM json_each(${key}) WHERE value IN (${items.map(() => "?").join(",")})))`
+        );
+        params.push(...items);
+      } else {
+        whereClauses.push("1 = 0");
+      }
     }
   }
 
@@ -674,6 +694,30 @@ const server = http.createServer(async (req, res) => {
     if (authSub === "recover" && method === "POST") {
       return sendJson(res, 200, {});
     }
+
+    // DELETE /auth/v1/admin/users/:id
+    if (pathname.startsWith("/auth/v1/admin/users/") && method === "DELETE") {
+      const deleteUserId = pathname.replace("/auth/v1/admin/users/", "").split("?")[0];
+      try {
+        db.prepare("DELETE FROM auth_users WHERE id = ?").run(deleteUserId);
+      } catch {}
+      return sendJson(res, 200, { user: { id: deleteUserId } });
+    }
+
+    // GET /auth/v1/admin/users/:id
+    if (pathname.startsWith("/auth/v1/admin/users/") && method === "GET") {
+      const getUserId = pathname.replace("/auth/v1/admin/users/", "").split("?")[0];
+      const userRow = db.prepare("SELECT * FROM auth_users WHERE id = ?").get(getUserId);
+      if (!userRow) return sendJson(res, 404, { error: "User not found" });
+      return sendJson(res, 200, {
+        id: userRow.id,
+        aud: "authenticated",
+        role: "authenticated",
+        email: userRow.email,
+        created_at: userRow.created_at,
+        updated_at: userRow.updated_at,
+      });
+    }
   }
 
 // Extract file content from multipart/form-data payload
@@ -710,12 +754,89 @@ function extractMultipartFile(rawBuffer, contentType) {
 }
 
   // ---------------------------------------------------------------------------
-  // STORAGE ROUTES (/storage/v1/object/resumes/...)
+  // STORAGE ROUTES (/storage/v1/object/...)
   // ---------------------------------------------------------------------------
-  if (pathname.startsWith("/storage/v1/object/resumes")) {
-    const rawPath = pathname.replace(/^\/storage\/v1\/object\/resumes\/?/, "");
+  if (pathname.startsWith("/storage/v1/object/list/")) {
+    const bucket = pathname.replace(/^\/storage\/v1\/object\/list\/?/, "").split("/")[0].split("?")[0];
+    const body = await parseBody(req).catch(() => ({}));
+    const prefix = typeof body?.prefix === "string" ? body.prefix.trim() : "";
+    const limit = typeof body?.limit === "number" ? body.limit : 100;
+    const offset = typeof body?.offset === "number" ? body.offset : 0;
+
+    const bucketDir = path.join(STORAGE_BASE_DIR, bucket);
+    const targetDir = prefix ? path.join(bucketDir, prefix) : bucketDir;
+
+    if (!fs.existsSync(targetDir)) {
+      return sendJson(res, 200, []);
+    }
+
+    try {
+      const entries = fs.readdirSync(targetDir, { withFileTypes: true });
+      const items = entries.map((e) => {
+        const full = path.join(targetDir, e.name);
+        try {
+          const st = fs.statSync(full);
+          return {
+            name: e.name,
+            id: e.name,
+            updated_at: st.mtime.toISOString(),
+            created_at: st.birthtime.toISOString(),
+            last_accessed_at: st.atime.toISOString(),
+            metadata: { size: st.size, mimetype: "application/octet-stream" },
+          };
+        } catch {
+          return { name: e.name, id: e.name };
+        }
+      });
+      return sendJson(res, 200, items.slice(offset, offset + limit));
+    } catch {
+      return sendJson(res, 200, []);
+    }
+  }
+
+  if (pathname.startsWith("/storage/v1/object/")) {
+    const subPath = pathname.replace(/^\/storage\/v1\/object\/?/, "");
+    const parts = subPath.split("/");
+    const bucket = parts[0] ? decodeURIComponent(parts[0]) : "resumes";
+    const rawPath = parts.slice(1).join("/");
     const decodedPath = decodeURIComponent(rawPath);
-    const targetFile = path.join(STORAGE_DIR, decodedPath);
+    const bucketDir = path.join(STORAGE_BASE_DIR, bucket);
+    fs.mkdirSync(bucketDir, { recursive: true });
+
+    // DELETE batch on /storage/v1/object/:bucket (with { prefixes: [...] })
+    if (method === "DELETE" && !decodedPath) {
+      const body = await parseBody(req).catch(() => ({}));
+      const prefixes = Array.isArray(body?.prefixes) ? body.prefixes : [];
+      for (const p of prefixes) {
+        const target = path.join(bucketDir, p);
+        if (fs.existsSync(target)) {
+          try {
+            if (fs.statSync(target).isDirectory()) {
+              fs.rmSync(target, { recursive: true, force: true });
+            } else {
+              fs.unlinkSync(target);
+            }
+          } catch {}
+        }
+      }
+      return sendJson(res, 200, prefixes.map((p) => ({ name: p })));
+    }
+
+    const targetFile = path.join(bucketDir, decodedPath);
+
+    // DELETE single file
+    if (method === "DELETE") {
+      if (fs.existsSync(targetFile)) {
+        try {
+          if (fs.statSync(targetFile).isDirectory()) {
+            fs.rmSync(targetFile, { recursive: true, force: true });
+          } else {
+            fs.unlinkSync(targetFile);
+          }
+        } catch {}
+      }
+      return sendJson(res, 200, { message: "Successfully deleted" });
+    }
 
     // POST / PUT: Upload file
     if (method === "POST" || method === "PUT") {
@@ -729,7 +850,7 @@ function extractMultipartFile(rawBuffer, contentType) {
         fs.writeFileSync(targetFile, JSON.stringify(cleanedBuffer));
       }
       return sendJson(res, 200, {
-        Key: `resumes/${decodedPath}`,
+        Key: `${bucket}/${decodedPath}`,
         Id: decodedPath,
         Message: "Successfully uploaded",
       });
@@ -1022,4 +1143,4 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`=============================================================\n`);
 });
 
-export { server, db };
+export { server, db, parsePostgrestQuery };

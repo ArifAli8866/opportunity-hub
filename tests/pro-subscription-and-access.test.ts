@@ -79,36 +79,63 @@ describe("Pro Readiness, Access Control & Account Deletion Security", () => {
     assert.equal(failResult.success, false);
     assert.ok(failResult.error?.includes("saved_opportunities"));
 
-    // 2. Test pagination of storage files (e.g. 100 items on page 1, 20 items on page 2)
+    // 2. Test error handling when storage delete fails
+    const mockFailingStorageClient = {
+      storage: {
+        from: () => ({
+          list: async () => ({ data: [{ name: "doc.pdf" }], error: null }),
+          remove: async () => ({ data: null, error: { message: "Storage permission denied" } }),
+        }),
+      },
+      from: () => ({
+        delete: () => ({ eq: async () => ({ error: null }) }),
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      }),
+      auth: {
+        admin: {
+          deleteUser: async () => ({ error: null }),
+          getUserById: async () => ({ data: { user: null }, error: null }),
+        },
+      },
+    };
+
+    const storageFailResult = await deleteUserAccount(testUserId, mockFailingStorageClient as unknown as never);
+    assert.equal(storageFailResult.success, false);
+    assert.ok(storageFailResult.error?.includes("Storage permission denied"));
+
+    // 3. Test pagination of storage files and verified cleanup (100 on page 1, 20 on page 2)
     let avatarListCalls = 0;
+    let avatarFiles = [
+      ...Array.from({ length: 100 }, (_, i) => ({ name: `avatar_${i}.png` })),
+      ...Array.from({ length: 20 }, (_, i) => ({ name: `avatar_extra_${i}.png` })),
+    ];
+    let resumeFiles = [{ name: "resume.pdf" }];
+
     const mockClientWithStorage = {
       storage: {
         from: (bucket: string) => ({
           list: async () => {
             if (bucket === "avatars") {
               avatarListCalls++;
-              if (avatarListCalls === 1) {
-                // Return full batch of 100 items
-                return {
-                  data: Array.from({ length: 100 }, (_, i) => ({ name: `avatar_${i}.png` })),
-                  error: null,
-                };
-              }
-              // Return remaining 20 items
-              if (avatarListCalls === 2) {
-                return {
-                  data: Array.from({ length: 20 }, (_, i) => ({ name: `avatar_extra_${i}.png` })),
-                  error: null,
-                };
-              }
-              return { data: [], error: null };
+              const batch = avatarFiles.slice(0, 100);
+              return { data: batch, error: null };
             }
             if (bucket === "resumes") {
-              return { data: [{ name: "resume.pdf" }], error: null };
+              return { data: [...resumeFiles], error: null };
             }
             return { data: [], error: null };
           },
-          remove: async (paths: string[]) => ({ data: paths, error: null }),
+          remove: async (paths: string[]) => {
+            if (bucket === "avatars") {
+              const toRemove = new Set(paths.map((p) => p.split("/").pop()));
+              avatarFiles = avatarFiles.filter((f) => !toRemove.has(f.name));
+            }
+            if (bucket === "resumes") {
+              const toRemove = new Set(paths.map((p) => p.split("/").pop()));
+              resumeFiles = resumeFiles.filter((f) => !toRemove.has(f.name));
+            }
+            return { data: paths, error: null };
+          },
         }),
       },
       from: () => ({
@@ -133,8 +160,10 @@ describe("Pro Readiness, Access Control & Account Deletion Security", () => {
     assert.equal(successResult.success, true);
     assert.equal(avatarListCalls >= 2, true, "Storage cleanup must paginate until page is under 100 items");
     assert.equal(successResult.clearedStorageFiles, 121); // 100 + 20 avatars + 1 resume
+    assert.equal(avatarFiles.length, 0);
+    assert.equal(resumeFiles.length, 0);
 
-    // 3. Test verification failure if profile record still remains
+    // 4. Test verification failure if profile record still remains
     const mockUnverifiedClient = {
       storage: {
         from: () => ({

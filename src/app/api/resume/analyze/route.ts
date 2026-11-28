@@ -25,36 +25,60 @@ export async function POST(request: NextRequest) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
-  const formData = await request.formData().catch(() => null);
-  if (!formData) {
-    return NextResponse.json({ error: "Invalid request. Upload a resume file as multipart/form-data." }, { status: 400 });
-  }
+  let buf: Buffer | null = null;
+  let fileName = "resume.pdf";
 
-  const file = formData.get("file");
-  if (!(file instanceof File)) {
-    return NextResponse.json({ error: "Missing resume file" }, { status: 400 });
-  }
+  const contentType = request.headers.get("content-type") || "";
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await request.formData().catch(() => null);
+    if (!formData) {
+      return NextResponse.json({ error: "Invalid request. Upload a resume file as multipart/form-data." }, { status: 400 });
+    }
 
-  if (!getResumeExtension(file.name)) {
-    return NextResponse.json(
-      { error: "Unsupported file type. Only .pdf, .doc, and .docx files are supported." },
-      { status: 415 },
-    );
-  }
+    const file = formData.get("file");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "Missing resume file" }, { status: 400 });
+    }
 
-  if (file.size === 0) {
-    return NextResponse.json({ error: "That document is empty." }, { status: 422 });
-  }
+    if (!getResumeExtension(file.name)) {
+      return NextResponse.json(
+        { error: "Unsupported file type. Only .pdf, .doc, .docx, and .txt files are supported." },
+        { status: 415 },
+      );
+    }
 
-  if (file.size > MAX_FILE_BYTES) {
-    return NextResponse.json({ error: "File is over the 10 MB limit." }, { status: 413 });
-  }
+    if (file.size === 0) {
+      return NextResponse.json({ error: "That document is empty." }, { status: 422 });
+    }
 
-  const buf = Buffer.from(await file.arrayBuffer());
+    if (file.size > MAX_FILE_BYTES) {
+      return NextResponse.json({ error: "File is over the 10 MB limit." }, { status: 413 });
+    }
+
+    buf = Buffer.from(await file.arrayBuffer());
+    fileName = file.name;
+  } else if (contentType.includes("application/json")) {
+    const json = await request.json().catch(() => null);
+    if (json?.path) {
+      const { data: fileData, error: dlErr } = await supabase.storage.from("resumes").download(json.path);
+      if (dlErr || !fileData) {
+        return NextResponse.json({ error: "Could not retrieve resume from storage." }, { status: 404 });
+      }
+      buf = Buffer.from(await fileData.arrayBuffer());
+      fileName = json.path.split("/").pop() ?? "resume.txt";
+    } else if (typeof json?.text === "string" && json.text.trim()) {
+      buf = Buffer.from(json.text, "utf-8");
+      fileName = "resume.txt";
+    } else {
+      return NextResponse.json({ error: "Missing resume file path or content" }, { status: 400 });
+    }
+  } else {
+    return NextResponse.json({ error: "Unsupported Content-Type" }, { status: 400 });
+  }
 
   let extractedText: string;
   try {
-    extractedText = await extractResumeText(buf, file.name);
+    extractedText = await extractResumeText(buf, fileName);
   } catch (err) {
     if (err instanceof UnsupportedResumeFormatError) {
       return NextResponse.json({ error: err.message }, { status: 415 });

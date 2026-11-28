@@ -422,8 +422,6 @@ export function isSourceDegraded(currentCount: number, lastGoodCount: number | n
 // Opportunity Freshness & Safe Link Verification
 // ---------------------------------------------------------------------------
 
-const PRIVATE_HOST_RE = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|::1)$/i;
-
 const DATE_ONLY_END_SOURCES = new Set(["devpost"]);
 
 /**
@@ -460,6 +458,43 @@ export function effectiveDeadlineMs(iso: string | null | undefined, source?: str
   return rawMs;
 }
 
+/**
+ * Date boundary cutoff for database queries (PostgREST / Supabase).
+ * Ensures date-only deadlines on the current calendar day in Asia/Karachi (PKT)
+ * are not prematurely excluded by SQL comparisons before their 23:59:59 PKT deadline.
+ */
+export function getDbDeadlineCutoff(now = new Date()): string {
+  return new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Karachi" });
+}
+
+/** Rejects private/local/internal/metadata hostnames to prevent SSRF. */
+export function isSafePublicHost(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (!h || !h.includes(".") || h.length > 253) return false;
+  if (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal") ||
+    h.endsWith(".lan") ||
+    h.endsWith(".home") ||
+    h.endsWith(".arpa") ||
+    h.endsWith(".corp")
+  ) {
+    return false;
+  }
+  // Reject IPv4 private & link-local ranges:
+  // 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 (cloud metadata), 0.0.0.0/8
+  if (/^(0|10|127|169\.254|192\.168)\./.test(h)) return false;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) {
+    return false; // Direct IP access disallowed for safety
+  }
+  // IPv6
+  if (h.includes(":") || h === "::1") return false;
+  return true;
+}
+
 /** Validate that an opportunity application URL is a safe, usable external HTTP(S) link. */
 export function validateApplicationUrl(rawUrl: string | null | undefined): {
   valid: boolean;
@@ -491,8 +526,8 @@ export function validateApplicationUrl(rawUrl: string | null | undefined): {
     return { valid: false, reason: `Invalid host '${host}'` };
   }
 
-  if (PRIVATE_HOST_RE.test(host)) {
-    return { valid: false, reason: `Restricted private/internal host '${host}'` };
+  if (!isSafePublicHost(host)) {
+    return { valid: false, reason: `Restricted private or non-public host '${host}'` };
   }
 
   return { valid: true, normalizedUrl: canonicalizeUrl(trimmed) };
@@ -657,5 +692,277 @@ export function verifyOpportunityListing(
     status: "verified",
     valid: true,
     last_checked_at: now.toISOString(),
+  };
+}
+
+export type LinkCheckHttpResult = {
+  reachable: boolean;
+  status?: number;
+  finalUrl?: string;
+  redirectsFollowed: number;
+  reason?: string;
+};
+
+/**
+ * Performs a safe, bounded HTTP-level reachability check on an application link.
+ * Includes:
+ *  - Enforced timeout (default 4500ms)
+ *  - Manual redirect validation (max 3 hops) with SSRF checks on each Location header
+ *  - Retry limit (1 retry on transient connection resets/timeouts)
+ *  - Safe fallback from HEAD to GET for servers that block HEAD
+ */
+export async function checkApplicationLinkHttp(
+  rawUrl: string,
+  opts: {
+    timeoutMs?: number;
+    maxRedirects?: number;
+    retries?: number;
+    userAgent?: string;
+    fetchFn?: typeof fetch;
+  } = {},
+): Promise<LinkCheckHttpResult> {
+  const syntaxCheck = validateApplicationUrl(rawUrl);
+  if (!syntaxCheck.valid) {
+    return {
+      reachable: false,
+      redirectsFollowed: 0,
+      reason: syntaxCheck.reason || "Invalid URL syntax",
+    };
+  }
+
+  const timeoutMs = opts.timeoutMs ?? 4500;
+  const maxRedirects = opts.maxRedirects ?? 3;
+  const maxRetries = opts.retries ?? 1;
+  const userAgent = opts.userAgent ?? "WayfindLinkVerifier/1.0 (+https://wayfind.pk)";
+  const fetcher = opts.fetchFn ?? fetch;
+
+  let currentUrl = syntaxCheck.normalizedUrl ?? rawUrl.trim();
+  let redirectsFollowed = 0;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      while (true) {
+        let res: Response;
+        try {
+          res = await fetcher(currentUrl, {
+            method: "HEAD",
+            headers: { "User-Agent": userAgent, Accept: "*/*" },
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          // Many servers return 405 Method Not Allowed or 501 Not Implemented on HEAD
+          if (res.status === 405 || res.status === 501) {
+            if (res.body) {
+              try { await res.body.cancel(); } catch {}
+            }
+            res = await fetcher(currentUrl, {
+              method: "GET",
+              headers: { "User-Agent": userAgent, Accept: "text/html,*/*" },
+              redirect: "manual",
+              signal: AbortSignal.timeout(timeoutMs),
+            });
+          }
+        } catch {
+          // If HEAD fails or connection resets, fall back to GET (many job boards and Cloudflare endpoints reject HEAD)
+          res = await fetcher(currentUrl, {
+            method: "GET",
+            headers: { "User-Agent": userAgent, Accept: "text/html,*/*" },
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        }
+
+        // Cancel body consumption immediately to avoid downloading unnecessary payload
+        if (res.body) {
+          try {
+            await res.body.cancel();
+          } catch {}
+        }
+
+        const status = res.status;
+
+        // Redirect handling (301, 302, 303, 307, 308)
+        if (status >= 300 && status < 400) {
+          const loc = res.headers.get("location");
+          if (!loc) {
+            return {
+              reachable: false,
+              status,
+              finalUrl: currentUrl,
+              redirectsFollowed,
+              reason: `Redirect status ${status} without Location header`,
+            };
+          }
+
+          if (redirectsFollowed >= maxRedirects) {
+            return {
+              reachable: false,
+              status,
+              finalUrl: currentUrl,
+              redirectsFollowed,
+              reason: `Exceeded maximum redirect limit of ${maxRedirects}`,
+            };
+          }
+
+          // Resolve relative redirect URL
+          let nextUrl: string;
+          try {
+            nextUrl = new URL(loc, currentUrl).href;
+          } catch {
+            return {
+              reachable: false,
+              status,
+              finalUrl: currentUrl,
+              redirectsFollowed,
+              reason: `Malformed redirect Location: '${loc}'`,
+            };
+          }
+
+          // SSRF Protection: Re-validate target URL at every redirect hop
+          const redirectValidation = validateApplicationUrl(nextUrl);
+          if (!redirectValidation.valid) {
+            return {
+              reachable: false,
+              status,
+              finalUrl: nextUrl,
+              redirectsFollowed,
+              reason: `Redirect blocked by security check: ${redirectValidation.reason}`,
+            };
+          }
+
+          currentUrl = redirectValidation.normalizedUrl ?? nextUrl;
+          redirectsFollowed++;
+          continue;
+        }
+
+        // 2xx Success: page is reachable
+        if (status >= 200 && status < 300) {
+          return {
+            reachable: true,
+            status,
+            finalUrl: currentUrl,
+            redirectsFollowed,
+          };
+        }
+
+        // Protected portal responses (401, 403, 429, 999) on active public portals indicate the portal is online
+        if (status === 401 || status === 403 || status === 429 || status === 999) {
+          return {
+            reachable: true,
+            status,
+            finalUrl: currentUrl,
+            redirectsFollowed,
+            reason: `Protected portal response (HTTP ${status})`,
+          };
+        }
+
+        // Permanent dead links
+        if (status === 404 || status === 410) {
+          return {
+            reachable: false,
+            status,
+            finalUrl: currentUrl,
+            redirectsFollowed,
+            reason: `Page not found (HTTP ${status})`,
+          };
+        }
+
+        if (status >= 500) {
+          if (attempt < maxRetries) break; // retry transient 5xx once
+          return {
+            reachable: false,
+            status,
+            finalUrl: currentUrl,
+            redirectsFollowed,
+            reason: `Target server error (HTTP ${status})`,
+          };
+        }
+
+        return {
+          reachable: status < 400,
+          status,
+          finalUrl: currentUrl,
+          redirectsFollowed,
+          reason: `Unexpected status HTTP ${status}`,
+        };
+      }
+    } catch (err) {
+      if (attempt < maxRetries) continue;
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        reachable: false,
+        finalUrl: currentUrl,
+        redirectsFollowed,
+        reason: `Connection error: ${msg}`,
+      };
+    }
+  }
+
+  return {
+    reachable: false,
+    finalUrl: currentUrl,
+    redirectsFollowed,
+    reason: "Failed after maximum retries",
+  };
+}
+
+/** Verify a listing's link reachability via HTTP, expiration, and freshness. */
+export async function verifyOpportunityListingHttp(
+  item: {
+    url: string;
+    deadline?: string | null;
+    ends_at?: string | null;
+    starts_at?: string | null;
+    last_seen_at?: string | null;
+    posted_at?: string | null;
+    created_at?: string | null;
+    deadline_state?: string;
+    category?: string;
+  },
+  now = new Date(),
+  opts?: { timeoutMs?: number; maxRedirects?: number; retries?: number; fetchFn?: typeof fetch },
+): Promise<ListingVerificationResult & { httpStatus?: number; finalUrl?: string }> {
+  const httpCheck = await checkApplicationLinkHttp(item.url, opts);
+  if (!httpCheck.reachable) {
+    return {
+      status: "invalid_url",
+      valid: false,
+      last_checked_at: now.toISOString(),
+      reason: httpCheck.reason || "Application link is unreachable",
+      httpStatus: httpCheck.status,
+      finalUrl: httpCheck.finalUrl,
+    };
+  }
+
+  const expiredCheck = isOpportunityExpired(item, now);
+  if (expiredCheck.expired) {
+    return {
+      status: "expired",
+      valid: false,
+      last_checked_at: now.toISOString(),
+      reason: expiredCheck.reason,
+      httpStatus: httpCheck.status,
+      finalUrl: httpCheck.finalUrl,
+    };
+  }
+
+  const staleCheck = isOpportunityStale(item, 60, now);
+  if (staleCheck.stale) {
+    return {
+      status: "stale",
+      valid: false,
+      last_checked_at: now.toISOString(),
+      reason: staleCheck.reason,
+      httpStatus: httpCheck.status,
+      finalUrl: httpCheck.finalUrl,
+    };
+  }
+
+  return {
+    status: "verified",
+    valid: true,
+    last_checked_at: now.toISOString(),
+    httpStatus: httpCheck.status,
+    finalUrl: httpCheck.finalUrl,
   };
 }
