@@ -14,6 +14,8 @@ import { fetchOpenDataPakistan } from "./opendata";
 import { normalizeFetcherOutput, runWorkerPool, type SeenUrlRecord, type SourceFetchContext, type SourceFetcherFn } from "./pool";
 import { fetchRemoteOk } from "./remoteok";
 import { fetchRemotive } from "./remotive";
+import { fetchRemoshift, fetchRemoshiftWithCheckpoint } from "./remoshift";
+import { fetchOpenIntern, fetchOpenInternWithCheckpoint } from "./openintern";
 import { fetchUnstop } from "./unstop";
 import { fetchWeWorkRemotely } from "./weworkremotely";
 import { fetchWorkingNomads } from "./workingnomads";
@@ -35,6 +37,8 @@ export const SOURCES: Record<string, () => Promise<OpportunityInput[]>> = {
   remoteok: fetchRemoteOk, // official public JSON API; robots allows & links back to remoteok.com
   workingnomads: fetchWorkingNomads, // official public JSON API; robots.txt Disallow empty
   weworkremotely: fetchWeWorkRemotely, // public RSS feeds; robots.txt Allow: /
+  remoshift: fetchRemoshift, // official open data API; live remote tech jobs & internships from ATS feeds
+  openintern: fetchOpenIntern, // official public API; live remote tech internships from ATS feeds
   devpost: () => fetchDevpost(), // allowed by robots; global + Pakistan in-person
   mlh: fetchMlh, // allowed by robots; university hackathons
   gdg: fetchGdgPakistan, // allowed by robots (Crawl-delay 2); PK city + campus chapters
@@ -53,6 +57,8 @@ export const CHECKPOINT_SOURCES: Partial<Record<keyof typeof SOURCES, SourceFetc
   arbeitnow: (ctx) => fetchArbeitnowWithCheckpoint(4, { budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   himalayas: (ctx) => fetchHimalayasWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   jobicy: (ctx) => fetchJobicyWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
+  remoshift: (ctx) => fetchRemoshiftWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
+  openintern: (ctx) => fetchOpenInternWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   gdg: (ctx) =>
     fetchGdgPakistanWithCheckpoint({
       totalBudgetMs: ctx.budgetMs,
@@ -89,6 +95,8 @@ export const TIERS = {
     "remoteok",
     "workingnomads",
     "weworkremotely",
+    "remoshift",
+    "openintern",
   ],
   slow: ["gdg", "cncf", "mlh", "mslearn", "opendata", "curated"],
 } as const satisfies Record<string, readonly (keyof typeof SOURCES)[]>;
@@ -109,9 +117,9 @@ export function sourceNamesFor(tier: Tier, onlySources?: string[]): string[] {
 }
 
 /** Per-source time budget, so one slow site cannot stall the whole sync (route limit is 300 s). */
-const SOURCE_TIMEOUT_MS = 200_000;
-export const ROUTE_FETCH_BUDGET_MS = 240_000;
-export const DEFAULT_POOL_CONCURRENCY = 5;
+const SOURCE_TIMEOUT_MS = 35_000;
+export const ROUTE_FETCH_BUDGET_MS = 120_000;
+export const DEFAULT_POOL_CONCURRENCY = 15;
 
 function withTimeout<T>(p: Promise<T>, ms: number, name: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -242,6 +250,7 @@ export async function fetchAllSources(
           count: out.items.length,
           partial: out.partial,
           nextCursor: out.nextCursor,
+          skippedReason: out.skippedReason,
           ...(out.seenUrls?.length ? { seenUrls: out.seenUrls } : {}),
         } satisfies SourceResult,
       };

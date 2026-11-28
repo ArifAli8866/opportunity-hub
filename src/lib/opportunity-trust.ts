@@ -417,3 +417,245 @@ export function isSourceDegraded(currentCount: number, lastGoodCount: number | n
   if (currentCount === 0) return true;
   return currentCount < Math.ceil(lastGoodCount * 0.2);
 }
+
+// ---------------------------------------------------------------------------
+// Opportunity Freshness & Safe Link Verification
+// ---------------------------------------------------------------------------
+
+const PRIVATE_HOST_RE = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|::1)$/i;
+
+const DATE_ONLY_END_SOURCES = new Set(["devpost"]);
+
+/**
+ * Checks whether an ISO timestamp has a real time component, or is a date-only placeholder.
+ */
+export function isRealTime(iso: string | null | undefined, source?: string): boolean {
+  if (!iso || typeof iso !== "string") return false;
+  if (iso.length <= 10 || !iso.includes("T")) return false;
+  const t = iso.slice(11, 19);
+  if (t === "00:00:00" || t === "01:11:11") return false;
+  if ((t === "23:59:00" || t === "23:59:59") && (!source || DATE_ONLY_END_SOURCES.has(source))) return false;
+  return true;
+}
+
+/**
+ * Returns the effective closing timestamp in milliseconds.
+ * If the deadline is date-only (or placeholder time), it remains open through the end of day
+ * (23:59:59.999) in the intended Pakistan timezone (+05:00 / Asia/Karachi).
+ */
+export function effectiveDeadlineMs(iso: string | null | undefined, source?: string): number | null {
+  if (!iso || typeof iso !== "string") return null;
+  const rawMs = Date.parse(iso);
+  if (Number.isNaN(rawMs)) return null;
+
+  if (!isRealTime(iso, source)) {
+    const datePart = iso.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+      // 23:59:59.999 in PKT (UTC+5)
+      const eodMs = Date.parse(`${datePart}T23:59:59.999+05:00`);
+      if (!Number.isNaN(eodMs)) return eodMs;
+    }
+  }
+
+  return rawMs;
+}
+
+/** Validate that an opportunity application URL is a safe, usable external HTTP(S) link. */
+export function validateApplicationUrl(rawUrl: string | null | undefined): {
+  valid: boolean;
+  normalizedUrl?: string;
+  reason?: string;
+} {
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return { valid: false, reason: "Missing application URL" };
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { valid: false, reason: "Empty application URL" };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: "Malformed URL format" };
+  }
+
+  const proto = parsed.protocol.toLowerCase();
+  if (proto !== "http:" && proto !== "https:") {
+    return { valid: false, reason: `Invalid protocol '${proto}'. Only http and https URLs are allowed.` };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host.length < 3 || !host.includes(".")) {
+    return { valid: false, reason: `Invalid host '${host}'` };
+  }
+
+  if (PRIVATE_HOST_RE.test(host)) {
+    return { valid: false, reason: `Restricted private/internal host '${host}'` };
+  }
+
+  return { valid: true, normalizedUrl: canonicalizeUrl(trimmed) };
+}
+
+/** Detect whether an opportunity's application window, contest, or event has passed. */
+export function isOpportunityExpired(
+  item: {
+    deadline?: string | null;
+    ends_at?: string | null;
+    starts_at?: string | null;
+    category?: string;
+    source?: string;
+  },
+  now = new Date(),
+): { expired: boolean; reason?: string } {
+  const nowMs = now.getTime();
+
+  // 1. Explicit application/registration deadline
+  if (item.deadline) {
+    const dMs = effectiveDeadlineMs(item.deadline, item.source);
+    if (dMs != null && dMs < nowMs) {
+      return { expired: true, reason: `Application deadline passed (${new Date(dMs).toLocaleDateString("en-CA")})` };
+    }
+  }
+
+  // 2. Event window or contest end
+  if (item.ends_at) {
+    const eMs = effectiveDeadlineMs(item.ends_at, item.source);
+    if (eMs != null && eMs < nowMs) {
+      return { expired: true, reason: `Event window ended (${new Date(eMs).toLocaleDateString("en-CA")})` };
+    }
+  }
+
+  // 3. Single-day event or contest with a start date and no end date or deadline:
+  // Exclude completed single-day events after their scheduled day or duration has ended in PKT.
+  if (item.starts_at && !item.ends_at && !item.deadline) {
+    if (isRealTime(item.starts_at, item.source)) {
+      const sMs = Date.parse(item.starts_at);
+      if (!Number.isNaN(sMs)) {
+        const datePart = item.starts_at.slice(0, 10);
+        const eodMs = Date.parse(`${datePart}T23:59:59.999+05:00`);
+        if (nowMs > sMs + 24 * 3_600_000 || (nowMs > eodMs && nowMs > sMs + 4 * 3_600_000)) {
+          return { expired: true, reason: `Single-day event has concluded (${new Date(sMs).toLocaleDateString("en-CA")})` };
+        }
+      }
+    } else {
+      const sEndMs = effectiveDeadlineMs(item.starts_at, item.source);
+      if (sEndMs != null && nowMs > sEndMs) {
+        return { expired: true, reason: `Single-day event has concluded (${item.starts_at.slice(0, 10)})` };
+      }
+    }
+  }
+
+  return { expired: false };
+}
+
+/** Detect stale listings that have not been observed in sync for an extended duration. */
+export function isOpportunityStale(
+  item: {
+    last_seen_at?: string | null;
+    posted_at?: string | null;
+    created_at?: string | null;
+    deadline?: string | null;
+    deadline_state?: string;
+    category?: string;
+  },
+  maxAgeDays = 60,
+  now = new Date(),
+): { stale: boolean; ageDays: number; reason?: string } {
+  const nowMs = now.getTime();
+
+  // If a listing has a verified future deadline, it is not stale
+  if (item.deadline) {
+    const dMs = Date.parse(item.deadline);
+    if (!Number.isNaN(dMs) && dMs > nowMs) {
+      return { stale: false, ageDays: 0 };
+    }
+  }
+
+  const refDateStr = item.last_seen_at ?? item.posted_at ?? item.created_at;
+  if (!refDateStr) {
+    return { stale: false, ageDays: 0 };
+  }
+
+  const refMs = Date.parse(refDateStr);
+  if (Number.isNaN(refMs)) {
+    return { stale: false, ageDays: 0 };
+  }
+
+  const ageDays = Math.max(0, Math.floor((nowMs - refMs) / (24 * 3_600_000)));
+
+  // Jobs and internships have a shorter stale threshold (45 days) unless refreshed
+  const threshold = item.category === "jobs" || item.category === "internships" ? 45 : maxAgeDays;
+
+  if (ageDays > threshold) {
+    return {
+      stale: true,
+      ageDays,
+      reason: `Listing unconfirmed for ${ageDays} days (exceeds ${threshold}-day freshness window)`,
+    };
+  }
+
+  return { stale: false, ageDays };
+}
+
+export type ListingVerificationStatus = "verified" | "expired" | "stale" | "invalid_url";
+
+export type ListingVerificationResult = {
+  status: ListingVerificationStatus;
+  valid: boolean;
+  last_checked_at: string;
+  reason?: string;
+};
+
+/** Verify a listing's link integrity, expiration, and freshness. */
+export function verifyOpportunityListing(
+  item: {
+    url: string;
+    deadline?: string | null;
+    ends_at?: string | null;
+    starts_at?: string | null;
+    last_seen_at?: string | null;
+    posted_at?: string | null;
+    created_at?: string | null;
+    deadline_state?: string;
+    category?: string;
+  },
+  now = new Date(),
+): ListingVerificationResult {
+  const urlCheck = validateApplicationUrl(item.url);
+  if (!urlCheck.valid) {
+    return {
+      status: "invalid_url",
+      valid: false,
+      last_checked_at: now.toISOString(),
+      reason: urlCheck.reason,
+    };
+  }
+
+  const expiredCheck = isOpportunityExpired(item, now);
+  if (expiredCheck.expired) {
+    return {
+      status: "expired",
+      valid: false,
+      last_checked_at: now.toISOString(),
+      reason: expiredCheck.reason,
+    };
+  }
+
+  const staleCheck = isOpportunityStale(item, 60, now);
+  if (staleCheck.stale) {
+    return {
+      status: "stale",
+      valid: false,
+      last_checked_at: now.toISOString(),
+      reason: staleCheck.reason,
+    };
+  }
+
+  return {
+    status: "verified",
+    valid: true,
+    last_checked_at: now.toISOString(),
+  };
+}

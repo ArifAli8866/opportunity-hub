@@ -2,12 +2,13 @@
   "name": "opportunity-hub",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import ./tests/register-loader.mjs --test tests/*.test.ts"
+    "test": "node --no-warnings --import ./tests/register-loader.mjs --test \"tests/*.test.ts\""
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

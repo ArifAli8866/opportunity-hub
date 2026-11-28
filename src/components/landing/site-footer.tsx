@@ -29,6 +29,13 @@ const COLUMNS: { title: string; links: { label: string; href: string }[] }[] = [
       { label: "Contact us", href: "#contact" },
     ],
   },
+  {
+    title: "Legal",
+    links: [
+      { label: "Privacy Policy", href: "/privacy" },
+      { label: "Terms", href: "/terms" },
+    ],
+  },
 ];
 
 const TEAM = [
@@ -53,7 +60,7 @@ export function SiteFooter() {
               Find it once. Never miss it again.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-8 md:col-span-5 md:justify-items-end lg:pl-10">
+          <div className="grid grid-cols-3 gap-6 md:col-span-5 md:justify-items-end lg:pl-10">
             {COLUMNS.map((col) => (
               <nav key={col.title} aria-label={col.title} className="md:min-w-[9rem]">
                 <p className="text-[13px] font-semibold">{col.title}</p>

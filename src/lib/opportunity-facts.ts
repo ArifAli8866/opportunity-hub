@@ -1,5 +1,6 @@
 import { readFacts } from "./details";
 import { parseStructuredDescription } from "./opportunity-schema";
+import { effectiveDeadlineMs } from "./opportunity-trust";
 import { pakistanPlace } from "./sources/pakistan";
 import type { Category, Opportunity } from "./types";
 
@@ -32,6 +33,8 @@ const SOURCE_LABELS: Record<string, string> = {
   remoteok: "Remote OK",
   workingnomads: "Working Nomads",
   weworkremotely: "We Work Remotely",
+  remoshift: "RemoShift",
+  openintern: "OpenIntern",
   devpost: "Devpost",
   mlh: "MLH",
   gdg: "GDG Pakistan",
@@ -91,7 +94,8 @@ let currentSource: string | undefined;
  * UTC deadlines are real (4:59 AM PKT the next day) and are shown as such.
  */
 export function hasRealTime(iso: string | null | undefined, source = currentSource): boolean {
-  if (!iso) return false;
+  if (!iso || typeof iso !== "string") return false;
+  if (iso.length <= 10 || !iso.includes("T")) return false;
   const t = iso.slice(11, 19);
   if (t === "00:00:00" || t === "01:11:11") return false;
   if ((t === "23:59:00" || t === "23:59:59") && (!source || DATE_ONLY_END.has(source))) return false;
@@ -214,7 +218,16 @@ function timing(o: Opp, now: Date): Timing {
     if (hasEnd && t >= s && t < e!) {
       return { ...base, status: "Live now", tone: "live", countdown: `Ends in ${span(e! - t)}`, progress: (t - s) / (e! - s) };
     }
-    if (t >= s) return { ...base, status: "Started", tone: "ended", countdown: "Already under way", progress: null };
+    if (hasEnd && t >= e!) {
+      return { ...base, status: "Ended", tone: "ended", countdown: "Event concluded", progress: null };
+    }
+    if (!hasEnd && t >= s) {
+      const isToday = daysAway(start, now) === 0;
+      if (isToday && t - s < 4 * HOUR) {
+        return { ...base, status: "Happening today", tone: "live", countdown: "Started today", progress: null };
+      }
+      return { ...base, status: "Completed", tone: "ended", countdown: "Event ended", progress: null };
+    }
     const n = daysAway(start, now);
     return {
       ...base,
@@ -242,7 +255,8 @@ function timing(o: Opp, now: Date): Timing {
         progress: null,
       };
     }
-    const remaining = e - t;
+    const effE = effectiveDeadlineMs(end, o.source) ?? e;
+    const remaining = effE - t;
     return {
       status: remaining <= 0 ? "Closed" : remaining < DAY ? "Last day" : remaining < 3 * DAY ? "Closing soon" : "Open now",
       tone: remaining <= 0 ? "ended" : remaining < 3 * DAY ? "closing" : "open",
@@ -257,7 +271,8 @@ function timing(o: Opp, now: Date): Timing {
   // 3) Only a deadline (registration/application closes). Some sources store the event start
   //    as the deadline (MLH, GDG); that is a start date, handled by case 4.
   if (deadline && d != null && d !== s) {
-    const remaining = d - t;
+    const effD = effectiveDeadlineMs(deadline, o.source) ?? d;
+    const remaining = effD - t;
     return {
       status: remaining <= 0 ? "Closed" : remaining < DAY ? "Last day" : remaining < 3 * DAY ? "Closing soon" : "Open",
       tone: remaining <= 0 ? "ended" : remaining < 3 * DAY ? "closing" : "open",
@@ -273,12 +288,48 @@ function timing(o: Opp, now: Date): Timing {
   if (start && s != null) {
     const hasEnd = !!end && e != null && e > s;
     const multi = hasEnd && dayKey(start, zoneFor(start)) !== dayKey(end!, zoneFor(end!));
-    return {
-      status: daysAway(start, now) <= 1 ? "Soon" : "Upcoming",
-      tone: "upcoming",
+    const base = {
       tile: tileFor(start),
       primary: multi ? dateRange(start, end!, now) : fmtDate(start, now),
       secondary: "Time to be announced",
+    };
+
+    if (hasEnd) {
+      if (t >= e!) {
+        return { ...base, status: "Ended", tone: "ended", countdown: "Event concluded", progress: null };
+      }
+      if (t >= s) {
+        return {
+          ...base,
+          status: "Ongoing",
+          tone: "live",
+          countdown: `Ends in ${span(e! - t)}`,
+          progress: Math.min(1, Math.max(0, (t - s) / (e! - s))),
+        };
+      }
+    } else {
+      // No end date: after the start day has elapsed, it is completed, NOT upcoming
+      const n = daysAway(start, now);
+      if (n < 0) {
+        return { ...base, status: "Completed", tone: "ended", countdown: "Event concluded", progress: null };
+      }
+      if (n === 0) {
+        return { ...base, status: "Happening today", tone: "live", countdown: "Happening today", progress: null };
+      }
+      return {
+        ...base,
+        status: n === 1 ? "Tomorrow" : "Upcoming",
+        tone: n === 1 ? "soon" : "upcoming",
+        countdown: startsIn(start, now),
+        progress: null,
+      };
+    }
+
+    const n = daysAway(start, now);
+    return {
+      ...base,
+      status: n === 0 ? "Today" : n === 1 ? "Tomorrow" : "Upcoming",
+      tone: n <= 1 ? "soon" : "upcoming",
       countdown: startsIn(start, now),
       progress: null,
     };

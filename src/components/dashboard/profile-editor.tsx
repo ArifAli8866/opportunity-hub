@@ -7,7 +7,7 @@
 // - Profile strength reflects current draft & newly analyzed resume state in real time.
 // - Save bar floats sticky only when there are unsaved changes, an in-flight save, or feedback.
 
-import { Bell, CheckCircle, Circle, FileText, ListChecks, SquaresFour, UserCircle } from "@phosphor-icons/react";
+import { Bell, CheckCircle, Circle, FileText, ListChecks, SquaresFour, Trash, UserCircle } from "@phosphor-icons/react";
 import type { Icon } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
@@ -96,6 +96,23 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
     setDraft(draftFromProfile(profile));
     setDirty(false);
     setFeedback(null);
+  };
+
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleDeleteAccount = async () => {
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/profile", { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to delete account");
+      toast.success("Your account and data have been permanently deleted.");
+      window.location.href = "/";
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete account");
+      setDeleting(false);
+    }
   };
 
   const save = async () => {
@@ -321,6 +338,60 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
             </label>
           </Section>
         </div>
+
+        {/* Danger Zone: Account Deletion */}
+        <section aria-labelledby="danger-zone-title" className="rounded-[22px] border border-danger/30 bg-danger/5 p-5 shadow-[var(--shadow)] md:p-7">
+          <div className="flex items-start gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-danger/15 text-danger">
+              <Trash size={18} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="danger-zone-title" className="font-semibold tracking-tight text-danger">Danger Zone: Delete Account</h2>
+              <p className="mt-0.5 text-[13px] text-fg-muted">
+                Permanently delete your profile, uploaded resume data, saved opportunities, and user account.
+              </p>
+
+              {!confirmDelete ? (
+                <div className="mt-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="border-danger/40 text-danger hover:bg-danger/10 hover:text-danger"
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    Delete Account
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-4 rounded-xl border border-danger/40 bg-surface p-4">
+                  <p className="text-sm font-semibold text-danger">Are you absolutely sure?</p>
+                  <p className="mt-1 text-xs text-fg-muted">
+                    This action is permanent and cannot be undone. All your profile information, match evaluations, saved
+                    items, and storage documents will be permanently erased.
+                  </p>
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      className="bg-danger text-white hover:bg-danger/90"
+                      onClick={handleDeleteAccount}
+                      loading={deleting}
+                    >
+                      Yes, permanently delete my account
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setConfirmDelete(false)}
+                      disabled={deleting}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
 
         {/* Action bar: floats sticky only when there are unsaved changes, saving, or feedback so idle scrolling stays unobstructed */}
         <div

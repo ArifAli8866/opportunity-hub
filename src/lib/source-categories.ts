@@ -14,6 +14,8 @@ export const SOURCE_CATEGORIES: Record<string, { allowed: readonly Category[]; f
   remoteok: { allowed: ["jobs", "internships"], fallback: "jobs" },
   workingnomads: { allowed: ["jobs", "internships"], fallback: "jobs" },
   weworkremotely: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  remoshift: { allowed: ["jobs", "internships"], fallback: "jobs" },
+  openintern: { allowed: ["internships"], fallback: "internships" },
   devpost: { allowed: ["hackathons"], fallback: "hackathons" },
   mlh: { allowed: ["hackathons"], fallback: "hackathons" },
   unstop: { allowed: ["hackathons", "competitions"], fallback: null },

@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAllowedCategories, isCategoryAllowed } from "./categories";
 import { buildMatcher, type MatchEvaluation } from "./matching";
+import { isOpportunityExpired, validateApplicationUrl } from "./opportunity-trust";
 import type { Category, Opportunity, Profile } from "./types";
 
 export type ScoredOpportunity = Opportunity & {
@@ -87,7 +88,6 @@ export async function listCategory(
   const page = Math.max(1, f.page ?? 1);
   const sort = f.sort ?? "match";
   const mode = f.mode ?? (f.remote ? "remote" : undefined);
-  const hasInMemoryFilters = Boolean(mode || f.strong || f.eligible || f.reward || f.local || f.soon);
 
   const buildBase = () => {
     let q = supabase
@@ -108,34 +108,7 @@ export async function listCategory(
 
   const evaluate = buildMatcher(profile);
 
-  // DB-level sorting & pagination for deterministic deadline / newest sorts when no in-memory filters are active.
-  if ((sort === "deadline" || sort === "newest") && !hasInMemoryFilters) {
-    let q = buildBase();
-    if (sort === "deadline") {
-      q = q.order("deadline", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false });
-    } else {
-      q = q.order("posted_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
-    }
-    const from = (page - 1) * PAGE_SIZE;
-    const to = from + PAGE_SIZE - 1;
-    const { data, count, error } = await q.range(from, to);
-    if (error) throw error;
-    const total = count ?? (data?.length ?? 0);
-    const items: ScoredOpportunity[] = ((data ?? []) as Opportunity[])
-      .map((o) => {
-        const evaluation = evaluate(o);
-        return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
-      })
-      .filter((o) => o.evaluation?.eligibility.status !== "ineligible");
-    return {
-      total,
-      page,
-      pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-      items,
-    };
-  }
-
-  // Load all active rows in deterministic 1000-row chunks without silent 1500 truncation.
+  // Load all active rows in deterministic 1000-row chunks without silent truncation.
   const allRows: Opportunity[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await buildBase()
@@ -149,6 +122,7 @@ export async function listCategory(
   }
 
   let rows: ScoredOpportunity[] = allRows
+    .filter((o) => !isOpportunityExpired(o).expired && (!o.url || validateApplicationUrl(o.url).valid))
     .map((o) => {
       const evaluation = evaluate(o);
       return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
@@ -241,7 +215,6 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
     .order("score", { ascending: false })
     .limit(limit);
   if (error) throw error;
-  const now = Date.now();
   const allowedSet = profile ? new Set(getAllowedCategories(profile.preferred_categories)) : null;
   const evaluate = profile ? buildMatcher(profile) : null;
   const items = (data ?? [])
@@ -257,8 +230,8 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
     .filter(
       (o) =>
         (!allowedSet || allowedSet.has(o.category)) &&
-        (!o.deadline || +new Date(o.deadline) > now) &&
-        (!o.ends_at || +new Date(o.ends_at) > now) &&
+        !isOpportunityExpired(o).expired &&
+        (!o.url || validateApplicationUrl(o.url).valid) &&
         o.open_to_pakistan !== "no" &&
         (!o.evaluation || o.evaluation.eligibility.status !== "ineligible"),
     );

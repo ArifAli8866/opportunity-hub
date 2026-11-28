@@ -15,6 +15,7 @@ export type SourceFetchOutput = {
   nextCursor: string | null;
   partial?: boolean;
   seenUrls?: SeenUrlRecord[];
+  skippedReason?: string;
 };
 
 export type SourceFetcherFn = (ctx: SourceFetchContext) => Promise<OpportunityInput[] | SourceFetchOutput>;
@@ -29,6 +30,7 @@ export function normalizeFetcherOutput(raw: OpportunityInput[] | SourceFetchOutp
     nextCursor: raw.nextCursor ?? null,
     partial: Boolean(raw.partial || raw.nextCursor),
     seenUrls: raw.seenUrls,
+    skippedReason: raw.skippedReason,
   };
 }
 
@@ -42,7 +44,7 @@ export async function runWorkerPool<T, R>(
   worker: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
   if (items.length === 0) return [];
-  const cap = Math.max(1, Math.min(8, Math.floor(concurrency || 1)));
+  const cap = Math.max(1, Math.min(20, Math.floor(concurrency || 1)));
   const results = new Array<R>(items.length);
   let nextIndex = 0;
 

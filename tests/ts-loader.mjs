@@ -9,6 +9,12 @@ export async function resolve(specifier, context, nextResolve) {
     return { shortCircuit: true, url: "data:text/javascript,export default {};" };
   }
 
+  if (specifier.startsWith("next/") && !specifier.endsWith(".js")) {
+    try {
+      return await nextResolve(`${specifier}.js`, context);
+    } catch {}
+  }
+
   let mapped = specifier;
   if (mapped.startsWith("@/")) {
     mapped = pathToFileURL(path.join(PROJECT_ROOT, "src", mapped.slice(2))).href;

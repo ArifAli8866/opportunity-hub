@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getAllowedCategories } from "@/lib/categories";
 import { buildMatcher } from "@/lib/matching";
+import { isOpportunityExpired } from "@/lib/opportunity-trust";
 import { parseStructuredDescription, structuredToReadableText } from "@/lib/opportunity-schema";
 import { getTopMatches } from "@/lib/queries";
 import { CATEGORIES, type Category, type Opportunity, type Profile } from "@/lib/types";
@@ -83,7 +84,7 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
       if (error) return JSON.stringify({ error: "Could not search opportunities right now." });
 
       const now = Date.now();
-      let rows = (data ?? []) as Opportunity[];
+      let rows = ((data ?? []) as Opportunity[]).filter((o) => !isOpportunityExpired(o).expired);
 
       if (closing_within_days && closing_within_days > 0) {
         const cutoff = now + closing_within_days * 86_400_000;
