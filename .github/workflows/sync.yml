@@ -11,9 +11,13 @@ on:
         type: choice
         options: [fast, slow, all]
         default: all
+      sources:
+        description: Optional comma-separated sources to fetch (e.g. remoshift,openintern)
+        type: string
+        default: ""
 
 concurrency:
-  group: sync-${{ github.event.schedule || inputs.tier || 'all' }}
+  group: sync-${{ github.event.schedule || inputs.tier || inputs.sources || 'all' }}
   cancel-in-progress: false
 
 jobs:
@@ -36,9 +40,13 @@ jobs:
       - name: Phase 1a — Fetch fast tier
         if: steps.check.outputs.skip != 'true'
         run: |
+          TARGET_URL="$SITE_URL/api/sync?phase=fetch&tier=fast"
+          if [ -n "${{ inputs.sources }}" ]; then
+            TARGET_URL="$TARGET_URL&sources=${{ inputs.sources }}"
+          fi
           for attempt in 1 2; do
             code=$(curl -sS -o fetch-fast.json -w "%{http_code}" --max-time 260 \
-              -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/sync?phase=fetch&tier=fast" || echo 000)
+              -H "Authorization: Bearer $CRON_SECRET" "$TARGET_URL" || echo 000)
             echo "Fetch fast attempt $attempt: HTTP $code"
             cat fetch-fast.json 2>/dev/null | head -c 2000; echo
             if [ "$code" = "200" ]; then exit 0; fi

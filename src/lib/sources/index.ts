@@ -250,6 +250,7 @@ export async function fetchAllSources(
           count: out.items.length,
           partial: out.partial,
           nextCursor: out.nextCursor,
+          skippedReason: out.skippedReason,
           ...(out.seenUrls?.length ? { seenUrls: out.seenUrls } : {}),
         } satisfies SourceResult,
       };

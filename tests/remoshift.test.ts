@@ -117,4 +117,42 @@ describe("RemoShift: remote tech jobs and internships source", () => {
     assert.equal(jobItem.details?.employment, "Full-time");
     assert.equal(jobItem.details?.seniority, "Senior");
   });
+
+  it("fetchRemoshiftWithCheckpoint falls back to feed.json when search API returns 0 or fails", async () => {
+    const mockFeed = {
+      version: "https://jsonfeed.org/version/1.1",
+      items: [
+        {
+          id: "https://remoshift.com/job/cloud-ai-engineer-14ff760f",
+          url: "https://remoshift.com/job/cloud-ai-engineer-14ff760f",
+          title: "Principal Software Engineer (Cloud and AI) (BlueFlag LLP)",
+          external_url: "https://jobs.workable.com/view/123",
+          _remoshift: {
+            company: "BlueFlag LLP",
+            location: "Remote",
+            salary: "$160,000",
+            source_board: "Workable",
+            apply_url: "https://jobs.workable.com/view/123",
+          },
+        },
+      ],
+    };
+
+    const mockFetch = async (url: string) => {
+      if (url.includes("feed.json")) return mockFeed;
+      throw new Error("HTTP 503");
+    };
+
+    const res = await fetchRemoshiftWithCheckpoint({
+      fetchJSON: mockFetch,
+      maxPages: 1,
+      paceMs: 0,
+    });
+
+    assert.equal(res.items.length, 1);
+    assert.equal(res.items[0]!.title, "Principal Software Engineer (Cloud and AI)");
+    assert.equal(res.items[0]!.organization, "BlueFlag LLP");
+    assert.equal(res.items[0]!.category, "jobs");
+    assert.ok(res.skippedReason?.includes("api_fallback_to_feed"));
+  });
 });

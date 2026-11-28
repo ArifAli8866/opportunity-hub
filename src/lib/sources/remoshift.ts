@@ -31,9 +31,54 @@ export type RemoShiftResponse = {
   jobs?: RemoShiftJob[];
 };
 
+export type RemoShiftFeedItem = {
+  id?: string;
+  url?: string;
+  title?: string;
+  content_text?: string;
+  date_published?: string;
+  external_url?: string;
+  tags?: string[];
+  _remoshift?: {
+    apply_url?: string;
+    source_board?: string;
+    company?: string;
+    location?: string;
+    salary?: string;
+  };
+};
+
+export type RemoShiftFeedResponse = {
+  version?: string;
+  title?: string;
+  items?: RemoShiftFeedItem[];
+};
+
+export function processRemoShiftFeedItem(item: RemoShiftFeedItem): OpportunityInput | null {
+  if (!item || !item.title) return null;
+  const company = item._remoshift?.company || (item.tags?.[0] ?? "Technology Company");
+  let rawTitle = item.title ?? "";
+  if (company && rawTitle.endsWith(` (${company})`)) {
+    rawTitle = rawTitle.slice(0, -(` (${company})`.length)).trim();
+  }
+  const job: RemoShiftJob = {
+    id: item.id?.split("/").pop() ?? item.url,
+    title: rawTitle,
+    company,
+    location: item._remoshift?.location || (item.tags?.[1] ?? "Remote"),
+    salary: item._remoshift?.salary ?? null,
+    source: item._remoshift?.source_board || (item.tags?.[2] ?? "RemoShift"),
+    posted_at: item.date_published,
+    work_anywhere: !item._remoshift?.location || /worldwide|anywhere/i.test(item._remoshift.location),
+    apply_url: item._remoshift?.apply_url ?? item.external_url ?? null,
+    detail_url: item.url ?? `https://remoshift.com/job/${item.id}`,
+  };
+  return processRemoShiftJob(job);
+}
+
 const DEFAULT_SOURCE_BUDGET_MS = 30_000;
-const DEFAULT_MAX_INTERN_PAGES = 8; // ~200 internships per cycle
-const DEFAULT_MAX_JOB_PAGES = 8; // ~200 jobs per cycle
+const DEFAULT_MAX_INTERN_PAGES = 6;
+const DEFAULT_MAX_JOB_PAGES = 6;
 
 const TECH_INTERN_RE =
   /\b(software|developer|development|engineer|engineering|data|database|scientist|analyst|analytics|machine learning|ai|ml|deep learning|computer vision|nlp|llm|full[- ]?stack|frontend|front-end|backend|back-end|web|mobile|ios|android|flutter|react|node|cloud|devops|sre|platform|infrastructure|systems?|network|security|cyber ?security|qa|test|tester|quality assurance|automation|product design|ui|ux|ui\/ux|ux\/ui|interaction design|python|java|c\+\+|golang|rust|typescript|javascript|mern|mean|stack|computer science|informatik|computing|it|tech|technology)\b/i;
@@ -194,6 +239,7 @@ export async function fetchRemoshiftWithCheckpoint(
   const out = new Map<string, OpportunityInput>();
   let currentPhase = cursorInfo.phase;
   let startPage = cursorInfo.page;
+  let lastWarning: string | undefined;
 
   // Phase 1: Tech & Engineering Internships
   if (currentPhase === "intern") {
@@ -202,27 +248,30 @@ export async function fetchRemoshiftWithCheckpoint(
         return { items: [...out.values()], nextCursor: `intern:${page}`, partial: true };
       }
 
-      const url = `https://remoshift.com/api/v1/jobs.open?q=internship&per=25&page=${page}`;
       let data: RemoShiftResponse | null = null;
       for (let attempt = 1; attempt <= 2; attempt++) {
+        const queryTerm = attempt === 1 ? "internship" : "intern";
+        const url = `https://remoshift.com/api/v1/jobs.open?q=${queryTerm}&per=25&page=${page}`;
         try {
           data = (await fetchJSON(url)) as RemoShiftResponse;
           break;
         } catch (e) {
+          lastWarning = (e as Error)?.message;
           if (attempt === 1) {
             await new Promise((r) => setTimeout(r, 1_500));
             continue;
           }
-          if (page === startPage && out.size === 0) {
-            console.warn(`remoshift: intern page ${page} failed: ${(e as Error)?.message}`);
-            return { items: [], nextCursor: `intern:${page}`, partial: true };
-          }
-          console.warn(`remoshift: intern page ${page} failed; keeping ${out.size} items from earlier pages`);
-          return { items: [...out.values()], nextCursor: `intern:${page}`, partial: true };
+          console.warn(`remoshift: intern page ${page} failed: ${lastWarning}`);
         }
       }
 
-      if (!data) break;
+      if (!data) {
+        // If first page failed, advance to jobs phase instead of stopping empty
+        if (page === startPage && out.size === 0) {
+          break;
+        }
+        return { items: [...out.values()], nextCursor: `intern:${page}`, partial: true };
+      }
 
       const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
       if (jobs.length === 0) {
@@ -263,27 +312,30 @@ export async function fetchRemoshiftWithCheckpoint(
         return { items: [...out.values()], nextCursor: `jobs:${page}`, partial: true };
       }
 
-      const url = `https://remoshift.com/api/v1/jobs.open?per=25&page=${page}`;
       let data: RemoShiftResponse | null = null;
       for (let attempt = 1; attempt <= 2; attempt++) {
+        const url = attempt === 1
+          ? `https://remoshift.com/api/v1/jobs.open?per=25&page=${page}`
+          : `https://remoshift.com/api/v1/jobs.open?category=developer&per=25&page=${page}`;
         try {
           data = (await fetchJSON(url)) as RemoShiftResponse;
           break;
         } catch (e) {
+          lastWarning = (e as Error)?.message;
           if (attempt === 1) {
             await new Promise((r) => setTimeout(r, 1_500));
             continue;
           }
-          if (page === startPage && out.size === 0) {
-            console.warn(`remoshift: jobs page ${page} failed: ${(e as Error)?.message}`);
-            return { items: [], nextCursor: `jobs:${page}`, partial: true };
-          }
-          console.warn(`remoshift: jobs page ${page} failed; keeping ${out.size} items from earlier pages`);
-          return { items: [...out.values()], nextCursor: `jobs:${page}`, partial: true };
+          console.warn(`remoshift: jobs page ${page} failed: ${lastWarning}`);
         }
       }
 
-      if (!data) break;
+      if (!data) {
+        if (out.size > 0) {
+          return { items: [...out.values()], nextCursor: `jobs:${page}`, partial: true };
+        }
+        break;
+      }
 
       const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
       if (jobs.length === 0) {
@@ -313,7 +365,36 @@ export async function fetchRemoshiftWithCheckpoint(
     }
   }
 
-  return { items: [...out.values()], nextCursor: null, partial: false };
+  // Phase 3: Resilient fallback to static feed.json if API search failed or returned 0
+  if (out.size === 0) {
+    try {
+      const feed = (await fetchJSON("https://remoshift.com/feed.json")) as RemoShiftFeedResponse;
+      const feedItems = Array.isArray(feed?.items) ? feed.items : [];
+      for (const f of feedItems) {
+        const item = processRemoShiftFeedItem(f);
+        if (item) {
+          out.set(item.external_id, item);
+        }
+      }
+      if (out.size > 0) {
+        return {
+          items: [...out.values()],
+          nextCursor: null,
+          partial: false,
+          skippedReason: `api_fallback_to_feed: ${lastWarning || "api returned 0"}`,
+        };
+      }
+    } catch (feedErr) {
+      console.warn(`remoshift: feed fallback failed: ${(feedErr as Error)?.message}`);
+    }
+  }
+
+  return {
+    items: [...out.values()],
+    nextCursor: null,
+    partial: false,
+    ...(lastWarning && out.size === 0 ? { skippedReason: lastWarning } : {}),
+  };
 }
 
 export async function fetchRemoshift(
