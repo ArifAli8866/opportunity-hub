@@ -1,12 +1,13 @@
 "use client";
 
-// Compact FAQ accordion list paired alongside the Contact form on large screens,
-// and stacked separately on mobile/tablet screens.
+// FAQ accordion as a stack of soft cards: the open one takes a mint tint and green edge, its plus turns
+// into a cross, and the answer eases open beneath. One open at a time.
 
-import { CaretDown } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Plus } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { cn } from "@/lib/utils";
+import { useReducedMotionSafe } from "@/lib/use-reduced-motion-safe";
 
 type QA = { q: string; a: string };
 
@@ -35,94 +36,71 @@ const QA_LIST: QA[] = [
 
 export function FaqList() {
   const [open, setOpen] = useState<number | null>(0);
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionSafe();
 
   return (
-    <div className="grid grid-cols-1 gap-2.5">
+    <div className="flex h-full flex-col gap-3">
       {QA_LIST.map((qa, i) => (
-        <FaqCard
-          key={qa.q}
-          qa={qa}
-          open={open === i}
-          onToggle={() => setOpen(open === i ? null : i)}
-          delay={Math.min(i, 6) * 0.03}
-          reduced={!!reduced}
-        />
+        <FaqItem key={qa.q} qa={qa} open={open === i} onToggle={() => setOpen(open === i ? null : i)} reduced={!!reduced} />
       ))}
     </div>
   );
 }
 
-function FaqCard({
-  qa,
-  open,
-  onToggle,
-  delay,
-  reduced,
-}: {
-  qa: QA;
-  open: boolean;
-  onToggle: () => void;
-  delay: number;
-  reduced: boolean;
-}) {
+function FaqItem({ qa, open, onToggle, reduced }: { qa: QA; open: boolean; onToggle: () => void; reduced: boolean }) {
   const id = useId();
   return (
-    <motion.div
-      initial={reduced ? false : { opacity: 0, y: 12 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: "-6% 0px" }}
-      transition={{ type: "spring", stiffness: 120, damping: 22, delay }}
+    <div
       className={cn(
-        "rounded-[1.15rem] transition-colors duration-300",
-        open ? "bg-surface-2 ring-1 ring-border" : "bg-bg-subtle hover:bg-surface-2",
+        "rounded-2xl border px-5 transition-[background-color,border-color,box-shadow] duration-300 sm:px-6",
+        open
+          ? "border-accent/35 bg-accent-soft/40 shadow-[0_18px_36px_-28px_var(--accent)]"
+          : "border-border bg-surface hover:border-border-strong",
       )}
     >
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls={id}
-        className="group flex w-full items-center gap-3 rounded-[1.15rem] px-4 py-4 text-left sm:px-5"
-      >
-        <motion.span
-          aria-hidden="true"
-          initial={false}
-          animate={{ rotate: open ? 180 : 0 }}
-          transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 320, damping: 24 }}
-          className={cn(
-            "grid size-6 shrink-0 place-items-center rounded-full transition-colors duration-200",
-            open
-              ? "bg-accent-soft text-accent-ink"
-              : "bg-fg/[0.06] text-fg-muted group-hover:bg-fg/[0.1] group-hover:text-fg",
-          )}
+      <h3>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-controls={id}
+          className="group flex w-full items-center justify-between gap-6 py-3.5 text-left sm:py-4"
         >
-          <CaretDown size={13} weight="bold" />
-        </motion.span>
-        <span className="text-[14.5px] font-medium sm:text-[15px]">{qa.q}</span>
-      </button>
+          <span
+            className={cn(
+              "text-[16.5px] font-medium tracking-[-0.02em] text-fg sm:text-[18px]",
+            )}
+          >
+            {qa.q}
+          </span>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "grid size-8 shrink-0 place-items-center rounded-full border transition-[background-color,border-color,color,transform] duration-300",
+              open
+                ? "rotate-45 border-accent bg-accent text-accent-fg"
+                : "border-border-strong text-fg-muted group-hover:border-fg/30 group-hover:text-fg",
+            )}
+          >
+            <Plus size={14} weight="bold" />
+          </span>
+        </button>
+      </h3>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
             id={id}
-            initial={{ height: 0, opacity: 0 }}
+            role="region"
+            initial={reduced ? false : { height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 220, damping: 30 }}
+            exit={reduced ? undefined : { height: 0, opacity: 0 }}
+            transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
-            <motion.p
-              initial={{ y: -4, filter: "blur(4px)" }}
-              animate={{ y: 0, filter: "blur(0px)" }}
-              exit={{ y: -4, filter: "blur(4px)" }}
-              transition={{ duration: 0.2 }}
-              className="pb-4 pl-[3.25rem] pr-5 text-[13.5px] leading-relaxed text-fg-muted sm:pl-[3.5rem]"
-            >
-              {qa.a}
-            </motion.p>
+            <p className="pb-5 pr-12 text-pretty text-[15px] leading-relaxed text-fg-muted">{qa.a}</p>
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 }

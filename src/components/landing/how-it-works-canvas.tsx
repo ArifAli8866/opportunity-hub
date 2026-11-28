@@ -1,445 +1,255 @@
 "use client";
 
-// "How it works":
-// - Desktop (md+ with sufficient height & motion enabled): an interactive pinned canvas walking
-//   through 4 connected steps with step tabs and a "Skip" control.
-// - Mobile (< md), short viewports, or prefers-reduced-motion: a compact, normally scrolling
-//   single-step interactive walkthrough where ONE step is shown at a time with live animation
-//   under explicit user control (step tabs, Prev/Next, and Play/Pause/Replay).
+// "How it works" as an interactive canvas.
+// - Desktop (md+, at least 600px tall, motion allowed): a framed canvas fitted to the viewport. A
+//   camera pans and zooms across four connected step cards, each playing a short animation.
+//   With the cursor over the box, the mouse wheel moves through the steps; with the cursor
+//   anywhere else (or once the first/last step is reached) the page scrolls, smoothly.
+// - Phones, short windows and reduced motion: the steps stack, and each preview plays once as it
+//   scrolls into view (or shows its finished state under reduced motion).
 
-import { ArrowClockwise, ArrowDown, ArrowRight, BellRinging, CaretLeft, CaretRight, Check, FileText, MapPin, Pause, Play } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  ArrowDown,
+  ArrowRight,
+  BellRinging,
+  BookmarkSimple,
+  CaretDown,
+  CaretLeft,
+  CaretRight,
+  CaretUp,
+  Check,
+  CloudArrowUp,
+  FileText,
+  MapPin,
+  Sparkle,
+} from "@phosphor-icons/react";
+import { AnimatePresence, animate, motion, useInView, useMotionValue, useSpring } from "motion/react";
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { SectionHeading } from "@/components/landing/section-heading";
+import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { GitHubBrandIcon, GoogleBrandIcon } from "@/components/auth/oauth-buttons";
+import { Reveal } from "@/components/landing/reveal";
+import { scrollToSection } from "@/components/landing/smooth-scroll";
+import { CONTAINER } from "@/components/landing/section-heading";
 import { cn } from "@/lib/utils";
+import { useReducedMotionSafe } from "@/lib/use-reduced-motion-safe";
 
-// ---------------------------------------------------------------------------
-// World layout (canvas units — balanced ~2.6:1 flow matched to the desktop canvas window)
-// ---------------------------------------------------------------------------
-const W = 1520;
-const H = 580;
-const NW = 336;
-const NH = 244;
+type Step = { tab: string; title: string; caption: string; note: string };
 
-type Node = { x: number; y: number; n: string; title: string; tab: string; caption: string };
-
-const NODES: Node[] = [
+const STEPS: Step[] = [
   {
-    x: 28, y: 76, n: "01", title: "Sign up", tab: "Sign up",
-    caption: "Email, Google or GitHub. It takes under a minute and you can start on the free plan.",
+    tab: "Sign up",
+    title: "Create your account",
+    caption: "Email, Google or GitHub. It takes under a minute, and Wayfind is free for students.",
+    note: "No card, no trial",
   },
   {
-    x: 406, y: 256, n: "02", title: "Add your resume", tab: "Resume",
-    caption: "Upload a PDF or Word file and Wayfind fills in your skills, education and level. No resume? Answer a few questions instead.",
+    tab: "Resume",
+    title: "Add your resume",
+    caption: "Upload a PDF or Word file and Wayfind fills in your skills, education and level. No resume? Answer five quick questions instead.",
+    note: "Read in memory, never stored",
   },
   {
-    x: 784, y: 76, n: "03", title: "Get matched", tab: "Match",
-    caption: "Every listing gets a 0–100 score from your skills, categories, location and deadline. Students never see senior roles.",
+    tab: "Match",
+    title: "See what fits first",
+    caption: "Every listing gets a 0–100 score from your skills, categories, location and deadline. Senior roles stay out of a student’s way.",
+    note: "Re-scored every morning",
   },
   {
-    x: 1162, y: 256, n: "04", title: "Get alerts", tab: "Alerts",
-    caption: "We sync every source once a day. When something new scores 70 or above for you, it lands in your notifications.",
+    tab: "Alerts",
+    title: "Hear about it in time",
+    caption: "Sources sync once a day. When something new scores 70 or more for you, it lands in your notifications before the deadline.",
+    note: "Only matches worth your time",
   },
 ];
 
+const N = STEPS.length;
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const ease = (t: number) => 1 - Math.pow(1 - clamp(t), 3);
+const EASE = [0.16, 1, 0.3, 1] as const;
+
+function useMedia(query: string) {
+  return useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia(query);
+      mq.addEventListener("change", cb);
+      return () => mq.removeEventListener("change", cb);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
+/**
+ * A small, centred section title so the canvas gets the focus. Tracked uppercase text between two
+ * fading hairlines and a live dot: the label treatment from Motion Sites' prompts (Mindloop,
+ * Bloom), here used as the section's own title.
+ */
+function SectionTitle() {
+  return (
+    <Reveal>
+      <h2
+        id="how-title"
+        className="flex items-center justify-center gap-3.5 text-[13px] font-medium uppercase tracking-[0.26em] text-fg-muted sm:gap-5"
+      >
+        <span aria-hidden="true" className="h-px w-14 bg-gradient-to-r from-transparent to-border-strong sm:w-28" />
+        <span className="flex items-center gap-2.5 text-fg">
+          <span aria-hidden="true" className="relative flex size-1.5">
+            <span className="absolute inset-0 rounded-full bg-accent opacity-60 [animation:wf-ping-ring_2.4s_ease-out_infinite]" />
+            <span className="relative size-1.5 rounded-full bg-accent" />
+          </span>
+          How it works
+        </span>
+        <span aria-hidden="true" className="h-px w-14 bg-gradient-to-l from-transparent to-border-strong sm:w-28" />
+      </h2>
+    </Reveal>
+  );
+}
+
+export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
+  const reduced = useReducedMotionSafe();
+  // Mouse / trackpad only: touch devices get the simple stacked steps (no wheel to drive the canvas).
+  const roomy = useMedia("(min-width: 768px) and (min-height: 600px) and (hover: hover) and (pointer: fine)");
+  const interactive = roomy && !reduced;
+
+  return interactive ? (
+    // Exactly the visible window height (everything below the nav), so the title and the whole box
+    // are framed in view when the section's top sits under the nav: where the rising layer finishes
+    // and where a "How it works" link lands. data-snap lets the page settle here when you stop near it.
+    <section
+      id="how"
+      aria-labelledby="how-title"
+      data-snap
+      className="relative flex h-[calc(100dvh-4rem)] min-h-[536px] flex-col"
+    >
+      <div className={cn(CONTAINER, "shrink-0 pb-4 pt-8")}>
+        <SectionTitle />
+      </div>
+      <div className="min-h-0 flex-1">
+        <CanvasDesktop signedIn={signedIn} />
+      </div>
+    </section>
+  ) : (
+    <section id="how" aria-labelledby="how-title" className="relative scroll-mt-16 pt-24 lg:pt-32">
+      <StoryStacked signedIn={signedIn} reduced={reduced} />
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Desktop: the interactive canvas
+// ---------------------------------------------------------------------------
+
+// World layout, in canvas units. Four step cards zig-zag left to right, joined by wires.
+const DOT = 24; // dot-grid pitch, px
+const W = 2060;
+const H = 800;
+const NW = 440;
+const NH = 400;
+const NODE_X = [40, 560, 1080, 1600];
+const NODE_Y = [70, 300, 70, 300];
+
+/** Sticky notes sit just below (top cards) or above (bottom cards) their card. */
 const NOTES = [
-  { x: 86, y: 378, r: -3, text: "No resume? Answer 5 quick questions" },
-  { x: 468, y: 122, r: 2.5, text: "PDF, DOC or DOCX" },
-  { x: 844, y: 378, r: -2.5, text: "Students never see senior roles" },
-  { x: 1222, y: 122, r: 3, text: "Hackathons near you, too" },
-];
+  { text: "No resume? Answer 5 quick questions", dx: 60, r: -3 },
+  { text: "PDF, DOC or DOCX", dx: 250, r: 2.5 },
+  { text: "Senior roles never reach students", dx: 60, r: -2.5 },
+  { text: "Hackathons near you, too", dx: 250, r: 3 },
+].map((n, i) => ({
+  ...n,
+  x: NODE_X[i] + n.dx,
+  y: NODE_Y[i] < 200 ? NODE_Y[i] + NH + 34 : NODE_Y[i] - 92,
+}));
 
-// ---------------------------------------------------------------------------
-// Timeline (fractions of the pinned scroll)
-// ---------------------------------------------------------------------------
+// Timeline, as fractions of the whole walk-through.
 const INTRO = 0.06;
 const STEP = 0.2;
 const TRAVEL = 0.06;
-const OUTRO = INTRO + NODES.length * STEP; // 0.86
+const OUTRO = INTRO + N * STEP; // 0.86
 const BACK = 0.07;
 
-const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const easeIO = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const stepStart = (i: number) => INTRO + i * STEP;
 const localT = (p: number, i: number) => clamp((p - stepStart(i) - TRAVEL) / (STEP - TRAVEL));
 
 type Cam = { cx: number; cy: number; z: number };
 
 function overview(vw: number, vh: number): Cam {
-  return { cx: W / 2, cy: H / 2, z: Math.min(vw / W, vh / H) * 0.97 };
+  return { cx: W / 2, cy: H / 2, z: Math.min(vw / W, vh / H) * 0.96 };
 }
 
 function focus(i: number, vw: number, vh: number): Cam {
-  const wide = vw >= 700;
-  const node = NODES[i];
-  const z = Math.min(1.65, (vh * (wide ? 0.68 : 0.52)) / NH, (vw * (wide ? 0.45 : 0.86)) / NW);
-  const sx = wide ? vw * 0.65 : vw / 2;
-  const sy = wide ? vh * 0.48 : vh * 0.34;
-  return { cx: node.x + NW / 2 - (sx - vw / 2) / z, cy: node.y + NH / 2 - (sy - vh / 2) / z, z };
+  const z = Math.min(1.5, (vh * 0.62) / NH, (vw * 0.4) / NW);
+  const sx = vw * 0.64;
+  const sy = vh * 0.47;
+  return {
+    cx: NODE_X[i] + NW / 2 - (sx - vw / 2) / z,
+    cy: NODE_Y[i] + NH / 2 - (sy - vh / 2) / z,
+    z,
+  };
 }
 
 function mix(a: Cam, b: Cam, t: number): Cam {
-  const e = ease(clamp(t));
+  const e = easeIO(clamp(t));
   return { cx: lerp(a.cx, b.cx, e), cy: lerp(a.cy, b.cy, e), z: Math.exp(lerp(Math.log(a.z), Math.log(b.z), e)) };
 }
 
 function camAt(p: number, vw: number, vh: number): Cam {
   const ov = overview(vw, vh);
   if (p < INTRO) return ov;
-  if (p >= OUTRO) return mix(focus(NODES.length - 1, vw, vh), ov, (p - OUTRO) / BACK);
-  const i = Math.min(NODES.length - 1, Math.floor((p - INTRO) / STEP));
+  if (p >= OUTRO) return mix(focus(N - 1, vw, vh), ov, (p - OUTRO) / BACK);
+  const i = Math.min(N - 1, Math.floor((p - INTRO) / STEP));
   const from = i === 0 ? ov : focus(i - 1, vw, vh);
   return mix(from, focus(i, vw, vh), (p - stepStart(i)) / TRAVEL);
 }
 
-function wirePath(a: Node, b: Node) {
-  const x1 = a.x + NW;
-  const y1 = a.y + 26;
-  const x2 = b.x;
-  const y2 = b.y + 26;
-  const k = Math.max(60, Math.abs(x2 - x1) * 0.9);
+function wirePath(i: number) {
+  const x1 = NODE_X[i] + NW;
+  const y1 = NODE_Y[i] + 28;
+  const x2 = NODE_X[i + 1];
+  const y2 = NODE_Y[i + 1] + 28;
+  const k = Math.max(70, Math.abs(x2 - x1) * 0.9);
   return `M ${x1} ${y1} C ${x1 + k} ${y1}, ${x2 - k} ${y2}, ${x2} ${y2}`;
 }
 
-function useInteractiveCanvas() {
-  const reduced = useReducedMotion();
-  const isDesktop = useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia("(min-width: 768px)");
-      mq.addEventListener("change", cb);
-      return () => mq.removeEventListener("change", cb);
-    },
-    () => window.matchMedia("(min-width: 768px)").matches,
-    () => false,
-  );
-  return isDesktop && !reduced;
-}
-
-function scrollToSection(id: string) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
-}
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
-  const interactive = useInteractiveCanvas();
-  const reduced = useReducedMotion();
-
-  return (
-    <section id="how" aria-labelledby="how-title" className="scroll-mt-20">
-      <div className="px-4 pt-4 sm:px-6 md:pt-6 lg:px-10 xl:px-14">
-        <SectionHeading
-          id="how-title"
-          eyebrow="How it works"
-          title={
-            <>
-              {"Four steps from sign-up to".split(" ").map((w, i) => (
-                <Word key={i} i={i} reduced={!!reduced}>{w}</Word>
-              ))}
-              <Word i={5} reduced={!!reduced} className="text-accent">your first match.</Word>
-            </>
-          }
-          subtitle={
-            interactive
-              ? "Scroll inside the canvas box to move through steps, or click any step below."
-              : "Tap through the four steps or press Play to watch each preview."
-          }
-        />
-        <div className="mt-4 flex justify-center">
-          <a
-            href="#categories"
-            onClick={(e) => {
-              e.preventDefault();
-              scrollToSection("categories");
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 text-xs font-medium text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
-          >
-            Skip to categories <ArrowDown size={13} aria-hidden="true" />
-          </a>
-        </div>
-      </div>
-
-      {interactive ? <DesktopCanvas signedIn={signedIn} /> : <CompactSteps signedIn={signedIn} reduced={!!reduced} />}
-    </section>
-  );
-}
-
 /**
- * Compact, normally scrolling interactive walkthrough for phones, short viewports,
- * and reduced-motion users. Shows ONE focused step at a time with live animation
- * controlled explicitly by the user (step tabs, Prev/Next, and Play/Pause/Replay).
+ * The wheel only drives the canvas while the cursor is over it. Outside the box, and at the first
+ * and last step, the wheel falls through to the page, which scrolls smoothly (see SmoothScroll).
  */
-function CompactSteps({ signedIn, reduced }: { signedIn: boolean; reduced: boolean }) {
-  const cardRef = useRef<HTMLDivElement>(null);
-  const hasAutoPlayedRef = useRef(false);
-  const [active, setActive] = useState(0);
-  const [t, setT] = useState(0);
-  const [mode, setMode] = useState<"idle" | "step" | "tour">("idle");
-
-  // Play Step 1 once when the section first enters view (skipped under reduced motion).
-  useEffect(() => {
-    if (reduced || hasAutoPlayedRef.current) return;
-    const el = cardRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting && !hasAutoPlayedRef.current) {
-          hasAutoPlayedRef.current = true;
-          setT(0);
-          setMode("step");
-          io.disconnect();
-        }
-      },
-      { threshold: 0.35 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [reduced]);
-
-  // Drive step animation smoothly under user control.
-  useEffect(() => {
-    if (reduced || mode === "idle") return;
-    const STEP_MS = 2300;
-    const HOLD_MS = 750;
-    const startT = t >= 1 ? 0 : t;
-    const remainingMs = Math.max(200, (1 - startT) * STEP_MS);
-    let raf = 0;
-    let holdTimer: ReturnType<typeof setTimeout> | null = null;
-    const startTime = performance.now();
-
-    const tick = (now: number) => {
-      const progress = clamp((now - startTime) / remainingMs);
-      const nextT = startT + (1 - startT) * progress;
-      setT(nextT);
-      if (progress < 1) {
-        raf = requestAnimationFrame(tick);
-      } else if (mode === "tour" && active < NODES.length - 1) {
-        holdTimer = setTimeout(() => {
-          setActive((cur) => cur + 1);
-          setT(0);
-        }, HOLD_MS);
-      } else {
-        setMode("idle");
-      }
-    };
-
-    raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      if (holdTimer) clearTimeout(holdTimer);
-    };
-    // Intentionally only re-run when playback mode, active step, or reduced preference changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, active, reduced]);
-
-  const displayT = reduced ? 1 : t;
-  const node = NODES[active]!;
-  const isPlaying = !reduced && mode !== "idle";
-  const isDone = displayT >= 0.99;
-
-  const selectStep = (i: number) => {
-    hasAutoPlayedRef.current = true;
-    setActive(i);
-    setT(reduced ? 1 : 0);
-    setMode(reduced ? "idle" : "step");
-  };
-
-  const togglePlayback = () => {
-    if (reduced) return;
-    hasAutoPlayedRef.current = true;
-    if (isPlaying) {
-      setMode("idle");
-      return;
-    }
-    if (isDone && active === NODES.length - 1) {
-      setActive(0);
-      setT(0);
-    } else if (isDone) {
-      setT(0);
-    }
-    setMode("tour");
-  };
-
-  const replayStep = () => {
-    if (reduced) return;
-    hasAutoPlayedRef.current = true;
-    setT(0);
-    setMode("step");
-  };
-
-  return (
-    <div ref={cardRef} className="mx-auto mt-6 w-full max-w-2xl px-4 pb-10 sm:px-6 md:mt-8 md:pb-14">
-      <div className="overflow-hidden rounded-[1.5rem] border border-border bg-surface shadow-[var(--shadow)]">
-        {/* Step selector tabs */}
-        <div
-          role="tablist"
-          aria-label="How it works steps"
-          className="grid grid-cols-4 gap-1 border-b border-border bg-bg-subtle/60 p-1.5"
-        >
-          {NODES.map((n, i) => {
-            const on = i === active;
-            const passed = i < active;
-            return (
-              <button
-                key={n.n}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                aria-controls={`how-panel-${n.n}`}
-                onClick={() => selectStep(i)}
-                className={cn(
-                  "relative flex min-h-[44px] min-w-0 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-xl px-1.5 py-1.5 text-[11.5px] font-medium leading-tight transition-colors",
-                  on
-                    ? "bg-surface text-fg shadow-xs ring-1 ring-border"
-                    : "text-fg-muted hover:bg-surface/60 hover:text-fg",
-                )}
-              >
-                <span className={cn("font-mono text-[10px] font-semibold", on || passed ? "text-accent-ink" : "text-fg-subtle")}>
-                  {n.n}
-                </span>
-                <span className="max-w-full truncate">{n.tab}</span>
-                {on && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-2 bottom-0 h-[2px] origin-left rounded-full bg-accent"
-                    style={{ transform: `scaleX(${displayT})` }}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Single focused step stage */}
-        <div id={`how-panel-${node.n}`} role="tabpanel" className="p-4 sm:p-5">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={node.n}
-              initial={reduced ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? undefined : { opacity: 0, y: -6 }}
-              transition={{ duration: 0.2 }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-lg bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-accent-ink">
-                    {node.n} / 0{NODES.length}
-                  </span>
-                  <h3 className="text-lg font-semibold tracking-tight">{node.title}</h3>
-                </div>
-                {!reduced && isDone && (
-                  <button
-                    type="button"
-                    onClick={replayStep}
-                    aria-label={`Replay step ${active + 1}`}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
-                  >
-                    <ArrowClockwise size={13} aria-hidden="true" />
-                    <span>Replay</span>
-                  </button>
-                )}
-              </div>
-              <p className="mt-2 text-sm leading-relaxed text-fg-muted">{node.caption}</p>
-
-              {/* Animated preview canvas */}
-              <div
-                className="relative mt-4 flex min-h-[222px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-border bg-bg-subtle p-3 sm:p-4"
-                style={{
-                  backgroundImage: "radial-gradient(var(--border-strong) 1px, transparent 1.2px)",
-                  backgroundSize: "18px 18px",
-                }}
-              >
-                <div className="relative w-full max-w-[340px] rounded-xl border border-border bg-surface p-3.5 shadow-[var(--shadow)]">
-                  {active === 0 && <SignUpBody t={displayT} />}
-                  {active === 1 && <ResumeBody t={displayT} />}
-                  {active === 2 && <MatchBody t={displayT} />}
-                  {active === 3 && <AlertsBody t={displayT} />}
-                </div>
-                {NOTES[active] && active !== 3 && (
-                  <span className="mt-3 inline-flex items-center rounded-full bg-accent-soft px-3 py-1 text-[11px] font-medium text-accent-ink">
-                    {NOTES[active].text}
-                  </span>
-                )}
-              </div>
-            </motion.div>
-          </AnimatePresence>
-
-          {/* User controls bar — always one clean horizontal row */}
-          <div className="mt-4 flex flex-nowrap items-center justify-between gap-2 border-t border-border pt-3.5">
-            {!reduced ? (
-              <button
-                type="button"
-                onClick={togglePlayback}
-                aria-label={isPlaying ? "Pause walkthrough animation" : "Play walkthrough animation"}
-                className={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-semibold transition-colors",
-                  isPlaying
-                    ? "bg-accent-soft text-accent-ink ring-1 ring-accent/30"
-                    : "bg-fg text-bg hover:bg-fg/90",
-                )}
-              >
-                {isPlaying ? <Pause size={13} weight="fill" aria-hidden="true" /> : <Play size={13} weight="fill" aria-hidden="true" />}
-                <span>{isPlaying ? "Pause" : active === NODES.length - 1 && isDone ? "Replay" : "Play"}</span>
-              </button>
-            ) : (
-              <span className="font-mono text-[11px] tabular-nums text-fg-subtle">
-                {active + 1} / {NODES.length}
-              </span>
-            )}
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                disabled={active === 0}
-                onClick={() => selectStep(active - 1)}
-                aria-label="Previous step"
-                className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-border bg-surface px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-40"
-              >
-                <CaretLeft size={13} weight="bold" aria-hidden="true" />
-                <span>Prev</span>
-              </button>
-              {active < NODES.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={() => selectStep(active + 1)}
-                  aria-label="Next step"
-                  className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
-                >
-                  <span>Next</span>
-                  <CaretRight size={13} weight="bold" aria-hidden="true" />
-                </button>
-              ) : (
-                <Link
-                  href={signedIn ? "/dashboard" : "/signup"}
-                  className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-accent px-3 text-xs font-semibold text-accent-fg shadow-[0_8px_20px_-10px_var(--accent)] transition-transform active:scale-[0.98]"
-                >
-                  <span>{signedIn ? "Open feed" : "Get started"}</span>
-                  <ArrowRight size={13} weight="bold" aria-hidden="true" />
-                </Link>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** Desktop interactive canvas (moves through steps when scrolling with cursor inside the box). */
-function DesktopCanvas({ signedIn }: { signedIn: boolean }) {
-  const containerRef = useRef<HTMLDivElement>(null);
+function CanvasDesktop({ signedIn }: { signedIn: boolean }) {
+  const boxRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
-  const [p, setP] = useState(0.04);
-  const [size, setSize] = useState({ vw: 1400, vh: 480 });
-  const targetP = useRef(0.04);
-  const currentP = useRef(0.04);
-  const rafId = useRef<number | null>(null);
+  const [p, setP] = useState(0.03);
+  const [size, setSize] = useState({ vw: 1200, vh: 560 });
+  // "Framed": the whole box is on screen (below the 64px nav). The wheel only drives the steps then;
+  // while the box is only partly in view the page scrolls normally and brings it into frame.
+  const framedRef = useRef(false);
+  const [framed, setFramed] = useState(false);
+  const [hot, setHot] = useState(false); // cursor is over the box
+  const reducedMotion = useReducedMotionSafe();
+  // The animation's own cursor: where the pointer is over the canvas (a spring gives it a soft trail), whether
+  // to show it (not over a link or button, which keep the normal pointer), and a nudge that follows the wheel.
+  const mx = useMotionValue(-100);
+  const my = useMotionValue(-100);
+  const sx = useSpring(mx, { stiffness: 700, damping: 42, mass: 0.35 });
+  const sy = useSpring(my, { stiffness: 700, damping: 42, mass: 0.35 });
+  const nudge = useMotionValue(0);
+  const [cursorOn, setCursorOn] = useState(false);
+  const onCanvasMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    if (!cursorOn) {
+      sx.jump(x);
+      sy.jump(y);
+    }
+    mx.set(x);
+    my.set(y);
+    setCursorOn(!(e.target as Element).closest("a, button"));
+  };
+  const target = useRef(0.03);
+  const current = useRef(0.03);
+  const raf = useRef<number | null>(null);
 
   useEffect(() => {
     const el = viewRef.current;
@@ -449,189 +259,268 @@ function DesktopCanvas({ signedIn }: { signedIn: boolean }) {
     return () => ro.disconnect();
   }, []);
 
+  // Frame-rate independent easing: each frame closes a share of the remaining gap that depends on
+  // elapsed time, so 60Hz and 120Hz screens move the same. TAU is the catch-up time constant:
+  // smaller is snappier, larger is more floaty.
+  const TAU = 150;
+  const last = useRef(0);
   const animateTo = (val: number) => {
-    targetP.current = clamp(val, 0, 1);
-    if (rafId.current === null) {
-      const step = () => {
-        const diff = targetP.current - currentP.current;
-        if (Math.abs(diff) < 0.002) {
-          currentP.current = targetP.current;
-          setP(targetP.current);
-          rafId.current = null;
-          return;
-        }
-        // Speedy, snappy animation response
-        currentP.current += diff * 0.32;
-        setP(currentP.current);
-        rafId.current = requestAnimationFrame(step);
-      };
-      rafId.current = requestAnimationFrame(step);
-    }
+    target.current = clamp(val, 0, 1);
+    if (raf.current !== null) return;
+    last.current = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(48, now - last.current);
+      last.current = now;
+      const diff = target.current - current.current;
+      if (Math.abs(diff) < 0.0008) {
+        current.current = target.current;
+        setP(target.current);
+        raf.current = null;
+        return;
+      }
+      current.current += diff * (1 - Math.exp(-dt / TAU));
+      setP(current.current);
+      raf.current = requestAnimationFrame(tick);
+    };
+    raf.current = requestAnimationFrame(tick);
   };
 
   useEffect(() => {
-    const el = containerRef.current;
+    const el = boxRef.current;
     if (!el) return;
-
-    const onWheel = (e: WheelEvent) => {
-      // Ignore mostly-horizontal swipes
-      if (Math.abs(e.deltaY) < Math.abs(e.deltaX) * 0.6) return;
-
-      const dir = Math.sign(e.deltaY);
-
-      // If at beginning and scrolling up, allow normal page scroll
-      if (targetP.current <= 0.06 && dir < 0) return;
-      // If at end and scrolling down, allow normal page scroll
-      if (targetP.current >= 0.94 && dir > 0) return;
-
-      // Cursor is inside the animation box: prevent page scroll and step forward/backward!
-      e.preventDefault();
-
-      // Speedy, responsive delta: 1 wheel click advances ~0.20 (one full step!)
-      const delta = e.deltaY * 0.0022;
-      animateTo(targetP.current + delta);
-    };
-
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      el.removeEventListener("wheel", onWheel);
-      if (rafId.current !== null) cancelAnimationFrame(rafId.current);
-    };
+    // Root shrunk by the nav at the top (and a hair of slack at the bottom); ~fully inside = framed.
+    const io = new IntersectionObserver(
+      ([e]) => {
+        framedRef.current = e.isIntersecting;
+        setFramed(e.isIntersecting);
+      },
+      { rootMargin: "-56px 0px 12px 0px", threshold: 0.99 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
   }, []);
+
+  // The wheel drives the steps only while the box is framed AND the cursor is over it; anywhere else
+  // the page scrolls as usual. It listens in the capture phase on the window, ahead of the page's
+  // smooth scroller. At either end the wheel is handed back to the page, and Skip is always there.
+  useEffect(() => {
+    // Magnet: if the wheel pauses while the camera is between two steps, finish the move to the nearer one,
+    // so the box never rests half-way with one card in focus and the next step's text half-faded.
+    // (Inside a step the wheel scrubs that step's own animation, which stays exactly where you leave it.)
+    let settleTimer: number | undefined;
+    const settleSoon = () => {
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        const cur = target.current;
+        if (cur < INTRO || cur >= OUTRO) return;
+        const i = Math.floor((cur - INTRO) / STEP);
+        const within = cur - stepStart(i);
+        if (within >= TRAVEL) return;
+        const forward = within >= TRAVEL * 0.5;
+        animateTo(forward ? stepStart(i) + TRAVEL + 0.002 : i === 0 ? 0.03 : stepStart(i) - 0.002);
+      }, 240);
+    };
+    const onWheel = (e: WheelEvent) => {
+      const inside = e.target instanceof Node && !!boxRef.current?.contains(e.target);
+      // Just after the page stops at the frame, the tail of the same scroll gesture is absorbed so the
+      // page can't drift off the frame; it feeds the animation if the cursor is over the box.
+      const held = performance.now() < ((window as Window & { __wfHoldUntil?: number }).__wfHoldUntil ?? 0);
+      if (held) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!inside) return;
+      } else if (!framedRef.current || !inside) {
+        return; // box only partly in view, or the cursor is elsewhere: the page scrolls
+      }
+      if (e.ctrlKey) return; // pinch-zoom
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX) * 0.6) return; // horizontal swipe
+      const dir = Math.sign(e.deltaY);
+      if (target.current <= 0.045 && dir < 0) return;
+      if (target.current >= 0.97 && dir > 0) return;
+      e.preventDefault();
+      e.stopPropagation(); // the page's smooth scroller never sees it
+      // Normalise to pixels (line-based wheels report lines), then cap one event so a hard flick
+      // can't leap more than about a step. A mouse notch and a trackpad swipe then feel alike.
+      const px = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * 600 : e.deltaY;
+      const delta = Math.max(-90, Math.min(90, px));
+      animateTo(target.current + delta * 0.00085);
+      settleSoon();
+      nudge.set(Math.sign(delta) * 7);
+      animate(nudge, 0, { duration: 0.45, ease: EASE });
+    };
+    window.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => {
+      window.removeEventListener("wheel", onWheel, { capture: true });
+      window.clearTimeout(settleTimer);
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+    };
+  }, [nudge]);
+
+  // Tell the page where the walk-through is (start / mid / end) so its scroller knows when to stop here.
+  const atStart = p <= 0.045;
+  const atEnd = p >= 0.97;
+  useEffect(() => {
+    boxRef.current?.closest("section")?.setAttribute("data-how", atStart ? "start" : atEnd ? "end" : "mid");
+  }, [atStart, atEnd]);
 
   const { vw, vh } = size;
   const cam = camAt(p, vw, vh);
   const tx = vw / 2 - cam.cx * cam.z;
   const ty = vh / 2 - cam.cy * cam.z;
-  const active = p < INTRO ? 0 : Math.min(NODES.length - 1, Math.floor((p - INTRO) / STEP));
+  const active = p < INTRO ? 0 : Math.min(N - 1, Math.floor((p - INTRO) / STEP));
   const inStep = p >= INTRO && p < OUTRO;
   const captionOpacity =
     p < INTRO ? 0 : clamp((p - stepStart(active) - TRAVEL * 0.4) / (TRAVEL * 0.6)) * (1 - clamp((p - OUTRO) / 0.03));
   const end = clamp((p - (OUTRO + BACK * 0.6)) / 0.05);
+  // The curtain under the step text stays solid for the whole walk-through (only the words come and go),
+  // so a neighbouring card never shows through half-faded text while the camera travels.
+  const curtain = clamp((p - INTRO * 0.4) / (INTRO * 0.6)) * (1 - clamp((p - OUTRO) / 0.03));
+  // Where the previous step's card ends once the camera is on a step (the focused card sits at 64% of the
+  // width; the cards are 80 canvas-units apart): the curtain is solid up to there, then fades over 56px, so
+  // it hides that card completely but never washes the focused one, at any window size.
+  const focusZoom = Math.min(1.5, (vh * 0.62) / NH, (vw * 0.4) / NW);
+  const curtainSolid = Math.max(0, vw * 0.64 - (NW / 2 + (NODE_X[1] - NODE_X[0] - NW)) * focusZoom + 12);
 
-  const STEP_TARGETS = [0.12, 0.32, 0.52, 0.72, 0.95];
-  const goTo = (i: number) => {
-    animateTo(STEP_TARGETS[clamp(i, 0, STEP_TARGETS.length - 1)]);
-  };
-  const prevStep = () => {
-    if (p >= INTRO && active === 0) {
-      animateTo(0.04);
-      return;
-    }
-    const prevIdx = Math.max(0, active - 1);
-    goTo(prevIdx);
-  };
-  const nextStep = () => {
-    if (p < INTRO) {
-      goTo(0);
-      return;
-    }
-    const nextIdx = Math.min(STEP_TARGETS.length - 1, active + 1);
-    goTo(nextIdx);
-  };
+  const STEP_TARGETS = [0.12, 0.32, 0.52, 0.72];
+  const goTo = (i: number) => animateTo(STEP_TARGETS[clamp(i, 0, N - 1) | 0]);
+  const prev = () => (inStep && active > 0 ? goTo(active - 1) : animateTo(0.03));
+  const next = () => (p < INTRO ? goTo(0) : active < N - 1 ? goTo(active + 1) : animateTo(0.97));
 
   // Minimap
-  const MM_W = 180;
+  const MM_W = 172;
   const mm = MM_W / W;
   const MM_H = H * mm;
-  const view = {
-    x: clamp((-tx / cam.z) * mm, 0, MM_W),
-    y: clamp((-ty / cam.z) * mm, 0, MM_H),
-    w: (vw / cam.z) * mm,
-    h: (vh / cam.z) * mm,
-  };
+  const vx = clamp((-tx / cam.z) * mm, 0, MM_W);
+  const vy = clamp((-ty / cam.z) * mm, 0, MM_H);
 
   return (
-    <div className="relative mt-6 px-4 pb-10 sm:px-6 lg:px-10 xl:px-14">
+    <div className={cn(CONTAINER, "h-full pb-5")}>
       <div
-        ref={containerRef}
-        className="mx-auto flex h-[520px] w-full max-w-[1360px] flex-col overflow-hidden rounded-[22px] border border-border bg-surface shadow-[var(--shadow)] md:h-[580px] lg:h-[630px]"
+        ref={boxRef}
+        onMouseEnter={() => setHot(true)}
+        onMouseLeave={() => setHot(false)}
+        className={cn(
+          "mx-auto flex h-full min-h-0 w-full max-w-[1360px] flex-col overflow-hidden rounded-[26px] border bg-surface transition-[border-color,box-shadow] duration-300",
+          framed && hot
+            ? "border-accent/45 shadow-[0_0_0_4px_color-mix(in_oklab,var(--accent)_12%,transparent),0_40px_80px_-40px_oklch(0.2_0.04_155/0.4)]"
+            : "border-border shadow-[0_30px_70px_-45px_oklch(0.2_0.04_155/0.35)]",
+        )}
       >
         {/* Window bar */}
-        <div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4 text-xs">
-          <span className="flex gap-1.5" aria-hidden="true">
+        <div className="flex h-12 shrink-0 items-center gap-4 border-b border-border px-4 text-[12.5px]">
+          <span className="flex items-center gap-1.5" aria-hidden="true">
             <i className="size-2.5 rounded-full bg-border-strong" />
             <i className="size-2.5 rounded-full bg-border-strong" />
-            <i className="size-2.5 rounded-full bg-border-strong" />
+            <i className="size-2.5 rounded-full bg-accent" />
           </span>
           <span className="font-medium text-fg-muted">wayfind-flow.canvas</span>
-
-          <span className="hidden items-center gap-1.5 rounded-full border border-border bg-bg-subtle px-2.5 py-0.5 text-[11px] text-fg-muted md:inline-flex">
-            Scroll inside box to move steps
+          <span
+            className={cn(
+              "hidden items-center rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors duration-300 lg:inline-flex",
+              framed && hot ? "border-accent/40 bg-accent-soft text-accent-ink" : "border-border text-fg-subtle",
+            )}
+          >
+            {!framed ? "Scroll to frame it" : hot ? "Scrolling steps" : "Hover and scroll to play"}
           </span>
-
           <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
-              onClick={prevStep}
+              onClick={prev}
               aria-label="Previous step"
-              disabled={p <= 0.08}
-              className="inline-flex size-6 items-center justify-center rounded-md border border-border bg-bg-subtle text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-40"
+              disabled={p <= 0.045}
+              className="grid size-7 place-items-center rounded-lg border border-border text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-35"
             >
               <CaretLeft size={12} weight="bold" />
             </button>
-            <span className="font-medium text-fg-muted" aria-live="polite">
-              {p < INTRO ? "Overview" : `Step ${active + 1} of ${NODES.length}`}
+            <span className="min-w-[5.5rem] text-center font-medium text-fg-muted tabular-nums" aria-live="polite">
+              {p < INTRO ? "Overview" : `Step ${active + 1} of ${N}`}
             </span>
             <button
               type="button"
-              onClick={nextStep}
+              onClick={next}
               aria-label="Next step"
               disabled={p >= 0.9}
-              className="inline-flex size-6 items-center justify-center rounded-md border border-border bg-bg-subtle text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-40"
+              className="grid size-7 place-items-center rounded-lg border border-border text-fg-muted transition-colors hover:border-border-strong hover:text-fg disabled:opacity-35"
             >
               <CaretRight size={12} weight="bold" />
             </button>
-            <span className="rounded-full bg-surface-2 px-2 py-0.5 font-mono tabular-nums text-fg-subtle">
+            <span className="rounded-full bg-surface-2 px-2.5 py-0.5 font-medium tabular-nums text-fg-subtle">
               {Math.round(cam.z * 100)}%
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                const next = document.getElementById("sources");
+                if (next) scrollToSection(next);
+              }}
+              className="ml-1 inline-flex h-7 items-center gap-1 rounded-full border border-border px-3 text-[12px] font-medium text-fg-muted transition-colors hover:border-border-strong hover:text-fg"
+            >
+              Skip <ArrowDown size={12} weight="bold" aria-hidden="true" />
+            </button>
           </div>
         </div>
 
         {/* Canvas */}
         <div
           ref={viewRef}
-          className="relative min-h-0 flex-1 overflow-hidden bg-bg-subtle"
-          style={{
-            backgroundImage: "radial-gradient(var(--border-strong) 1px, transparent 1.2px)",
-            backgroundSize: `${Math.max(14, 22 * cam.z)}px ${Math.max(14, 22 * cam.z)}px`,
-            backgroundPosition: `${tx}px ${ty}px`,
-          }}
+          onPointerMove={onCanvasMove}
+          onPointerLeave={() => setCursorOn(false)}
+          className={cn("relative min-h-0 flex-1 overflow-hidden bg-bg-subtle", cursorOn && "cursor-none")}
         >
+          {/* The animation's cursor: a mint ring with a green edge and up/down chevrons (the wheel drives this
+              box), gliding just behind the pointer. Transform and opacity only. */}
+          <motion.div
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 top-0 z-30"
+            style={{ x: reducedMotion ? mx : sx, y: reducedMotion ? my : sy }}
+          >
+            <span
+              className={cn(
+                "-ml-4 -mt-4 grid size-8 place-items-center rounded-full border-[1.5px] bg-accent-soft/55 text-accent-ink shadow-[0_8px_20px_-10px_var(--accent)] backdrop-saturate-150 transition-[opacity,transform,border-color] duration-200 dark:text-accent",
+                framed ? "border-accent" : "border-dashed border-accent/60",
+                cursorOn ? "scale-100 opacity-100" : "scale-75 opacity-0",
+              )}
+            >
+              <motion.span className="flex flex-col items-center -space-y-0.5" style={{ y: nudge }}>
+                <CaretUp size={10} weight="bold" />
+                <CaretDown size={10} weight="bold" />
+              </motion.span>
+            </span>
+          </motion.div>
+          {/* Spotlight: a soft glow where the focused card sits (static gradient; only its opacity changes). */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-700"
+            style={{
+              opacity: inStep ? 1 : 0,
+              background: "radial-gradient(34% 58% at 64% 48%, color-mix(in oklab, var(--accent) 17%, transparent), transparent 72%)",
+            }}
+          />
+          {/* Dot grid: one oversized static pattern, shifted by transform only (no repaint per frame). */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute will-change-transform"
+            style={{
+              left: -DOT,
+              top: -DOT,
+              right: -DOT,
+              bottom: -DOT,
+              backgroundImage: "radial-gradient(var(--border-strong) 1px, transparent 1.2px)",
+              backgroundSize: `${DOT}px ${DOT}px`,
+              transform: `translate3d(${((tx % DOT) + DOT) % DOT}px, ${((ty % DOT) + DOT) % DOT}px, 0)`,
+            }}
+          />
           <div
             className="absolute left-0 top-0 origin-top-left will-change-transform"
-            style={{
-              width: W,
-              height: H,
-              transform: `translate3d(${tx}px, ${ty}px, 0) scale(${cam.z})`,
-            }}
+            style={{ width: W, height: H, transform: `translate3d(${tx}px, ${ty}px, 0) scale(${cam.z})` }}
           >
             <svg className="absolute inset-0 overflow-visible" width={W} height={H} aria-hidden="true">
-              {NODES.slice(0, -1).map((a, k) => {
-                const b = NODES[k + 1];
-                const d = wirePath(a, b);
-                const lit = p < INTRO ? 0.35 : clamp((p - stepStart(k + 1)) / TRAVEL);
-                return (
-                  <g key={k}>
-                    <path d={d} fill="none" stroke="var(--border-strong)" strokeWidth={1.75} strokeDasharray={end > 0 ? "5 6" : undefined} />
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke="var(--accent)"
-                      strokeWidth={2.5}
-                      strokeLinecap="round"
-                      pathLength={1}
-                      strokeDasharray="1 1"
-                      strokeDashoffset={1 - lit}
-                    />
-                    <Port x={a.x + NW} y={a.y + 26} on={lit > 0} />
-                    <Port x={b.x} y={b.y + 26} on={lit >= 1} />
-                  </g>
-                );
-              })}
+              {NODE_X.slice(0, -1).map((_, k) => (
+                <Wire key={k} k={k} lit={p < INTRO ? 0.3 : Math.round(clamp((p - stepStart(k + 1)) / TRAVEL) * 200) / 200} />
+              ))}
             </svg>
 
-            <span className="absolute text-lg font-semibold text-fg-subtle/65" style={{ left: 32, top: 30 }}>
+            <span className="absolute text-[26px] font-semibold tracking-tight text-fg-subtle/55" style={{ left: 44, top: 22 }}>
               #wayfind-flow
             </span>
 
@@ -639,63 +528,99 @@ function DesktopCanvas({ signedIn }: { signedIn: boolean }) {
               <Sticky key={i} {...n} dim={end} />
             ))}
 
-            {NODES.map((node, i) => {
-              const cardT = p < INTRO ? 0.88 : localT(p, i);
-              return (
-                <NodeCard
-                  key={node.n}
-                  node={node}
-                  focused={inStep && active === i}
-                  done={p >= stepStart(i) + STEP}
-                  dim={end}
-                >
-                  {i === 0 && <SignUpBody t={cardT} />}
-                  {i === 1 && <ResumeBody t={cardT} />}
-                  {i === 2 && <MatchBody t={cardT} />}
-                  {i === 3 && <AlertsBody t={cardT} />}
-                </NodeCard>
-              );
-            })}
+            {STEPS.map((s, i) => (
+              <NodeCard
+                key={s.tab}
+                i={i}
+                step={s}
+                focused={inStep && active === i}
+                inactive={inStep && active !== i}
+                done={p >= stepStart(i) + STEP}
+                dim={end}
+                t={p < INTRO ? 0.9 : localT(p, i)}
+              />
+            ))}
           </div>
 
-          {/* Caption */}
+          {/* A fade in the canvas colour under the text, so the previous step's card melts away behind it. */}
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg-subtle via-bg-subtle/90 to-transparent px-5 pb-5 pt-16 sm:bg-none md:inset-x-auto md:bottom-6 md:left-6 md:max-w-md md:p-0"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0"
+            style={{
+              opacity: curtain,
+              width: curtainSolid + 56,
+              backgroundImage: `linear-gradient(to right, var(--bg-subtle) ${curtainSolid}px, transparent)`,
+            }}
+          />
+
+          {/* Step text, set straight on the canvas: a large serif-italic numeral, the title and the line. */}
+          <div
+            className="pointer-events-none absolute inset-y-0 left-0 flex w-[34%] max-w-[23rem] flex-col justify-center pl-8 pr-2 xl:pl-12"
             style={{ opacity: captionOpacity }}
           >
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={active}
-                initial={{ opacity: 0, y: 8 }}
+                initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.3, ease: EASE }}
               >
-                <p className="font-mono text-xs font-semibold text-accent-ink">
-                  {NODES[active].n} / 0{NODES.length}
+                <span
+                  aria-hidden="true"
+                  className="block select-none font-serif text-[clamp(4.5rem,8vw,7.5rem)] font-normal italic leading-[0.85] tracking-[-0.02em] text-brand-light/45"
+                >
+                  0{active + 1}
+                </span>
+                <h3 className="mt-3 text-balance text-[clamp(1.4rem,2.1vw,1.9rem)] font-semibold leading-[1.1] tracking-[-0.03em]">
+                  {STEPS[active].title}
+                </h3>
+                <p className="mt-3 max-w-[20rem] text-pretty text-[14.5px] leading-relaxed text-fg-muted">
+                  {STEPS[active].caption}
                 </p>
-                <h3 className="mt-1 text-2xl font-semibold tracking-tight md:text-4xl">{NODES[active].title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-fg-muted md:text-sm">{NODES[active].caption}</p>
+                <span className="mt-5 inline-flex items-center gap-2 text-[12.5px] font-medium text-fg-subtle">
+                  <span className="flex gap-1" aria-hidden="true">
+                    {STEPS.map((_, k) => (
+                      <i
+                        key={k}
+                        className={cn("h-1 rounded-full transition-all duration-300", k === active ? "w-6 bg-accent" : "w-1.5 bg-border-strong")}
+                      />
+                    ))}
+                  </span>
+                  Step {active + 1} of {N}
+                </span>
               </motion.div>
             </AnimatePresence>
           </div>
 
           {/* End state */}
           <div
-            className="absolute inset-0 grid place-items-center bg-bg-subtle/55 text-center backdrop-blur-[2px]"
+            className="absolute inset-0 grid place-items-center bg-bg-subtle/70 text-center backdrop-blur-[3px]"
             style={{ opacity: end, pointerEvents: end > 0.6 ? "auto" : "none" }}
           >
-            <div style={{ transform: `translateY(${(1 - end) * 12}px)` }}>
-              <p className="text-4xl font-bold tracking-tighter md:text-6xl">
-                Your <span className="text-accent">turn.</span>
+            <div style={{ transform: `translateY(${(1 - end) * 14}px)` }}>
+              <p className="text-[3.25rem] font-semibold leading-none tracking-[-0.04em] md:text-[4.5rem]">
+                Your <span className="text-brand">turn.</span>
               </p>
+              <p className="mt-3 text-[15px] text-fg-muted">Keep scrolling, the page continues below.</p>
               <Link
                 href={signedIn ? "/dashboard" : "/signup"}
-                className="mt-4 inline-flex h-10 items-center rounded-xl bg-accent px-5 text-sm font-semibold text-accent-fg shadow-[0_10px_30px_-10px_var(--accent)] transition-transform active:scale-[0.98]"
+                className="group mt-5 inline-flex h-12 items-center gap-2 rounded-full bg-fg pl-6 pr-5 text-[15px] font-semibold text-bg transition-[opacity,transform] duration-200 hover:opacity-90 active:scale-[0.98]"
               >
                 {signedIn ? "Open your feed" : "Create your feed"}
+                <ArrowRight size={16} weight="bold" className="transition-transform group-hover:translate-x-0.5" />
               </Link>
             </div>
+          </div>
+
+          {/* First-time cue */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-fg px-4 py-2 text-[13px] font-medium text-bg shadow-[0_14px_30px_-14px_oklch(0.3_0.04_155/0.5)] transition-opacity duration-300 dark:bg-band dark:text-band-fg"
+            style={{ opacity: framed && atStart ? 1 : 0 }}
+          >
+            Scroll over the box to begin
+            <ArrowDown size={14} weight="bold" className="animate-bounce" />
           </div>
 
           {/* Minimap */}
@@ -704,52 +629,58 @@ function DesktopCanvas({ signedIn }: { signedIn: boolean }) {
             style={{ width: MM_W + 2, height: MM_H + 2 }}
             aria-hidden="true"
           >
-            {NODES.map((node, i) => (
+            {STEPS.map((_, i) => (
               <i
                 key={i}
                 className={cn(
                   "absolute rounded-[3px] transition-colors duration-300",
                   inStep && active === i ? "bg-accent" : p >= stepStart(i) + STEP ? "bg-accent/45" : "bg-border-strong",
                 )}
-                style={{ left: node.x * mm, top: node.y * mm, width: NW * mm, height: NH * mm }}
+                style={{ left: NODE_X[i] * mm, top: NODE_Y[i] * mm, width: NW * mm, height: NH * mm }}
               />
             ))}
             <i
               className="absolute rounded-[4px] border border-accent"
-              style={{ left: view.x, top: view.y, width: Math.min(view.w, MM_W - view.x), height: Math.min(view.h, MM_H - view.y) }}
+              style={{
+                left: vx,
+                top: vy,
+                width: Math.min((vw / cam.z) * mm, MM_W - vx),
+                height: Math.min((vh / cam.z) * mm, MM_H - vy),
+              }}
             />
           </div>
 
-          {/* Progress bar */}
-          <i className="absolute bottom-0 left-0 h-[2px] w-full origin-left bg-accent" style={{ transform: `scaleX(${p})` }} />
+          {/* Progress */}
+          <i className="absolute bottom-0 left-0 h-[3px] w-full origin-left bg-accent" style={{ transform: `scaleX(${p})` }} />
         </div>
 
         {/* Step tabs */}
         <div
-          className="flex h-13 shrink-0 items-center justify-center gap-2 border-t border-border bg-surface px-4 py-2"
+          className="flex shrink-0 items-center justify-center gap-2 border-t border-border bg-surface px-4 py-2.5"
           role="tablist"
           aria-label="Walkthrough steps"
         >
-          {NODES.map((node, i) => {
-            const f = clamp((p - stepStart(i)) / STEP);
-            const on = (inStep && active === i) || (p >= OUTRO && i === NODES.length - 1);
+          {STEPS.map((s, i) => {
+            const on = (inStep && active === i) || (p >= OUTRO && i === N - 1);
             return (
               <button
-                key={node.n}
+                key={s.tab}
                 type="button"
                 role="tab"
                 aria-selected={on}
                 onClick={() => goTo(i)}
                 className={cn(
-                  "relative flex min-w-0 items-center gap-1.5 overflow-hidden rounded-full border px-3.5 py-1.5 text-xs font-medium leading-tight transition-colors sm:text-sm",
-                  on
-                    ? "border-border-strong bg-surface text-fg shadow-xs"
-                    : "border-border bg-surface/60 text-fg-muted hover:text-fg",
+                  "relative flex items-center gap-2 overflow-hidden rounded-full border px-4 py-1.5 text-[13px] font-medium transition-[background-color,border-color,color] duration-200",
+                  on ? "border-fg bg-fg text-bg" : "border-border text-fg-muted hover:border-border-strong hover:text-fg",
                 )}
               >
-                <b className={cn("font-mono text-[11px]", on ? "text-accent-ink" : "text-fg-subtle")}>{node.n}</b>
-                <span className="truncate">{node.tab}</span>
-                <i className="absolute inset-x-3 bottom-0 h-[2px] origin-left rounded-full bg-accent" style={{ transform: `scaleX(${f})` }} />
+                <span className={cn("text-[11.5px] tabular-nums", on ? "text-accent" : "text-fg-subtle")}>0{i + 1}</span>
+                {s.tab}
+                <i
+                  aria-hidden="true"
+                  className="absolute inset-x-4 bottom-0 h-[2px] origin-left rounded-full bg-accent"
+                  style={{ transform: `scaleX(${clamp((p - stepStart(i)) / STEP)})` }}
+                />
               </button>
             );
           })}
@@ -759,230 +690,442 @@ function DesktopCanvas({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Pieces
-// ---------------------------------------------------------------------------
-function Word({ i, children, className, reduced }: { i: number; children: React.ReactNode; className?: string; reduced: boolean }) {
-  if (reduced) {
-    return (
-      <span className={cn("inline-block", className)}>
-        {children}
-        {"\u00A0"}
-      </span>
-    );
-  }
+const Wire = memo(function Wire({ k, lit }: { k: number; lit: number }) {
+  const d = wirePath(k);
   return (
-    <motion.span
-      className={cn("inline-block", className)}
-      initial={{ opacity: 0, y: "0.4em", filter: "blur(6px)" }}
-      whileInView={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      viewport={{ once: true, margin: "-10% 0px" }}
-      transition={{ type: "spring", stiffness: 100, damping: 20, delay: i * 0.06 }}
-    >
-      {children}
-      {"\u00A0"}
-    </motion.span>
+    <g>
+      <path d={d} fill="none" stroke="var(--border-strong)" strokeWidth={2} strokeDasharray="6 7" />
+      <path d={d} fill="none" stroke="var(--accent)" strokeWidth={3} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - lit} />
+      <Port x={NODE_X[k] + NW} y={NODE_Y[k] + 28} on={lit > 0} />
+      <Port x={NODE_X[k + 1]} y={NODE_Y[k + 1] + 28} on={lit >= 1} />
+    </g>
   );
-}
+});
 
 function Port({ x, y, on }: { x: number; y: number; on: boolean }) {
-  return <circle cx={x} cy={y} r={5} fill="var(--surface)" stroke={on ? "var(--accent)" : "var(--border-strong)"} strokeWidth={1.5} />;
+  return <circle cx={x} cy={y} r={6} fill="var(--surface)" stroke={on ? "var(--accent)" : "var(--border-strong)"} strokeWidth={2} />;
 }
 
-function Sticky({ x, y, r, text, dim }: { x: number; y: number; r: number; text: string; dim: number }) {
+const Sticky = memo(function Sticky({ x, y, r, text, dim }: { x: number; y: number; r: number; text: string; dim: number }) {
   return (
     <div
-      className="absolute w-[178px] rounded-lg px-4 pb-3.5 pt-4 text-[13.5px] font-semibold leading-snug text-fg shadow-[0_10px_24px_-14px_oklch(0.2_0.02_160/0.5)]"
+      className="absolute w-[206px] rounded-lg px-4 pb-4 pt-[18px] text-[15px] font-semibold leading-snug text-fg shadow-[0_12px_26px_-14px_oklch(0.2_0.02_160/0.55)]"
       style={{
         left: x,
         top: y,
         transform: `rotate(${r}deg)`,
-        background: "color-mix(in oklab, var(--accent) 28%, var(--surface))",
-        opacity: lerp(1, 0.45, dim),
+        background: "color-mix(in oklab, var(--accent) 30%, var(--surface))",
+        opacity: lerp(1, 0.4, dim),
       }}
     >
-      <i className="absolute -top-2 left-1/2 h-3.5 w-12 -translate-x-1/2 rotate-[-3deg] rounded-[2px] bg-fg/10" aria-hidden="true" />
+      <i className="absolute -top-2 left-1/2 h-3.5 w-14 -translate-x-1/2 -rotate-[3deg] rounded-[2px] bg-fg/10" aria-hidden="true" />
       {text}
     </div>
   );
-}
+});
 
-function NodeCard({
-  node, focused, done, dim, children,
-}: { node: Node; focused: boolean; done: boolean; dim: number; children: React.ReactNode }) {
+/** One step card. Memoised: only a card whose own props change re-renders while the camera moves. */
+const NodeCard = memo(function NodeCard({
+  i,
+  step,
+  focused,
+  inactive,
+  done,
+  dim,
+  t,
+}: {
+  i: number;
+  step: Step;
+  focused: boolean;
+  /** Not the card in focus during the walk-through: dimmed, so the focused one stands out. */
+  inactive: boolean;
+  done: boolean;
+  dim: number;
+  t: number;
+}) {
   return (
     <div
       className={cn(
-        "absolute flex flex-col rounded-2xl border bg-surface transition-[border-color,box-shadow] duration-500",
+        "absolute flex flex-col rounded-[22px] border bg-surface transition-[border-color,box-shadow,opacity] duration-500",
         focused
-          ? "border-accent shadow-[0_0_0_5px_var(--accent-soft),0_24px_60px_-24px_var(--accent)]"
-          : "border-border shadow-[var(--shadow)]",
+          ? "border-accent shadow-[0_0_0_6px_var(--accent-soft),0_30px_70px_-30px_var(--accent)]"
+          : "border-border shadow-[0_18px_40px_-26px_oklch(0.2_0.03_155/0.35)]",
       )}
-      style={{ left: node.x, top: node.y, width: NW, height: NH, opacity: lerp(1, 0.5, dim) }}
+      style={{ left: NODE_X[i], top: NODE_Y[i], width: NW, height: NH, opacity: lerp(inactive ? 0.4 : 1, 0.5, dim) }}
     >
-      <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-border px-4">
-        <i className={cn("size-2.5 rounded-full transition-colors", focused || done ? "bg-accent" : "bg-border-strong")} />
-        <span className="font-mono text-xs font-semibold text-accent-ink">{node.n}</span>
-        <span className="text-[15px] font-semibold tracking-tight">{node.title}</span>
+      <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-5">
+        <i className={cn("size-3 rounded-full transition-colors duration-300", focused || done ? "bg-accent" : "bg-border-strong")} />
+        <span className="text-[13px] font-semibold tabular-nums text-accent-ink dark:text-accent">0{i + 1}</span>
+        <span className="text-[17px] font-semibold tracking-[-0.015em]">{step.title}</span>
         {done && (
           <motion.span
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ type: "spring", stiffness: 300, damping: 18 }}
-            className="ml-auto grid size-5 place-items-center rounded-full bg-accent text-accent-fg"
+            className="ml-auto grid size-6 place-items-center rounded-full bg-accent text-accent-fg"
           >
-            <Check size={11} weight="bold" />
+            <Check size={13} weight="bold" />
           </motion.span>
         )}
       </div>
-      <div className="min-h-0 flex-1 p-3">
-        <div className="relative h-full rounded-xl border border-border bg-bg-subtle p-3.5">{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden p-4">
+        <div className="relative h-full">
+          <NodeBody i={i} t={t} />
+        </div>
       </div>
     </div>
   );
-}
+});
 
-function YouCursor({ right, y, show, pressed = false }: { right: number; y: number; show: boolean; pressed?: boolean }) {
-  return (
-    <div
-      className="pointer-events-none absolute z-10 flex items-start transition-opacity duration-200"
-      style={{ right, top: y, opacity: show ? 1 : 0, transform: `scale(${pressed ? 0.9 : 1})` }}
-      aria-hidden="true"
-    >
-      <svg width="14" height="16" viewBox="0 0 14 16" className="drop-shadow">
-        <path d="M1 1l11 6.5-5 1.2L4.6 14z" fill="var(--fg)" stroke="var(--surface)" strokeWidth="1.2" strokeLinejoin="round" />
-      </svg>
-      <span className="mt-3 rounded-full bg-accent px-1.5 py-px text-[9px] font-bold text-accent-fg">You</span>
-    </div>
-  );
-}
-
-const pop = (v: number) => ({ opacity: v, transform: `translateY(${(1 - v) * 6}px) scale(${0.92 + v * 0.08})` });
-
-function SignUpBody({ t }: { t: number }) {
-  const email = "you@campus.edu";
-  const typed = email.slice(0, Math.round(clamp(t / 0.4) * email.length));
-  const move = ease(clamp((t - 0.38) / 0.22));
-  const pressed = t > 0.6 && t < 0.68;
-  const sent = clamp((t - 0.66) / 0.1);
+function NodeBody({ i, t }: { i: number; t: number }) {
   return (
     <>
-      <div className="flex h-10 items-center rounded-lg border border-border bg-surface px-3 text-[13px]">
-        {typed ? <span>{typed}</span> : <span className="text-fg-subtle">you@example.com</span>}
-        {t > 0 && t < 0.45 && <span className="ml-px h-4 w-px animate-pulse bg-fg" />}
+      {i === 0 && <SignUpBody t={t} />}
+      {i === 1 && <ResumeBody t={t} />}
+      {i === 2 && <MatchBody t={t} />}
+      {i === 3 && <AlertsBody t={t} />}
+    </>
+  );
+}
+
+function Screen({ i, t }: { i: number; t: number }) {
+  return (
+    <div className="relative rounded-2xl border border-border bg-surface p-5 shadow-[0_1px_2px_oklch(0.2_0.02_155/0.05),0_30px_60px_-30px_oklch(0.2_0.04_155/0.35)] dark:shadow-[0_30px_60px_-30px_rgb(0_0_0/0.8)]">
+      {i === 0 && <SignUpBody t={t} />}
+      {i === 1 && <ResumeBody t={t} />}
+      {i === 2 && <MatchBody t={t} />}
+      {i === 3 && <AlertsBody t={t} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Phones / short windows / reduced motion: stacked steps
+// ---------------------------------------------------------------------------
+
+function StoryStacked({ signedIn, reduced }: { signedIn: boolean; reduced: boolean }) {
+  return (
+    <div className={cn(CONTAINER, "pb-20 lg:pb-28")}>
+      <SectionTitle />
+      <ol className="mt-12 grid gap-12 md:grid-cols-2 md:gap-x-8 md:gap-y-14">
+        {STEPS.map((s, i) => (
+          <StackedStep key={s.tab} i={i} step={s} reduced={reduced} />
+        ))}
+      </ol>
+      <div className="mt-12">
+        <Link
+          href={signedIn ? "/dashboard" : "/signup"}
+          className="group inline-flex h-12 items-center gap-2 rounded-full bg-fg pl-6 pr-5 text-[15px] font-semibold text-bg transition-[opacity,transform] duration-200 hover:opacity-90 active:scale-[0.98]"
+        >
+          {signedIn ? "Open your feed" : "Start with step one"}
+          <ArrowRight size={16} weight="bold" />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function StackedStep({ i, step, reduced }: { i: number; step: Step; reduced: boolean }) {
+  const ref = useRef<HTMLLIElement>(null);
+  const inView = useInView(ref, { once: true, margin: "-20% 0px" });
+  const [played, setT] = useState(0);
+  // Reduced motion: show the finished state (derived here, so hydration and the first paint agree).
+  const t = reduced ? 1 : played;
+
+  useEffect(() => {
+    if (reduced || !inView) return;
+    const controls = animate(0, 1, { duration: 2.6, ease: "linear", onUpdate: setT });
+    return () => controls.stop();
+  }, [inView, reduced]);
+
+  return (
+    <li ref={ref} className="min-w-0">
+      <div className="flex items-start gap-4">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold tabular-nums text-accent-fg">
+          {i + 1}
+        </span>
+        <div>
+          <h3 className="text-[19px] font-semibold tracking-[-0.015em]">{step.title}</h3>
+          <p className="mt-1.5 max-w-md text-pretty text-[15px] leading-relaxed text-fg-muted">{step.caption}</p>
+        </div>
       </div>
       <div
-        className="mt-2.5 flex h-10 items-center justify-center rounded-lg bg-accent text-[13px] font-semibold text-accent-fg transition-transform"
+        className="mt-5 rounded-[22px] border border-border bg-bg-subtle p-4 sm:p-6"
+        style={{ backgroundImage: "radial-gradient(var(--border-strong) 1px, transparent 1.2px)", backgroundSize: "20px 20px" }}
+      >
+        <div className="mx-auto max-w-[440px]">
+          <Screen i={i} t={t} />
+        </div>
+      </div>
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Step screens (t: 0 → 1 drives each one)
+// ---------------------------------------------------------------------------
+
+/**
+ * The demo pointer. It is placed inside the element it clicks (so it always lands exactly on it),
+ * glides in from an offset with the step's progress, and ripples when it "clicks".
+ * `at` is the tip's resting point as a percentage of the target; `from` is the starting offset in px.
+ */
+function Pointer({
+  move,
+  show,
+  pressed = false,
+  at = [60, 60],
+  from = [90, 70],
+}: {
+  move: number;
+  show: boolean;
+  pressed?: boolean;
+  at?: [number, number];
+  from?: [number, number];
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute z-20 transition-opacity duration-200"
+      style={{
+        left: `${at[0]}%`,
+        top: `${at[1]}%`,
+        opacity: show ? 1 : 0,
+        transform: `translate3d(${(1 - move) * from[0]}px, ${(1 - move) * from[1]}px, 0)`,
+      }}
+    >
+      {pressed && (
+        <span className="absolute -left-4 -top-4 size-8 rounded-full border-2 border-accent [animation:wf-ping-ring_0.5s_ease-out]" />
+      )}
+      <svg
+        width="20"
+        height="26"
+        viewBox="0 0 20 26"
+        className="relative"
+        style={{ filter: "drop-shadow(0 2px 3px rgb(0 0 0 / 0.28))", transform: pressed ? "scale(0.9)" : undefined, transformOrigin: "3px 2px", transition: "transform 120ms" }}
+      >
+        <path
+          d="M3 2 L3 20.5 L7.6 16.2 L10.6 23.4 L13.6 22.1 L10.6 15 L16.6 14.8 Z"
+          fill="var(--fg)"
+          stroke="var(--surface)"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className="absolute left-[15px] top-[19px] whitespace-nowrap rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold leading-none text-accent-fg shadow-[0_4px_10px_-4px_var(--accent)]">
+        You
+      </span>
+    </span>
+  );
+}
+
+const pop = (v: number) => ({ opacity: clamp(v), transform: `translateY(${(1 - clamp(v)) * 8}px) scale(${0.94 + clamp(v) * 0.06})` });
+
+function SignUpBody({ t }: { t: number }) {
+  const email = "ayesha@itu.edu.pk";
+  const typed = email.slice(0, Math.round(clamp((t - 0.05) / 0.35) * email.length));
+  const move = ease((t - 0.42) / 0.2);
+  const pressed = t > 0.62 && t < 0.7;
+  const sent = clamp((t - 0.68) / 0.12);
+  return (
+    <div className="relative">
+      <p className="text-[17px] font-semibold tracking-[-0.015em]">Create your account</p>
+      <p className="mt-0.5 text-[13px] text-fg-subtle">Free for students</p>
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <span className="flex h-10 items-center justify-center gap-2 rounded-xl border border-border text-[13px] font-medium">
+          <GoogleBrandIcon className="size-4" /> Google
+        </span>
+        <span className="flex h-10 items-center justify-center gap-2 rounded-xl border border-border text-[13px] font-medium">
+          <GitHubBrandIcon className="size-4" /> GitHub
+        </span>
+      </div>
+      <div className="my-3.5 flex items-center gap-3 text-[11px] text-fg-subtle">
+        <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
+      </div>
+      <div className={cn("flex h-11 items-center rounded-xl border bg-bg px-3.5 text-[14px] transition-colors", t > 0.03 && t < 0.45 ? "border-accent ring-4 ring-accent/15" : "border-border")}>
+        {typed ? <span>{typed}</span> : <span className="text-fg-subtle">you@university.edu</span>}
+        {t > 0.03 && t < 0.45 && <span className="ml-px h-4 w-px animate-pulse bg-fg" />}
+      </div>
+      <div
+        className="relative mt-2.5 flex h-11 items-center justify-center rounded-xl bg-fg text-[14px] font-semibold text-bg transition-transform duration-150"
         style={{ transform: pressed ? "scale(0.97)" : undefined }}
       >
         Create account
+        <Pointer move={move} show={t > 0.4 && t < 0.97} pressed={pressed} at={[76, 56]} from={[120, 90]} />
       </div>
-      <div className="mx-auto mt-2.5 flex w-fit items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-[11.5px] font-semibold text-accent-ink" style={pop(sent)}>
-        <Check size={11} weight="bold" /> Account ready
+      <div
+        className="mx-auto mt-3 flex w-fit items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-[12.5px] font-semibold text-accent-fg shadow-[0_10px_24px_-10px_var(--accent)]"
+        style={pop(sent)}
+      >
+        <Check size={13} weight="bold" /> Account ready
       </div>
-      <YouCursor right={lerp(24, 72, move)} y={lerp(122, 66, move)} show={t > 0.36 && t < 0.97} pressed={pressed} />
-    </>
+    </div>
   );
 }
 
 function ResumeBody({ t }: { t: number }) {
-  const up = clamp(t / 0.4);
+  const up = ease(t / 0.36);
   const skills = ["React", "Python", "SQL", "Figma", "Docker", "Next.js"];
+  const facts = clamp((t - 0.82) / 0.12);
   return (
-    <>
-      <div className="flex h-11 items-center gap-2.5 rounded-lg border border-border bg-surface px-3">
-        <span className="grid size-7 place-items-center rounded-md bg-accent-soft text-accent-ink">
-          <FileText size={14} weight="bold" />
+    <div>
+      <div
+        className={cn(
+          "grid place-items-center rounded-xl border-2 border-dashed px-4 py-4 text-center transition-colors duration-300",
+          up < 1 ? "border-accent/50 bg-accent-soft/40" : "border-border bg-bg",
+        )}
+      >
+        <CloudArrowUp size={22} className={up < 1 ? "text-accent" : "text-fg-subtle"} aria-hidden="true" />
+        <p className="mt-1 text-[12.5px] font-medium text-fg-muted">Drop your resume · PDF, DOC or DOCX</p>
+      </div>
+
+      <div className="mt-3 flex items-center gap-3 rounded-xl border border-border px-3 py-2.5">
+        <span className="grid size-9 place-items-center rounded-lg bg-accent-soft text-accent-ink">
+          <FileText size={17} weight="duotone" />
         </span>
         <span className="min-w-0 flex-1 leading-tight">
-          <span className="block text-[12.5px] font-medium">resume.pdf</span>
-          <span className="block text-[10.5px] text-fg-subtle">{up < 1 ? "Uploading…" : "Analyzed by Wayfind"}</span>
+          <span className="block text-[13.5px] font-medium">resume.pdf</span>
+          <span className="block text-[11.5px] text-fg-subtle">{up < 1 ? "Reading your resume…" : "Profile filled in"}</span>
         </span>
-        <span className="font-mono text-[11px] tabular-nums text-fg-subtle">{Math.round(up * 100)}%</span>
+        <span className="text-[12px] font-medium tabular-nums text-fg-subtle">{Math.round(up * 100)}%</span>
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-border">
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-border">
         <div className="h-full origin-left rounded-full bg-accent" style={{ transform: `scaleX(${up})` }} />
       </div>
-      <p className="mt-3 flex items-center gap-1 text-[10.5px] font-medium uppercase tracking-wider text-fg-subtle" style={{ opacity: clamp((t - 0.4) / 0.08) }}>
-        <Check size={11} weight="bold" className="text-accent" /> Skills found
+
+      <p className="mt-4 text-[12px] font-medium text-fg-muted" style={{ opacity: clamp((t - 0.38) / 0.08) }}>
+        Skills found
       </p>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
+      <div className="mt-2 flex flex-wrap gap-1.5">
         {skills.map((s, k) => (
-          <span key={s} className="rounded-full border border-border bg-surface px-2.5 py-0.5 text-[11.5px] font-medium" style={pop(clamp((t - 0.45 - k * 0.07) / 0.08))}>
+          <span
+            key={s}
+            className="rounded-full border border-accent/30 bg-accent-soft px-2.5 py-1 text-[12px] font-medium text-accent-ink"
+            style={pop((t - 0.42 - k * 0.06) / 0.08)}
+          >
             {s}
           </span>
         ))}
       </div>
-    </>
+      <div className="mt-3.5 grid grid-cols-2 gap-2 text-[12px]" style={pop(facts)}>
+        <span className="rounded-lg bg-surface-2 px-2.5 py-2">
+          <span className="block text-fg-subtle">Level</span>
+          <span className="font-medium">Undergraduate · Y3</span>
+        </span>
+        <span className="rounded-lg bg-surface-2 px-2.5 py-2">
+          <span className="block text-fg-subtle">Field</span>
+          <span className="font-medium">Computer Science</span>
+        </span>
+      </div>
+    </div>
   );
 }
 
 function MatchBody({ t }: { t: number }) {
   const rows = [
-    { l: "F", title: "Frontend intern", sub: "Remote · closes in 9d", score: 92 },
-    { l: "A", title: "AI hackathon", sub: "Lahore · this weekend", score: 87 },
-    { l: "D", title: "DAAD scholarship", sub: "Germany · funded", score: 74 },
+    { title: "Frontend Developer Intern", sub: "Remote · closes in 9d", score: 94 },
+    { title: "Build with AI Hackathon", sub: "Lahore · this weekend", score: 89 },
+    { title: "DAAD Master’s Scholarship", sub: "Germany · fully funded", score: 81 },
+    { title: "Codeforces Round (Div. 3)", sub: "Online · Saturday", score: 72 },
   ];
-  const move = ease(clamp((t - 0.55) / 0.18));
-  const saved = t > 0.76;
+  const move = ease((t - 0.6) / 0.16);
+  const saved = t > 0.8;
   return (
-    <>
-      <div className="flex flex-col gap-1.5">
+    <div className="relative">
+      <div className="flex items-center justify-between">
+        <p className="text-[15px] font-semibold tracking-[-0.01em]">For you</p>
+        <span className="text-[12px] tabular-nums text-fg-subtle">Sorted by match</span>
+      </div>
+      <div className="mt-3 grid gap-1.5">
         {rows.map((r, k) => {
-          const v = clamp((t - k * 0.1) / 0.4);
+          const v = clamp((t - k * 0.09) / 0.36);
           return (
             <div
               key={r.title}
               className={cn(
-                "flex h-[42px] items-center gap-2.5 rounded-lg px-2.5 transition-colors duration-300",
-                k === 0 && saved ? "bg-accent-soft ring-1 ring-accent" : "bg-surface",
+                "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors duration-300",
+                k === 0 && saved ? "border-accent/40 bg-accent-soft/60" : "border-border bg-surface",
               )}
-              style={{ opacity: lerp(0.35, 1, clamp(v * 3)) }}
+              style={{ opacity: lerp(0.25, 1, clamp(v * 2.5)), transform: `translateY(${(1 - ease(v)) * 10}px)` }}
             >
-              <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border bg-surface-2 text-[10.5px] font-bold text-fg-muted">{r.l}</span>
               <span className="min-w-0 flex-1 leading-tight">
-                <span className="block truncate text-[12px] font-medium">{r.title}</span>
-                <span className="block truncate text-[10px] text-fg-subtle">{r.sub}</span>
+                <span className="block truncate text-[13.5px] font-medium">{r.title}</span>
+                <span className="mt-0.5 block truncate text-[11.5px] text-fg-subtle">{r.sub}</span>
               </span>
-              {k === 0 && saved && <span className="text-[10px] font-semibold text-accent-ink">Saved</span>}
-              <span className="rounded-md bg-accent-soft px-2 py-0.5 font-mono text-[11.5px] font-semibold tabular-nums text-accent-ink">
+              {k === 0 && (
+                <span className="relative grid place-items-center">
+                  <BookmarkSimple
+                    size={16}
+                    weight={saved ? "fill" : "regular"}
+                    className={saved ? "text-accent" : "text-fg-subtle"}
+                    aria-hidden="true"
+                  />
+                  <Pointer move={move} show={t > 0.58 && t < 0.97} pressed={t > 0.76 && t < 0.82} at={[50, 50]} from={[-70, 110]} />
+                </span>
+              )}
+              <span
+                className={cn(
+                  "inline-flex h-7 min-w-[2.9rem] items-center justify-center rounded-lg text-[13px] font-semibold tabular-nums",
+                  r.score >= 85 ? "bg-accent text-accent-fg" : "bg-accent-soft text-accent-ink",
+                )}
+              >
                 {Math.round(r.score * ease(v))}
               </span>
             </div>
           );
         })}
       </div>
-      <YouCursor right={lerp(24, 76, move)} y={lerp(122, 20, move)} show={t > 0.52 && t < 0.97} pressed={t > 0.72 && t < 0.78} />
-    </>
+    </div>
   );
 }
 
 function AlertsBody({ t }: { t: number }) {
-  const n = Math.round(24 * ease(clamp(t / 0.5)));
-  const draw = clamp(t / 0.55);
-  const chip = clamp((t - 0.6) / 0.1);
-  const line = "M0 50 C 26 48, 40 36, 66 38 S 106 24, 134 27 S 184 12, 212 14 S 252 5, 280 4";
+  const items = [
+    { at: 0.12, title: "New 94% match", body: "Build with AI Hackathon · GDG Lahore", meta: "closes in 5d", icon: "spark" as const },
+    { at: 0.38, title: "Deadline in 3 days", body: "Frontend Developer Intern · Remote", meta: "saved", icon: "bell" as const },
+    { at: 0.62, title: "New 88% match", body: "ML Research Intern · University AI lab", meta: "remote", icon: "spark" as const },
+  ];
+  const count = items.filter((n) => t >= n.at).length;
+  const chip = clamp((t - 0.82) / 0.1);
   return (
-    <>
-      <div className="flex items-start justify-between">
-        <div className="flex items-baseline gap-1.5">
-          <span className="text-3xl font-semibold tabular-nums tracking-tight">{n}</span>
-          <span className="text-[11px] text-fg-subtle">new matches</span>
-        </div>
-        <span className="relative grid size-8 place-items-center rounded-lg border border-border bg-surface text-fg-muted">
-          <BellRinging size={15} weight={n > 0 ? "fill" : "regular"} className={n > 0 ? "text-accent" : undefined} />
-          {n > 0 && <i className="absolute -right-1 -top-1 size-2.5 rounded-full border-2 border-surface bg-accent" />}
+    <div>
+      <div className="flex items-center justify-between">
+        <p className="text-[15px] font-semibold tracking-[-0.01em]">Notifications</p>
+        <span className="relative grid size-9 place-items-center rounded-xl border border-border text-fg-muted">
+          <BellRinging size={17} weight={count ? "fill" : "regular"} className={count ? "text-accent" : undefined} />
+          {count > 0 && (
+            <span className="absolute -right-1.5 -top-1.5 grid size-[18px] place-items-center rounded-full bg-accent text-[10px] font-bold tabular-nums text-accent-fg ring-2 ring-surface">
+              {count}
+            </span>
+          )}
         </span>
       </div>
-      <svg viewBox="0 0 280 56" className="mt-1.5 h-14 w-full overflow-visible" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="0" y1="54" x2="280" y2="54" stroke="var(--border)" strokeWidth="1" strokeDasharray="3 3" />
-        <path d={`${line} L 280 54 L 0 54 Z`} fill="var(--accent-soft)" opacity={draw * 0.85} />
-        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={2.4} strokeLinecap="round" pathLength={1} strokeDasharray="1 1" strokeDashoffset={1 - draw} />
-        {draw > 0.9 && <circle cx="280" cy="4" r="3.5" fill="var(--accent)" />}
-      </svg>
-      <div className="mt-2 flex w-fit items-center gap-1 rounded-full bg-accent-soft px-3 py-1 text-[11px] font-semibold text-accent-ink" style={pop(chip)}>
-        <MapPin size={12} weight="fill" /> Hackathon near you
+      <div className="mt-3 grid gap-2">
+        {items.map((n) => (
+          <div
+            key={n.title + n.body}
+            className="flex items-start gap-3 rounded-xl border border-border bg-surface px-3 py-2.5"
+            style={pop((t - n.at) / 0.1)}
+          >
+            <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-ink">
+              {n.icon === "spark" ? <Sparkle size={13} weight="fill" /> : <BellRinging size={13} weight="fill" />}
+            </span>
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold">{n.title}</span>
+                <span className="text-[11px] text-fg-subtle">{n.meta}</span>
+              </span>
+              <span className="mt-0.5 block truncate text-[12px] text-fg-muted">{n.body}</span>
+            </span>
+          </div>
+        ))}
       </div>
-    </>
+      <div
+        className="mt-3 flex w-fit items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-[12px] font-semibold text-accent-ink"
+        style={pop(chip)}
+      >
+        <MapPin size={12} weight="fill" /> A hackathon near you, too
+      </div>
+    </div>
   );
 }
