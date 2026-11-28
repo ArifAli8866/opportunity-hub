@@ -98,6 +98,13 @@ export function evaluateEligibility(user: NormalizedUser, ctx: NormalizedOpportu
       verdict: "block",
       detail: `Excludes applicants from ${user.country ?? excludedHit}`,
     });
+  } else if (user.country === "pakistan" && (elig.open_to_pakistan === "no" || opp.open_to_pakistan === "no")) {
+    push({
+      rule: "country_access",
+      label: "Regional eligibility",
+      verdict: "block",
+      detail: "Not open to applicants from this region",
+    });
   } else if (user.country && elig.eligible_countries.length > 0) {
     const anyAllowed = elig.eligible_countries.some((c) => countryMatches(c, user.country, user.city));
     if (anyAllowed) {
@@ -119,50 +126,79 @@ export function evaluateEligibility(user: NormalizedUser, ctx: NormalizedOpportu
         detail: `Restricted to ${elig.eligible_countries.slice(0, 3).join(", ")}`,
       });
     }
-  } else if (user.country === "pakistan" && elig.open_to_pakistan === "no") {
-    push({
-      rule: "country_access",
-      label: "Regional eligibility",
-      verdict: "block",
-      detail: "Not open to applicants from this region",
-    });
   } else if (user.country && elig.eligible_countries.length === 0) {
+    // Unknown country/residency requirements must NOT be treated as "open globally" or confirmed eligible without explicit evidence.
+    const locCountry = canonicalizeCountry(opp.location ?? "");
+    const isExplicitWorldwide =
+      GLOBAL_MARKERS.has(locCountry) ||
+      (opp.tags ?? []).some((t) => GLOBAL_MARKERS.has(t.toLowerCase())) ||
+      (user.country === "pakistan" && (elig.open_to_pakistan === "yes" || opp.open_to_pakistan === "yes"));
+
+    if (isExplicitWorldwide) {
+      const label =
+        user.country === "pakistan" && (elig.open_to_pakistan === "yes" || opp.open_to_pakistan === "yes")
+          ? "Open to applicants from Pakistan"
+          : "Confirmed open worldwide";
+      push({
+        rule: "country_access",
+        label: "Country eligibility",
+        verdict: "pass",
+        detail: label,
+      });
+    } else {
+      push({
+        rule: "country_access",
+        label: "Country eligibility",
+        verdict: "warn",
+        detail: `Regional eligibility unverified for ${user.country} (check official source)`,
+      });
+    }
+  } else if (!user.country) {
     push({
       rule: "country_access",
       label: "Country eligibility",
-      verdict: "pass",
-      detail: "Open globally / no regional restriction",
+      verdict: "warn",
+      detail: "Country not specified in profile — regional eligibility unverified",
     });
   }
 
   // -------------------------------------------------------------------------
   // Rule 3: Residency & Work Authorization
   // -------------------------------------------------------------------------
-  if (elig.must_reside_in.length > 0 && user.country) {
-    const residesMatch = elig.must_reside_in.some((p) => countryMatches(p, user.country, user.city));
-    if (!residesMatch) {
-      if (elig.visa_sponsorship === "yes") {
-        push({
-          rule: "residency_work_auth",
-          label: "Residency",
-          verdict: "warn",
-          detail: `Relocation to ${elig.must_reside_in.slice(0, 2).join(", ")} required (visa supported)`,
-        });
+  if (elig.must_reside_in.length > 0) {
+    if (!user.country) {
+      push({
+        rule: "residency_work_auth",
+        label: "Residency",
+        verdict: "warn",
+        detail: `Must reside in ${elig.must_reside_in.slice(0, 2).join(", ")} (profile country not set)`,
+      });
+    } else {
+      const residesMatch = elig.must_reside_in.some((p) => countryMatches(p, user.country, user.city));
+      if (!residesMatch) {
+        if (elig.visa_sponsorship === "yes") {
+          push({
+            rule: "residency_work_auth",
+            label: "Residency",
+            verdict: "warn",
+            detail: `Relocation to ${elig.must_reside_in.slice(0, 2).join(", ")} required (visa supported)`,
+          });
+        } else {
+          push({
+            rule: "residency_work_auth",
+            label: "Residency",
+            verdict: "block",
+            detail: `Must reside in ${elig.must_reside_in.slice(0, 2).join(", ")}`,
+          });
+        }
       } else {
         push({
           rule: "residency_work_auth",
           label: "Residency",
-          verdict: "block",
-          detail: `Must reside in ${elig.must_reside_in.slice(0, 2).join(", ")}`,
+          verdict: "pass",
+          detail: `Matches residency in ${user.city ?? user.country}`,
         });
       }
-    } else {
-      push({
-        rule: "residency_work_auth",
-        label: "Residency",
-        verdict: "pass",
-        detail: `Matches residency in ${user.city ?? user.country}`,
-      });
     }
   }
 
@@ -197,6 +233,13 @@ export function evaluateEligibility(user: NormalizedUser, ctx: NormalizedOpportu
         label: "Work authorization",
         verdict: "pass",
         detail: "Work authorization matches your country",
+      });
+    } else {
+      push({
+        rule: "residency_work_auth",
+        label: "Work authorization",
+        verdict: "warn",
+        detail: `Work authorization requirement unverified (${elig.work_authorization_required})`,
       });
     }
   }

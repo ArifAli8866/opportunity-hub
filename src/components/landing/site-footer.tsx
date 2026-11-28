@@ -17,6 +17,8 @@ const FOOTER_LINKS: { label: string; href: string }[] = [
   { label: "Categories", href: "#categories" },
   { label: "FAQ", href: "#faq" },
   { label: "Contact", href: "#contact" },
+  { label: "Privacy Policy", href: "/privacy" },
+  { label: "Terms", href: "/terms" },
   { label: "Log in", href: "/login" },
   { label: "Register", href: "/signup" },
 ];

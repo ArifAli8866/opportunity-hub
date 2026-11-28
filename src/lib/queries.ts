@@ -108,34 +108,7 @@ export async function listCategory(
 
   const evaluate = buildMatcher(profile);
 
-  // DB-level sorting & pagination for deterministic deadline / newest sorts when no in-memory filters are active.
-  if ((sort === "deadline" || sort === "newest") && !hasInMemoryFilters) {
-    let q = buildBase();
-    if (sort === "deadline") {
-      q = q.order("deadline", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false });
-    } else {
-      q = q.order("posted_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
-    }
-    const from = (page - 1) * PAGE_SIZE;
-    const to = from + PAGE_SIZE - 1;
-    const { data, count, error } = await q.range(from, to);
-    if (error) throw error;
-    const total = count ?? (data?.length ?? 0);
-    const items: ScoredOpportunity[] = ((data ?? []) as Opportunity[])
-      .map((o) => {
-        const evaluation = evaluate(o);
-        return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
-      })
-      .filter((o) => o.evaluation?.eligibility.status !== "ineligible");
-    return {
-      total,
-      page,
-      pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
-      items,
-    };
-  }
-
-  // Load all active rows in deterministic 1000-row chunks without silent 1500 truncation.
+  // Load all active rows in deterministic 1000-row chunks without silent truncation.
   const allRows: Opportunity[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await buildBase()

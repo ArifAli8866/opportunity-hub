@@ -216,7 +216,16 @@ function timing(o: Opp, now: Date): Timing {
     if (hasEnd && t >= s && t < e!) {
       return { ...base, status: "Live now", tone: "live", countdown: `Ends in ${span(e! - t)}`, progress: (t - s) / (e! - s) };
     }
-    if (t >= s) return { ...base, status: "Started", tone: "ended", countdown: "Already under way", progress: null };
+    if (hasEnd && t >= e!) {
+      return { ...base, status: "Ended", tone: "ended", countdown: "Event concluded", progress: null };
+    }
+    if (!hasEnd && t >= s) {
+      const isToday = daysAway(start, now) === 0;
+      if (isToday && t - s < 4 * HOUR) {
+        return { ...base, status: "Happening today", tone: "live", countdown: "Started today", progress: null };
+      }
+      return { ...base, status: "Completed", tone: "ended", countdown: "Event ended", progress: null };
+    }
     const n = daysAway(start, now);
     return {
       ...base,
@@ -275,12 +284,48 @@ function timing(o: Opp, now: Date): Timing {
   if (start && s != null) {
     const hasEnd = !!end && e != null && e > s;
     const multi = hasEnd && dayKey(start, zoneFor(start)) !== dayKey(end!, zoneFor(end!));
-    return {
-      status: daysAway(start, now) <= 1 ? "Soon" : "Upcoming",
-      tone: "upcoming",
+    const base = {
       tile: tileFor(start),
       primary: multi ? dateRange(start, end!, now) : fmtDate(start, now),
       secondary: "Time to be announced",
+    };
+
+    if (hasEnd) {
+      if (t >= e!) {
+        return { ...base, status: "Ended", tone: "ended", countdown: "Event concluded", progress: null };
+      }
+      if (t >= s) {
+        return {
+          ...base,
+          status: "Ongoing",
+          tone: "live",
+          countdown: `Ends in ${span(e! - t)}`,
+          progress: Math.min(1, Math.max(0, (t - s) / (e! - s))),
+        };
+      }
+    } else {
+      // No end date: after the start day has elapsed, it is completed, NOT upcoming
+      const n = daysAway(start, now);
+      if (n < 0) {
+        return { ...base, status: "Completed", tone: "ended", countdown: "Event concluded", progress: null };
+      }
+      if (n === 0) {
+        return { ...base, status: "Happening today", tone: "live", countdown: "Happening today", progress: null };
+      }
+      return {
+        ...base,
+        status: n === 1 ? "Tomorrow" : "Upcoming",
+        tone: n === 1 ? "soon" : "upcoming",
+        countdown: startsIn(start, now),
+        progress: null,
+      };
+    }
+
+    const n = daysAway(start, now);
+    return {
+      ...base,
+      status: n === 0 ? "Today" : n === 1 ? "Tomorrow" : "Upcoming",
+      tone: n <= 1 ? "soon" : "upcoming",
       countdown: startsIn(start, now),
       progress: null,
     };

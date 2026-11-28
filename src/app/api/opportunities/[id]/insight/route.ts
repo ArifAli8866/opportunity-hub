@@ -71,8 +71,12 @@ export async function POST(_req: NextRequest, ctx: RouteContext<"/api/opportunit
       .gte("created_at", since);
     if ((count ?? 0) >= FREE_DAILY_LIMIT) {
       return NextResponse.json(
-        { error: `Free plan includes ${FREE_DAILY_LIMIT} AI insights per day. Upgrade to Pro for unlimited.`, upgrade: true },
-        { status: 402 },
+        {
+          error: `Free plan includes ${FREE_DAILY_LIMIT} AI insights per day. Your quota resets in 24 hours. Pro subscriptions with unlimited insights are coming soon!`,
+          waitlist: true,
+          upgrade: false,
+        },
+        { status: 429 },
       );
     }
   }

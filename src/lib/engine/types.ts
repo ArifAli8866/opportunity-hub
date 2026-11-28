@@ -16,6 +16,7 @@ export type MatchableOpportunity = {
   ends_at?: string | null;
   deadline: string | null;
   posted_at: string | null;
+  open_to_pakistan?: string | null;
 };
 
 export type MatchProfile = Pick<
