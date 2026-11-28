@@ -33,6 +33,7 @@ const SOURCE_LABELS: Record<string, string> = {
   workingnomads: "Working Nomads",
   weworkremotely: "We Work Remotely",
   remoshift: "RemoShift",
+  openintern: "OpenIntern",
   devpost: "Devpost",
   mlh: "MLH",
   gdg: "GDG Pakistan",

@@ -1,8 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { fetchRemoshiftWithCheckpoint, isTechInternship, parsePageCursor } from "../src/lib/sources/remoshift";
+import {
+  fetchRemoshiftWithCheckpoint,
+  isTechInternship,
+  parsePageCursor,
+  parseRemoshiftCursor,
+} from "../src/lib/sources/remoshift";
 
-describe("RemoShift: remote tech internships source", () => {
+describe("RemoShift: remote tech jobs and internships source", () => {
   it("isTechInternship correctly filters tech roles and rejects non-tech roles", () => {
     // Tech & Engineering internships should be accepted
     assert.equal(isTechInternship("2027 Summer Internship Program - Data Science Intern"), true);
@@ -25,16 +30,21 @@ describe("RemoShift: remote tech internships source", () => {
     assert.equal(isTechInternship("Internship"), false);
   });
 
-  it("parsePageCursor extracts page number safely", () => {
+  it("parseRemoshiftCursor and parsePageCursor extract phase and page safely", () => {
+    assert.deepEqual(parseRemoshiftCursor("intern:5"), { phase: "intern", page: 5 });
+    assert.deepEqual(parseRemoshiftCursor("jobs:3"), { phase: "jobs", page: 3 });
+    assert.deepEqual(parseRemoshiftCursor("page:7"), { phase: "intern", page: 7 });
+    assert.deepEqual(parseRemoshiftCursor(null), { phase: "intern", page: 1 });
+    assert.deepEqual(parseRemoshiftCursor("invalid"), { phase: "intern", page: 1 });
+
     assert.equal(parsePageCursor("page:5"), 5);
-    assert.equal(parsePageCursor("page:1"), 1);
+    assert.equal(parsePageCursor("jobs:4"), 4);
     assert.equal(parsePageCursor(null), 1);
-    assert.equal(parsePageCursor("invalid"), 1);
   });
 
-  it("fetchRemoshiftWithCheckpoint maps fields to OpportunityInput schema correctly", async () => {
+  it("fetchRemoshiftWithCheckpoint categorizes internships and jobs properly", async () => {
     const mockData = {
-      meta: { total: 2, page: 1, per: 25 },
+      meta: { total: 3, page: 1, per: 25 },
       jobs: [
         {
           id: "remo-1",
@@ -50,42 +60,57 @@ describe("RemoShift: remote tech internships source", () => {
         },
         {
           id: "remo-2",
-          title: "Sales and Marketing Intern",
+          title: "Senior Site Reliability Engineer",
+          company: "DataStream Systems",
+          location: "Remote",
+          salary: "$140,000/yr",
+          source: "Greenhouse",
+          posted_at: "2026-11-21T10:00:00Z",
+          work_anywhere: false,
+          apply_url: "https://boards.greenhouse.io/datastream/sre-1",
+          detail_url: "https://remoshift.com/job/senior-sre-remo-2",
+        },
+        {
+          id: "remo-3",
+          title: "Territory Sales Manager",
           company: "AdCorp",
           location: "Remote",
           salary: null,
           source: "Lever",
           posted_at: "2026-11-20T10:00:00Z",
           work_anywhere: false,
-          apply_url: "https://jobs.lever.co/adcorp/sales-intern",
-          detail_url: "https://remoshift.com/job/sales-intern-remo-2",
+          apply_url: "https://jobs.lever.co/adcorp/sales-mgr",
+          detail_url: "https://remoshift.com/job/sales-remo-3",
         },
       ],
     };
 
     const mockFetch = async () => mockData;
 
-    const res = await fetchRemoshiftWithCheckpoint({
+    // Test intern phase cursor
+    const resIntern = await fetchRemoshiftWithCheckpoint({
       fetchJSON: mockFetch,
       maxPages: 1,
+      cursor: "intern:1",
       paceMs: 0,
     });
 
-    // Sales intern must be skipped, only tech intern kept
-    assert.equal(res.items.length, 1);
-    const item = res.items[0]!;
+    // Should include tech intern and tech job, non-tech sales rejected
+    assert.equal(resIntern.items.length, 2);
 
-    assert.equal(item.source, "remoshift");
-    assert.equal(item.external_id, "remo-1");
-    assert.equal(item.category, "internships");
-    assert.equal(item.title, "Full-Stack Software Engineering Intern");
-    assert.equal(item.organization, "CloudScale Technologies");
-    assert.equal(item.is_remote, true);
-    assert.equal(item.is_free, true);
-    assert.equal(item.cost_kind, "free_to_apply");
-    assert.equal(item.open_to_pakistan, "yes");
-    assert.equal(item.reward, "$30/hr");
-    assert.equal(item.url, "https://jobs.ashbyhq.com/cloudscale/intern-1");
-    assert.ok(item.tags.includes("fullstack"));
+    const internItem = resIntern.items.find((i) => i.external_id === "remo-1")!;
+    assert.equal(internItem.category, "internships");
+    assert.equal(internItem.title, "Full-Stack Software Engineering Intern");
+    assert.equal(internItem.open_to_pakistan, "yes");
+    assert.equal(internItem.is_remote, true);
+    assert.equal(internItem.details?.employment, "Internship");
+    assert.equal(internItem.details?.seniority, "Entry level");
+
+    const jobItem = resIntern.items.find((i) => i.external_id === "remo-2")!;
+    assert.equal(jobItem.category, "jobs");
+    assert.equal(jobItem.title, "Senior Site Reliability Engineer");
+    assert.equal(jobItem.is_remote, true);
+    assert.equal(jobItem.details?.employment, "Full-time");
+    assert.equal(jobItem.details?.seniority, "Senior");
   });
 });

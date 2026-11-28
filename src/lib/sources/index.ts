@@ -15,6 +15,7 @@ import { normalizeFetcherOutput, runWorkerPool, type SeenUrlRecord, type SourceF
 import { fetchRemoteOk } from "./remoteok";
 import { fetchRemotive } from "./remotive";
 import { fetchRemoshift, fetchRemoshiftWithCheckpoint } from "./remoshift";
+import { fetchOpenIntern, fetchOpenInternWithCheckpoint } from "./openintern";
 import { fetchUnstop } from "./unstop";
 import { fetchWeWorkRemotely } from "./weworkremotely";
 import { fetchWorkingNomads } from "./workingnomads";
@@ -36,7 +37,8 @@ export const SOURCES: Record<string, () => Promise<OpportunityInput[]>> = {
   remoteok: fetchRemoteOk, // official public JSON API; robots allows & links back to remoteok.com
   workingnomads: fetchWorkingNomads, // official public JSON API; robots.txt Disallow empty
   weworkremotely: fetchWeWorkRemotely, // public RSS feeds; robots.txt Allow: /
-  remoshift: fetchRemoshift, // official open data API; live remote tech internships from ATS feeds
+  remoshift: fetchRemoshift, // official open data API; live remote tech jobs & internships from ATS feeds
+  openintern: fetchOpenIntern, // official public API; live remote tech internships from ATS feeds
   devpost: () => fetchDevpost(), // allowed by robots; global + Pakistan in-person
   mlh: fetchMlh, // allowed by robots; university hackathons
   gdg: fetchGdgPakistan, // allowed by robots (Crawl-delay 2); PK city + campus chapters
@@ -56,6 +58,7 @@ export const CHECKPOINT_SOURCES: Partial<Record<keyof typeof SOURCES, SourceFetc
   himalayas: (ctx) => fetchHimalayasWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   jobicy: (ctx) => fetchJobicyWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   remoshift: (ctx) => fetchRemoshiftWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
+  openintern: (ctx) => fetchOpenInternWithCheckpoint({ budgetMs: ctx.budgetMs, cursor: ctx.cursor }),
   gdg: (ctx) =>
     fetchGdgPakistanWithCheckpoint({
       totalBudgetMs: ctx.budgetMs,
@@ -93,6 +96,7 @@ export const TIERS = {
     "workingnomads",
     "weworkremotely",
     "remoshift",
+    "openintern",
   ],
   slow: ["gdg", "cncf", "mlh", "mslearn", "opendata", "curated"],
 } as const satisfies Record<string, readonly (keyof typeof SOURCES)[]>;

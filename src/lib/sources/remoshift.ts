@@ -7,7 +7,7 @@ import { getJSON } from "./http";
 import type { SourceFetchOutput } from "./pool";
 import { pastBudget, safeHttpUrl, safeIso, type FetchJson } from "./util";
 
-type RemoShiftJob = {
+export type RemoShiftJob = {
   id?: string;
   title?: string;
   company?: string;
@@ -20,7 +20,7 @@ type RemoShiftJob = {
   detail_url?: string;
 };
 
-type RemoShiftResponse = {
+export type RemoShiftResponse = {
   meta?: {
     total?: number;
     page?: number;
@@ -32,10 +32,14 @@ type RemoShiftResponse = {
 };
 
 const DEFAULT_SOURCE_BUDGET_MS = 120_000;
-const MAX_PAGES = 55; // RemoShift typically has ~52 pages for q=internship
+const DEFAULT_MAX_INTERN_PAGES = 30; // ~750 internships per cycle
+const DEFAULT_MAX_JOB_PAGES = 30; // ~750 jobs per cycle
 
 const TECH_INTERN_RE =
   /\b(software|developer|engineer|engineering|data scientist|data engineer|data analyst|machine learning|ai|ml|full[- ]?stack|frontend|front-end|backend|back-end|mobile|ios|android|flutter|cloud|devops|sre|cyber ?security|qa|tester|test automation|product design|ui\/ux|ux\/ui|python|java|c\+\+|golang|rust|react|node|mern)\b/i;
+
+const INTERN_TITLE_RE =
+  /\b(intern|internship|trainee|apprentice|werkstudent|praktikum|working student|stage)\b/i;
 
 /**
  * Strict filter for tech and engineering internships only.
@@ -50,15 +54,124 @@ export function isTechInternship(title: string): boolean {
   return TECH_INTERN_RE.test(title);
 }
 
+export type RemoShiftCursor = {
+  phase: "intern" | "jobs";
+  page: number;
+};
+
+export function parseRemoshiftCursor(cursor?: string | null): RemoShiftCursor {
+  if (!cursor) return { phase: "intern", page: 1 };
+  const jobsMatch = cursor.match(/^jobs?:(\d+)$/);
+  if (jobsMatch) {
+    const page = Number(jobsMatch[1]);
+    return { phase: "jobs", page: Number.isInteger(page) && page >= 1 ? page : 1 };
+  }
+  const internMatch = cursor.match(/^(?:intern|page):(\d+)$/);
+  if (internMatch) {
+    const page = Number(internMatch[1]);
+    return { phase: "intern", page: Number.isInteger(page) && page >= 1 ? page : 1 };
+  }
+  return { phase: "intern", page: 1 };
+}
+
 export function parsePageCursor(cursor?: string | null): number {
-  const m = cursor?.match(/^page:(\d+)$/);
-  const n = m ? Number(m[1]) : 1;
-  return Number.isInteger(n) && n >= 1 ? n : 1;
+  return parseRemoshiftCursor(cursor).page;
+}
+
+function processRemoShiftJob(j: RemoShiftJob): OpportunityInput | null {
+  if (!j || !j.title) return null;
+  const title = decodeEntities(j.title).trim();
+  if (!title) return null;
+
+  const isIntern = INTERN_TITLE_RE.test(title);
+
+  if (isIntern) {
+    if (!isTechInternship(title)) return null;
+  } else {
+    if (!isTechRole(title) || isNonTechRole(title)) return null;
+  }
+
+  const jobUrl = safeHttpUrl(j.apply_url) ?? safeHttpUrl(j.detail_url);
+  if (!jobUrl) return null;
+
+  const org = decodeEntities(j.company ?? "").trim() || "Technology Company";
+  const rawLocation = decodeEntities(j.location ?? "").trim();
+  const location = rawLocation || (j.work_anywhere ? "Remote (Worldwide)" : "Remote");
+  const openToPakistan = j.work_anywhere ? "yes" : inferOpenToPakistanFromLocation(location);
+
+  const category = isIntern ? "internships" : "jobs";
+  const seniority = isIntern
+    ? "Entry level"
+    : /\b(senior|sr\b|lead|principal|staff|head|director)\b/i.test(title)
+      ? "Senior"
+      : /\b(junior|jr\b|entry|associate)\b/i.test(title)
+        ? "Entry level"
+        : "Mid-level";
+
+  const points: string[] = [
+    isIntern ? "Remote Internship" : "Remote Tech Job",
+    j.work_anywhere ? "Open worldwide" : (location ? `Location: ${location}` : "Remote"),
+    j.salary ? `Salary: ${j.salary}` : null,
+    j.source ? `Via ${j.source}` : null,
+  ].filter((x): x is string => !!x);
+
+  const details = factDetails(points, {
+    employment: isIntern ? "Internship" : "Full-time",
+    seniority,
+    salary: j.salary ?? undefined,
+  });
+
+  const description = composeDescription([
+    {
+      heading: "Overview",
+      body: [
+        `${isIntern ? "Remote tech internship" : "Remote tech job"} at ${org}.`,
+        j.work_anywhere ? "Open to applicants worldwide (work from anywhere)." : `Location constraint: ${location}.`,
+        j.source ? `Originally posted on ${j.source}.` : null,
+        j.salary ? `Compensation: ${j.salary}.` : null,
+        "Apply directly on the employer posting via the link.",
+      ].filter((x): x is string => !!x),
+    },
+    {
+      heading: "Eligibility & Details",
+      body: [
+        isIntern
+          ? "Target audience: Students and early-career software/tech applicants."
+          : "Target audience: Software engineering and technology professionals.",
+        j.work_anywhere ? "Work from anywhere worldwide." : `Eligibility region: ${location}.`,
+        `Format: ${isIntern ? "Remote internship" : "Remote job"}.`,
+      ],
+    },
+  ]);
+
+  const externalId = String(j.id ?? jobUrl);
+  return {
+    source: "remoshift",
+    external_id: externalId,
+    category,
+    title,
+    organization: org,
+    description,
+    url: jobUrl,
+    logo_url: null,
+    location,
+    is_remote: true,
+    is_free: true,
+    cost_kind: "free_to_apply",
+    open_to_pakistan: openToPakistan,
+    deadline_state: "rolling",
+    reward: j.salary ?? null,
+    tags: extractTags(title, location, j.source ?? ""),
+    details,
+    starts_at: null,
+    deadline: null,
+    posted_at: safeIso(j.posted_at),
+  } satisfies OpportunityInput;
 }
 
 /**
  * RemoShift open data API (https://remoshift.com/api/v1/jobs.open).
- * Aggregates live remote jobs from 23 sources including ATS feeds (Ashby, Greenhouse, Workday, etc.).
+ * Aggregates live remote tech jobs and internships from 23 sources including ATS feeds (Ashby, Greenhouse, Workday, etc.).
  * Permitted by robots.txt and open data API terms. Attributed with canonical detail link.
  */
 export async function fetchRemoshiftWithCheckpoint(
@@ -71,117 +184,107 @@ export async function fetchRemoshiftWithCheckpoint(
   } = {},
 ): Promise<SourceFetchOutput> {
   const fetchJSON: FetchJson = opts.fetchJSON ?? ((url) => getJSON(url, undefined, 20_000, 1_000));
-  const maxPages = opts.maxPages ?? MAX_PAGES;
+  const maxInternPages = opts.maxPages ?? DEFAULT_MAX_INTERN_PAGES;
+  const maxJobPages = opts.maxPages ?? DEFAULT_MAX_JOB_PAGES;
   const budgetMs = opts.budgetMs ?? DEFAULT_SOURCE_BUDGET_MS;
   const paceMs = opts.paceMs ?? 1_000;
-  const startPage = parsePageCursor(opts.cursor);
+  const cursorInfo = parseRemoshiftCursor(opts.cursor);
   const startedAt = Date.now();
 
   const out = new Map<string, OpportunityInput>();
+  let currentPhase = cursorInfo.phase;
+  let startPage = cursorInfo.page;
 
-  for (let page = startPage; page <= maxPages; page++) {
-    if (pastBudget(startedAt, budgetMs)) {
-      return { items: [...out.values()], nextCursor: `page:${page}`, partial: true };
-    }
-
-    const url = `https://remoshift.com/api/v1/jobs.open?q=internship&per=25&page=${page}`;
-    let data: RemoShiftResponse;
-    try {
-      data = (await fetchJSON(url)) as RemoShiftResponse;
-    } catch (e) {
-      if (page === startPage) throw e;
-      console.warn(`remoshift: page ${page} failed; keeping ${out.size} internships from earlier pages`);
-      return { items: [...out.values()], nextCursor: `page:${page}`, partial: true };
-    }
-
-    const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
-    if (jobs.length === 0) {
-      break;
-    }
-
-    for (const j of jobs) {
-      if (!j || !j.title) continue;
-      const title = decodeEntities(j.title).trim();
-      if (!title || !isTechInternship(title)) continue;
-
-      const jobUrl = safeHttpUrl(j.apply_url) ?? safeHttpUrl(j.detail_url);
-      if (!jobUrl) continue;
-
-      const org = decodeEntities(j.company ?? "").trim() || "Technology Company";
-      const rawLocation = decodeEntities(j.location ?? "").trim();
-      const location = rawLocation || (j.work_anywhere ? "Remote (Worldwide)" : "Remote");
-      const openToPakistan = j.work_anywhere ? "yes" : inferOpenToPakistanFromLocation(location);
-
-      const points: string[] = [
-        "Remote Internship",
-        j.work_anywhere ? "Open worldwide" : (location ? `Location: ${location}` : "Remote"),
-        j.salary ? `Salary: ${j.salary}` : null,
-        j.source ? `Via ${j.source}` : null,
-      ].filter((x): x is string => !!x);
-
-      const details = factDetails(points, {
-        employment: "Internship",
-        seniority: "Entry level",
-        salary: j.salary ?? undefined,
-      });
-
-      const description = composeDescription([
-        {
-          heading: "Overview",
-          body: [
-            `Remote tech internship at ${org}.`,
-            j.work_anywhere ? "Open to applicants worldwide (work from anywhere)." : `Location constraint: ${location}.`,
-            j.source ? `Originally posted on ${j.source}.` : null,
-            j.salary ? `Compensation: ${j.salary}.` : null,
-            "Apply directly on the employer posting via the link.",
-          ].filter((x): x is string => !!x),
-        },
-        {
-          heading: "Eligibility & Details",
-          body: [
-            "Target audience: Students and early-career software/tech applicants.",
-            j.work_anywhere ? "Work from anywhere worldwide." : `Eligibility region: ${location}.`,
-            "Format: Remote internship.",
-          ],
-        },
-      ]);
-
-      const externalId = String(j.id ?? jobUrl);
-      out.set(externalId, {
-        source: "remoshift",
-        external_id: externalId,
-        category: "internships",
-        title,
-        organization: org,
-        description,
-        url: jobUrl,
-        logo_url: null,
-        location,
-        is_remote: true,
-        is_free: true,
-        cost_kind: "free_to_apply",
-        open_to_pakistan: openToPakistan,
-        deadline_state: "rolling",
-        reward: j.salary ?? null,
-        tags: extractTags(title, location, j.source ?? ""),
-        details,
-        starts_at: null,
-        deadline: null,
-        posted_at: safeIso(j.posted_at),
-      } satisfies OpportunityInput);
-    }
-
-    const total = data?.meta?.total ?? 0;
-    if (page * 25 >= total) {
-      break;
-    }
-
-    if (page < maxPages) {
+  // Phase 1: Tech & Engineering Internships
+  if (currentPhase === "intern") {
+    for (let page = startPage; page <= maxInternPages; page++) {
       if (pastBudget(startedAt, budgetMs)) {
-        return { items: [...out.values()], nextCursor: `page:${page + 1}`, partial: true };
+        return { items: [...out.values()], nextCursor: `intern:${page}`, partial: true };
       }
-      if (paceMs > 0) {
-        await new Promise((r) => setTimeout(r, paceMs));
+
+      const url = `https://remoshift.com/api/v1/jobs.open?q=internship&per=25&page=${page}`;
+      let data: RemoShiftResponse;
+      try {
+        data = (await fetchJSON(url)) as RemoShiftResponse;
+      } catch (e) {
+        if (page === startPage && out.size === 0) throw e;
+        console.warn(`remoshift: intern page ${page} failed; keeping ${out.size} items from earlier pages`);
+        return { items: [...out.values()], nextCursor: `intern:${page}`, partial: true };
+      }
+
+      const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
+      if (jobs.length === 0) {
+        break;
+      }
+
+      for (const j of jobs) {
+        const item = processRemoShiftJob(j);
+        if (item) {
+          out.set(item.external_id, item);
+        }
+      }
+
+      const total = data?.meta?.total ?? 0;
+      if (page * 25 >= total) {
+        break;
+      }
+
+      if (page < maxInternPages) {
+        if (pastBudget(startedAt, budgetMs)) {
+          return { items: [...out.values()], nextCursor: `intern:${page + 1}`, partial: true };
+        }
+        if (paceMs > 0) {
+          await new Promise((r) => setTimeout(r, paceMs));
+        }
+      }
+    }
+
+    // Advance to jobs phase
+    currentPhase = "jobs";
+    startPage = 1;
+  }
+
+  // Phase 2: Remote Tech Jobs
+  if (currentPhase === "jobs") {
+    for (let page = startPage; page <= maxJobPages; page++) {
+      if (pastBudget(startedAt, budgetMs)) {
+        return { items: [...out.values()], nextCursor: `jobs:${page}`, partial: true };
+      }
+
+      const url = `https://remoshift.com/api/v1/jobs.open?per=25&page=${page}`;
+      let data: RemoShiftResponse;
+      try {
+        data = (await fetchJSON(url)) as RemoShiftResponse;
+      } catch (e) {
+        if (page === startPage && out.size === 0) throw e;
+        console.warn(`remoshift: jobs page ${page} failed; keeping ${out.size} items from earlier pages`);
+        return { items: [...out.values()], nextCursor: `jobs:${page}`, partial: true };
+      }
+
+      const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
+      if (jobs.length === 0) {
+        break;
+      }
+
+      for (const j of jobs) {
+        const item = processRemoShiftJob(j);
+        if (item) {
+          out.set(item.external_id, item);
+        }
+      }
+
+      const total = data?.meta?.total ?? 0;
+      if (page * 25 >= total) {
+        break;
+      }
+
+      if (page < maxJobPages) {
+        if (pastBudget(startedAt, budgetMs)) {
+          return { items: [...out.values()], nextCursor: `jobs:${page + 1}`, partial: true };
+        }
+        if (paceMs > 0) {
+          await new Promise((r) => setTimeout(r, paceMs));
+        }
       }
     }
   }
