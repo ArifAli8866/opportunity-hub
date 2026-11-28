@@ -180,11 +180,39 @@ describe("Event Lifecycle & Freshness: boundary dates, missing dates & link veri
     // Past deadline
     assert.equal(isOpportunityExpired({ deadline: "2026-11-01T00:00:00Z" }, frozenNow).expired, true);
 
+    // Date-only deadline on the current date: stays open through end of day in PKT (+05:00)
+    // frozenNow is 2026-11-28 17:00:00 PKT (12:00:00 UTC).
+    // Deadline 2026-11-28 closes at 23:59:59.999 PKT, so it must still be open!
+    assert.equal(isOpportunityExpired({ deadline: "2026-11-28" }, frozenNow).expired, false);
+    assert.equal(isOpportunityExpired({ deadline: "2026-11-28T00:00:00Z" }, frozenNow).expired, false);
+
+    // Date-only deadline closes once the calendar day in PKT has ended
+    const dayAfterNow = new Date("2026-11-29T00:01:00+05:00");
+    assert.equal(isOpportunityExpired({ deadline: "2026-11-28" }, dayAfterNow).expired, true);
+
     // Past ends_at
     assert.equal(isOpportunityExpired({ ends_at: "2026-11-20T00:00:00Z" }, frozenNow).expired, true);
 
     // Single-day event from 5 days ago with no end date
     assert.equal(isOpportunityExpired({ starts_at: "2026-11-20T00:00:00Z" }, frozenNow).expired, true);
+
+    // Single-day event happening today is NOT expired
+    assert.equal(isOpportunityExpired({ starts_at: "2026-11-28T00:00:00Z" }, frozenNow).expired, false);
+
+    // Multi-day event active during window is NOT expired
+    assert.equal(
+      isOpportunityExpired({ starts_at: "2026-11-26T00:00:00Z", ends_at: "2026-11-30T00:00:00Z" }, frozenNow).expired,
+      false,
+    );
+
+    // Multi-day event after ends_at is expired
+    assert.equal(
+      isOpportunityExpired(
+        { starts_at: "2026-11-20T00:00:00Z", ends_at: "2026-11-24T00:00:00Z" },
+        frozenNow,
+      ).expired,
+      true,
+    );
   });
 
   it("isOpportunityStale flags unconfirmed listings older than threshold", () => {

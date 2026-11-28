@@ -214,6 +214,7 @@ describe("B1: checkpointed Arbeitnow & syncFetchPhase resume (T-B1.2 & T-B1.3)",
               return del;
             },
             not: () => del,
+            is: () => del,
             eq: () => del,
             lt: () => Promise.resolve({ error: null }),
           };

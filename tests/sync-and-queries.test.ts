@@ -315,6 +315,7 @@ describe("syncFetchPhase & syncEnrichPhase", () => {
               return del;
             },
             not: () => del,
+            is: () => del,
             eq: (...a: unknown[]) => {
               deletedFilters.push({ table, eq: a });
               return del;
@@ -500,6 +501,7 @@ describe("syncFetchPhase & syncEnrichPhase", () => {
               return del;
             },
             not: () => del,
+            is: () => del,
             eq: () => del,
             lt: () => Promise.resolve({ error: null }),
           };
@@ -699,6 +701,7 @@ describe("syncFetchPhase & syncEnrichPhase", () => {
               return del;
             },
             not: () => del,
+            is: () => del,
             eq: () => del,
             lt: () => Promise.resolve({ error: null }),
           };

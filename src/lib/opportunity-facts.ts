@@ -1,5 +1,6 @@
 import { readFacts } from "./details";
 import { parseStructuredDescription } from "./opportunity-schema";
+import { effectiveDeadlineMs } from "./opportunity-trust";
 import { pakistanPlace } from "./sources/pakistan";
 import type { Category, Opportunity } from "./types";
 
@@ -93,7 +94,8 @@ let currentSource: string | undefined;
  * UTC deadlines are real (4:59 AM PKT the next day) and are shown as such.
  */
 export function hasRealTime(iso: string | null | undefined, source = currentSource): boolean {
-  if (!iso) return false;
+  if (!iso || typeof iso !== "string") return false;
+  if (iso.length <= 10 || !iso.includes("T")) return false;
   const t = iso.slice(11, 19);
   if (t === "00:00:00" || t === "01:11:11") return false;
   if ((t === "23:59:00" || t === "23:59:59") && (!source || DATE_ONLY_END.has(source))) return false;
@@ -253,7 +255,8 @@ function timing(o: Opp, now: Date): Timing {
         progress: null,
       };
     }
-    const remaining = e - t;
+    const effE = effectiveDeadlineMs(end, o.source) ?? e;
+    const remaining = effE - t;
     return {
       status: remaining <= 0 ? "Closed" : remaining < DAY ? "Last day" : remaining < 3 * DAY ? "Closing soon" : "Open now",
       tone: remaining <= 0 ? "ended" : remaining < 3 * DAY ? "closing" : "open",
@@ -268,7 +271,8 @@ function timing(o: Opp, now: Date): Timing {
   // 3) Only a deadline (registration/application closes). Some sources store the event start
   //    as the deadline (MLH, GDG); that is a start date, handled by case 4.
   if (deadline && d != null && d !== s) {
-    const remaining = d - t;
+    const effD = effectiveDeadlineMs(deadline, o.source) ?? d;
+    const remaining = effD - t;
     return {
       status: remaining <= 0 ? "Closed" : remaining < DAY ? "Last day" : remaining < 3 * DAY ? "Closing soon" : "Open",
       tone: remaining <= 0 ? "ended" : remaining < 3 * DAY ? "closing" : "open",

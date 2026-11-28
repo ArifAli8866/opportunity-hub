@@ -118,8 +118,11 @@ export default function PrivacyPage() {
             <h3 className="text-base font-bold text-fg">Questions or Privacy Inquiries?</h3>
             <p className="mt-1 text-sm text-fg-muted">
               If you have any questions regarding this Privacy Policy or wish to request additional data assistance, please reach out to our team at{" "}
-              <a href="mailto:privacy@wayfind.com" className="font-medium text-emerald-600 hover:underline dark:text-emerald-400">
-                privacy@wayfind.com
+              <a
+                href={`mailto:${process.env.NEXT_PUBLIC_CONTACT_EMAIL || "privacy@wayfind.pk"}`}
+                className="font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+              >
+                {process.env.NEXT_PUBLIC_CONTACT_EMAIL || "privacy@wayfind.pk"}
               </a>.
             </p>
           </section>

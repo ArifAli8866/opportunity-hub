@@ -424,6 +424,42 @@ export function isSourceDegraded(currentCount: number, lastGoodCount: number | n
 
 const PRIVATE_HOST_RE = /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|0\.0\.0\.0|::1)$/i;
 
+const DATE_ONLY_END_SOURCES = new Set(["devpost"]);
+
+/**
+ * Checks whether an ISO timestamp has a real time component, or is a date-only placeholder.
+ */
+export function isRealTime(iso: string | null | undefined, source?: string): boolean {
+  if (!iso || typeof iso !== "string") return false;
+  if (iso.length <= 10 || !iso.includes("T")) return false;
+  const t = iso.slice(11, 19);
+  if (t === "00:00:00" || t === "01:11:11") return false;
+  if ((t === "23:59:00" || t === "23:59:59") && (!source || DATE_ONLY_END_SOURCES.has(source))) return false;
+  return true;
+}
+
+/**
+ * Returns the effective closing timestamp in milliseconds.
+ * If the deadline is date-only (or placeholder time), it remains open through the end of day
+ * (23:59:59.999) in the intended Pakistan timezone (+05:00 / Asia/Karachi).
+ */
+export function effectiveDeadlineMs(iso: string | null | undefined, source?: string): number | null {
+  if (!iso || typeof iso !== "string") return null;
+  const rawMs = Date.parse(iso);
+  if (Number.isNaN(rawMs)) return null;
+
+  if (!isRealTime(iso, source)) {
+    const datePart = iso.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+      // 23:59:59.999 in PKT (UTC+5)
+      const eodMs = Date.parse(`${datePart}T23:59:59.999+05:00`);
+      if (!Number.isNaN(eodMs)) return eodMs;
+    }
+  }
+
+  return rawMs;
+}
+
 /** Validate that an opportunity application URL is a safe, usable external HTTP(S) link. */
 export function validateApplicationUrl(rawUrl: string | null | undefined): {
   valid: boolean;
@@ -469,30 +505,45 @@ export function isOpportunityExpired(
     ends_at?: string | null;
     starts_at?: string | null;
     category?: string;
+    source?: string;
   },
   now = new Date(),
 ): { expired: boolean; reason?: string } {
   const nowMs = now.getTime();
 
+  // 1. Explicit application/registration deadline
   if (item.deadline) {
-    const dMs = Date.parse(item.deadline);
-    if (!Number.isNaN(dMs) && dMs < nowMs) {
+    const dMs = effectiveDeadlineMs(item.deadline, item.source);
+    if (dMs != null && dMs < nowMs) {
       return { expired: true, reason: `Application deadline passed (${new Date(dMs).toLocaleDateString("en-CA")})` };
     }
   }
 
+  // 2. Event window or contest end
   if (item.ends_at) {
-    const eMs = Date.parse(item.ends_at);
-    if (!Number.isNaN(eMs) && eMs < nowMs) {
+    const eMs = effectiveDeadlineMs(item.ends_at, item.source);
+    if (eMs != null && eMs < nowMs) {
       return { expired: true, reason: `Event window ended (${new Date(eMs).toLocaleDateString("en-CA")})` };
     }
   }
 
-  // Single-day event or contest with a start date and no end date: expires 24 hours after start
+  // 3. Single-day event or contest with a start date and no end date or deadline:
+  // Exclude completed single-day events after their scheduled day or duration has ended in PKT.
   if (item.starts_at && !item.ends_at && !item.deadline) {
-    const sMs = Date.parse(item.starts_at);
-    if (!Number.isNaN(sMs) && nowMs - sMs > 24 * 3_600_000) {
-      return { expired: true, reason: `Single-day event has concluded (${new Date(sMs).toLocaleDateString("en-CA")})` };
+    if (isRealTime(item.starts_at, item.source)) {
+      const sMs = Date.parse(item.starts_at);
+      if (!Number.isNaN(sMs)) {
+        const datePart = item.starts_at.slice(0, 10);
+        const eodMs = Date.parse(`${datePart}T23:59:59.999+05:00`);
+        if (nowMs > sMs + 24 * 3_600_000 || (nowMs > eodMs && nowMs > sMs + 4 * 3_600_000)) {
+          return { expired: true, reason: `Single-day event has concluded (${new Date(sMs).toLocaleDateString("en-CA")})` };
+        }
+      }
+    } else {
+      const sEndMs = effectiveDeadlineMs(item.starts_at, item.source);
+      if (sEndMs != null && nowMs > sEndMs) {
+        return { expired: true, reason: `Single-day event has concluded (${item.starts_at.slice(0, 10)})` };
+      }
     }
   }
 

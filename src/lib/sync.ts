@@ -17,8 +17,11 @@ import {
   deriveCostKind,
   deriveDeadlineState,
   deriveOpenToPakistan,
+  isOpportunityExpired,
+  isOpportunityStale,
   isSourceDegraded,
   mergeFetcherOverGemini,
+  validateApplicationUrl,
 } from "./opportunity-trust";
 import { fetchAllSources, sourceNamesFor, SOURCES, TIERS, type SourceResult, type Tier } from "./sources";
 import { urlHash } from "./sources/sitemap";
@@ -310,7 +313,28 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     }
     const category = verifiedCategory(i.source, i.category);
     if (category !== i.category) fixed.push(`${i.source}:${i.external_id} ${i.category} -> ${category ?? "dropped"}`);
-    return category ? [{ ...i, category }] : [];
+    if (!category) return [];
+
+    // URL verification: reject malformed or non-http(s) links and normalize valid URLs
+    const urlCheck = validateApplicationUrl(i.url);
+    if (!urlCheck.valid) {
+      console.warn(`sync: dropped ${i.source}:${i.external_id} with invalid URL (${urlCheck.reason}): ${i.url}`);
+      return [];
+    }
+
+    // Expiry verification: exclude expired application deadlines and concluded single-day events
+    const expiry = isOpportunityExpired(i);
+    if (expiry.expired) {
+      return [];
+    }
+
+    // Freshness verification: exclude stale unconfirmed listings
+    const freshness = isOpportunityStale(i);
+    if (freshness.stale) {
+      return [];
+    }
+
+    return [{ ...i, category, url: urlCheck.normalizedUrl ?? i.url }];
   });
   if (fixed.length) console.warn(`sync: corrected ${fixed.length} categories`, fixed.slice(0, 20));
 
@@ -611,10 +635,16 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
     });
   }
 
-  // Drop expired listings (deadline or ends_at passed > 3 days ago, or feed jobs older than 60 days).
+  // Drop expired listings (deadline or ends_at passed > 3 days ago, completed single-day events, or feed jobs older than 60 days).
   const expiredCutoff = new Date(now - 3 * 86_400_000).toISOString();
   await admin.from("opportunities").delete().lt("deadline", expiredCutoff);
   await admin.from("opportunities").delete().lt("ends_at", expiredCutoff);
+  await admin
+    .from("opportunities")
+    .delete()
+    .is("deadline", null)
+    .is("ends_at", null)
+    .lt("starts_at", expiredCutoff);
   await admin
     .from("opportunities")
     .delete()
@@ -860,7 +890,7 @@ async function loadActiveOpportunities(admin: SupabaseClient): Promise<Matchable
     all.push(...(data as MatchableOpportunity[]));
     if (!data || data.length < 1000) break;
   }
-  return all;
+  return all.filter((o) => !isOpportunityExpired(o).expired);
 }
 
 export async function refreshMatchesForUser(

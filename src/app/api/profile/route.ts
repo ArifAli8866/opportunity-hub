@@ -23,7 +23,7 @@ const tagList = z
     return out;
   });
 
-const Body = z.object({
+export const ProfileBodySchema = z.object({
   full_name: z.string().trim().min(1, "Please enter your full name.").max(160),
   user_type: z.enum(["student", "professional"]),
   headline: z.string().max(240).nullish(),
@@ -42,6 +42,8 @@ const Body = z.object({
     .default([]),
   email_notifications: z.boolean().optional(),
 });
+
+const Body = ProfileBodySchema;
 
 /** Save profile (onboarding + settings) and recompute matches. */
 export async function POST(request: NextRequest) {

@@ -81,15 +81,45 @@ db.exec(`
     location TEXT,
     is_remote INTEGER NOT NULL DEFAULT 0,
     is_free INTEGER NOT NULL DEFAULT 1,
+    cost_kind TEXT NOT NULL DEFAULT 'unknown',
+    deadline_state TEXT NOT NULL DEFAULT 'check_source',
     reward TEXT,
     tags TEXT NOT NULL DEFAULT '[]',
     starts_at TEXT,
     ends_at TEXT,
     deadline TEXT,
     posted_at TEXT,
+    source_hash TEXT,
+    last_seen_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    canonical_key TEXT,
+    enrichment_source TEXT NOT NULL DEFAULT 'rule_fallback',
+    open_to_pakistan TEXT NOT NULL DEFAULT 'unknown',
+    raw_sources TEXT NOT NULL DEFAULT '[]',
+    source_description TEXT,
+    dedupe_keys TEXT NOT NULL DEFAULT '[]',
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     UNIQUE(source, external_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS sync_checkpoints (
+    source_id TEXT NOT NULL,
+    phase TEXT NOT NULL DEFAULT 'fetch',
+    cursor TEXT,
+    last_success_at TEXT,
+    last_good_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (source_id, phase)
+  );
+
+  CREATE TABLE IF NOT EXISTS seen_urls (
+    source_id TEXT NOT NULL,
+    url_hash TEXT NOT NULL,
+    canonical_url TEXT NOT NULL,
+    first_seen_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    last_seen_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    last_status TEXT NOT NULL DEFAULT 'ok',
+    PRIMARY KEY (source_id, url_hash)
   );
 
   CREATE TABLE IF NOT EXISTS user_matches (
@@ -174,6 +204,16 @@ function ensureColumn(table, column, typeSql) {
 }
 ensureColumn("profiles", "avatar_preset", "TEXT");
 ensureColumn("opportunities", "ends_at", "TEXT");
+ensureColumn("opportunities", "source_hash", "TEXT");
+ensureColumn("opportunities", "last_seen_at", "TEXT");
+ensureColumn("opportunities", "cost_kind", "TEXT NOT NULL DEFAULT 'unknown'");
+ensureColumn("opportunities", "deadline_state", "TEXT NOT NULL DEFAULT 'check_source'");
+ensureColumn("opportunities", "canonical_key", "TEXT");
+ensureColumn("opportunities", "enrichment_source", "TEXT NOT NULL DEFAULT 'rule_fallback'");
+ensureColumn("opportunities", "open_to_pakistan", "TEXT NOT NULL DEFAULT 'unknown'");
+ensureColumn("opportunities", "raw_sources", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("opportunities", "source_description", "TEXT");
+ensureColumn("opportunities", "dedupe_keys", "TEXT NOT NULL DEFAULT '[]'");
 // Normalize legacy SQLite space-separated timestamps ("YYYY-MM-DD HH:MM:SS") to ISO-8601 ("...T...Z")
 // so PostgREST string comparisons (lt/gt against ISO timestamps) work identically to Postgres.
 db.exec(`
@@ -735,6 +775,8 @@ function extractMultipartFile(rawBuffer, contentType) {
       "ai_insights",
       "sync_runs",
       "chat_messages",
+      "sync_checkpoints",
+      "seen_urls",
     ]);
 
     if (!VALID_TABLES.has(table)) {
@@ -833,7 +875,7 @@ function extractMultipartFile(rawBuffer, contentType) {
       const records = Array.isArray(body) ? body : [body];
       const inserted = [];
 
-      const TABLES_WITH_UPDATED_AT = new Set(["profiles", "opportunities", "auth_users"]);
+      const TABLES_WITH_UPDATED_AT = new Set(["profiles", "opportunities", "auth_users", "sync_checkpoints"]);
       const nowIso = new Date().toISOString();
 
       for (const item of records) {
@@ -875,6 +917,12 @@ function extractMultipartFile(rawBuffer, contentType) {
           } else if (table === "profiles") {
             const updateCols = keys.filter((k) => k !== "id").map((k) => `${k} = excluded.${k}`).join(", ");
             conflictClause = `ON CONFLICT(id) DO UPDATE SET ${updateCols}`;
+          } else if (table === "sync_checkpoints") {
+            const updateCols = keys.filter((k) => k !== "source_id" && k !== "phase").map((k) => `${k} = excluded.${k}`).join(", ");
+            conflictClause = `ON CONFLICT(source_id, phase) DO UPDATE SET ${updateCols}`;
+          } else if (table === "seen_urls") {
+            const updateCols = keys.filter((k) => k !== "source_id" && k !== "url_hash").map((k) => `${k} = excluded.${k}`).join(", ");
+            conflictClause = `ON CONFLICT(source_id, url_hash) DO UPDATE SET ${updateCols}`;
           }
         } else if (preferHeader.includes("resolution=ignore-duplicates") || preferHeader.includes("ignore-duplicates")) {
           conflictClause = "ON CONFLICT DO NOTHING";
