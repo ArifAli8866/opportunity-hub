@@ -306,3 +306,6 @@ body:has(.landing).grain::before { display: none; }
 [data-hero-frozen="true"] *,
 [data-hero-frozen="true"] *::before,
 [data-hero-frozen="true"] *::after { animation-play-state: paused !important; }
+
+/* Phones: never let the browser inflate text on its own (it breaks the landing layout). */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }

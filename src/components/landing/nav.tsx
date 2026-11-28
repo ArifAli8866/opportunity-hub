@@ -46,7 +46,14 @@ function useSectionSpy() {
       if (e.isIntersecting) setCurrent(null);
     });
     if (top) io2.observe(top);
-    const onScroll = () => setScrolled(window.scrollY > 8);
+    let was = window.scrollY > 8;
+    const onScroll = () => {
+      const now = window.scrollY > 8;
+      if (now !== was) {
+        was = now;
+        setScrolled(now);
+      }
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
@@ -102,7 +109,7 @@ export function Nav() {
           <nav
             aria-label="Main"
             className={cn(
-              "pointer-events-auto relative flex h-14 w-full max-w-full items-center justify-between gap-2 rounded-b-[26px] bg-[var(--nav-bg)] pl-4 pr-2 text-white transition-shadow duration-300 [--nav-bg:oklch(0.19_0.012_155)] md:w-auto md:justify-start md:gap-3 md:pr-3 lg:gap-6 dark:[--nav-bg:oklch(0.14_0.01_155)]",
+              "pointer-events-auto relative flex h-14 w-full min-w-0 max-w-full items-center justify-between gap-2 rounded-b-[26px] bg-[var(--nav-bg)] pl-3 pr-2 sm:pl-4 text-white transition-shadow duration-300 [--nav-bg:oklch(0.19_0.012_155)] md:w-auto md:justify-start md:gap-3 md:pr-3 lg:gap-6 dark:[--nav-bg:oklch(0.14_0.01_155)]",
               scrolled
                 ? "shadow-[0_18px_36px_-18px_oklch(0.2_0.03_155/0.6)]"
                 : "shadow-[0_12px_28px_-20px_oklch(0.2_0.03_155/0.5)]",
@@ -145,7 +152,7 @@ export function Nav() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-              <ThemeToggle className="size-9 rounded-full border-white/15 bg-transparent text-white/75 shadow-none ring-0 hover:bg-white/10 hover:text-white hover:ring-0" />
+              <ThemeToggle className="hidden size-9 rounded-full border-white/15 bg-transparent text-white/75 shadow-none ring-0 hover:bg-white/10 hover:text-white hover:ring-0 sm:grid" />
               <Link
                 href="/login"
                 className="hidden h-9 items-center rounded-full px-3.5 text-[14.5px] font-medium text-white/75 transition-colors hover:text-white lg:inline-flex"
@@ -154,7 +161,7 @@ export function Nav() {
               </Link>
               <Link
                 href="/signup"
-                className="inline-flex h-9 items-center rounded-full bg-accent px-4 text-[14px] font-semibold text-accent-fg transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98] sm:px-5"
+                className="inline-flex h-9 items-center whitespace-nowrap rounded-full bg-accent px-3.5 text-[13.5px] font-semibold text-accent-fg transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98] sm:px-5 sm:text-[14px]"
               >
                 Get started
               </Link>
@@ -180,66 +187,74 @@ export function Nav() {
             {menuOpen && (
               <div className="landing fixed inset-0 z-[60] bg-transparent md:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
                 <motion.div
-                  className="absolute inset-0 bg-black/50 backdrop-blur-[3px]"
+                  className="absolute inset-0 bg-black/55 backdrop-blur-[3px]"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   onClick={closeMenu}
                 />
+                {/* The same charcoal as the nav tab: the menu drops from the top edge like the tab opening up */}
                 <motion.div
                   ref={drawerRef}
                   id="mobile-landing-nav"
                   tabIndex={-1}
-                  initial={{ opacity: 0, y: -16, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -12, scale: 0.98 }}
-                  transition={{ type: "spring", stiffness: 360, damping: 30 }}
-                  className="absolute inset-x-0 top-0 flex max-h-[100dvh] flex-col overflow-y-auto rounded-b-[1.5rem] border-b border-border bg-surface/98 p-4 text-fg shadow-[0_24px_60px_-16px_rgba(0,0,0,0.35)] backdrop-blur-xl outline-none"
+                  initial={{ opacity: 0, y: -24 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -16 }}
+                  transition={{ type: "spring", stiffness: 380, damping: 34 }}
+                  className="absolute inset-x-0 top-0 flex max-h-[100dvh] flex-col overflow-y-auto overscroll-contain rounded-b-[28px] bg-[oklch(0.19_0.012_155)] px-5 pb-6 pt-3 text-white shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)] outline-none dark:bg-[oklch(0.14_0.01_155)]"
+                  style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
                 >
-                  <div className="flex items-center justify-between border-b border-border pb-3">
+                  <div className="flex h-12 items-center justify-between">
                     <Link href="/" onClick={closeMenu} className="flex items-center gap-2.5">
-                      <LogoMark className="size-8 rounded-[0.6rem] ring-1 ring-border" />
-                      <span className="text-[16px] font-semibold tracking-tight">{SITE.name}</span>
+                      <LogoMark className="size-8 rounded-[0.6rem] [&_rect]:!fill-white [&_path]:!stroke-[oklch(0.19_0.012_155)]" />
+                      <span className="text-[17px] font-semibold tracking-tight">{SITE.name}</span>
                     </Link>
                     <button
                       type="button"
                       onClick={closeMenu}
                       aria-label="Close navigation menu"
-                      className="grid size-10 place-items-center rounded-xl border border-border bg-bg-subtle text-fg-muted hover:bg-surface-2 hover:text-fg"
+                      className="grid size-11 place-items-center rounded-full border border-white/15 text-white transition-colors hover:bg-white/10"
                     >
                       <X size={18} weight="bold" />
                     </button>
                   </div>
 
-                  <nav aria-label="Mobile navigation" className="mt-3 grid gap-1">
-                    {links.map((l) => (
-                      <a
+                  <nav aria-label="Mobile navigation" className="mt-3 border-t border-white/10 pt-2">
+                    {links.map((l, i) => (
+                      <motion.a
                         key={l.href}
                         href={l.href}
                         onClick={(e) => handleAnchorClick(e, l.href)}
-                        className="flex min-h-[44px] items-center justify-between rounded-xl px-3.5 text-[15px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.06 + i * 0.05, duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+                        className="flex min-h-[54px] items-center justify-between rounded-2xl px-2 text-[19px] font-medium tracking-[-0.02em] text-white/90 transition-colors active:bg-white/10"
                       >
                         <span>{l.label}</span>
-                        <ArrowRight size={14} className="text-fg-subtle" aria-hidden="true" />
-                      </a>
+                        <ArrowRight size={16} className="text-white/40" aria-hidden="true" />
+                      </motion.a>
                     ))}
                   </nav>
 
-                  <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border pt-4">
-                    <Link
-                      href="/login"
-                      onClick={closeMenu}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-border-strong bg-surface px-4 text-sm font-semibold text-fg hover:bg-surface-2"
-                    >
-                      Log in
-                    </Link>
-                    <Link
-                      href="/signup"
-                      onClick={closeMenu}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-fg px-4 text-sm font-semibold text-bg"
-                    >
-                      Get started <ArrowRight size={14} weight="bold" />
-                    </Link>
+                  <div className="mt-3 grid grid-cols-[1fr_auto] items-center gap-3 border-t border-white/10 pt-4">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <Link
+                        href="/login"
+                        onClick={closeMenu}
+                        className="inline-flex h-12 items-center justify-center rounded-full border border-white/20 px-4 text-[15px] font-semibold text-white transition-colors active:bg-white/10"
+                      >
+                        Log in
+                      </Link>
+                      <Link
+                        href="/signup"
+                        onClick={closeMenu}
+                        className="inline-flex h-12 items-center justify-center gap-1.5 rounded-full bg-accent px-4 text-[15px] font-semibold text-accent-fg"
+                      >
+                        Get started
+                      </Link>
+                    </div>
+                    <ThemeToggle className="size-12 rounded-full border-white/20 bg-transparent text-white/80 shadow-none ring-0 hover:bg-white/10 hover:text-white hover:ring-0" />
                   </div>
                 </motion.div>
               </div>

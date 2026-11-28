@@ -86,26 +86,64 @@ const SLOT: Record<number, { x: number; scale: number; rot: number; opacity: num
   3: { x: 790, scale: 0.68, rot: -28, opacity: 0.22 },
 };
 
+// On phones the neighbours sit closer so a sliver of each peeks in beside the focused card.
+const SLOT_PHONE: typeof SLOT = {
+  0: { x: 0, scale: 1, rot: 0, opacity: 1 },
+  1: { x: 262, scale: 0.86, rot: 0, opacity: 0.55 },
+  2: { x: 430, scale: 0.74, rot: 0, opacity: 0.25 },
+  3: { x: 560, scale: 0.66, rot: 0, opacity: 0 },
+};
+
+function usePhone() {
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
+
 export function CategoriesSection({ counts, total }: { counts: Record<Category, number> | null; total: number | null }) {
   const [active, setActive] = useState(2);
   const reduced = useReducedMotionSafe();
+  const phone = usePhone();
+  const slots = phone ? SLOT_PHONE : SLOT;
   const wrapRef = useRef<HTMLDivElement>(null);
   const inView = useInView(wrapRef, { margin: "-15% 0px -15% 0px" });
   const [hold, setHold] = useState(false);
   const swipe = useRef<number | null>(null); // touch swipe start x
   const running = inView && !hold && !reduced;
 
+  // It also never advances in the middle of a scroll: the cards hold until the page has been still a moment,
+  // so the carousel's springs never compete with a scroll gesture for the main thread.
   useEffect(() => {
     if (!running) return;
-    const t = window.setTimeout(() => setActive((c) => (c + 1) % N), CYCLE_MS);
-    return () => window.clearTimeout(t);
+    let lastScroll = 0;
+    const onScroll = () => (lastScroll = performance.now());
+    window.addEventListener("scroll", onScroll, { passive: true });
+    let t = 0;
+    const tick = () => {
+      if (performance.now() - lastScroll < 350) {
+        t = window.setTimeout(tick, 150);
+        return;
+      }
+      setActive((c) => (c + 1) % N);
+    };
+    t = window.setTimeout(tick, CYCLE_MS);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, [running, active]);
 
   return (
     <section id="categories" aria-labelledby="categories-title" className="scroll-mt-16 overflow-hidden border-t border-border pb-16 pt-14 lg:pb-20 lg:pt-16">
       <div className={CONTAINER}>
         <Reveal className="mx-auto flex max-w-3xl flex-col items-center text-center">
-          <h2 id="categories-title" className="text-balance text-[1.9rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[2.4rem] lg:text-[2.75rem]">
+          <h2 id="categories-title" className="text-balance text-[1.65rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[2.4rem] lg:text-[2.75rem]">
             Eight kinds of opportunity.{" "}
             <em className="font-serif text-[1.1em] font-normal italic leading-none tracking-[-0.02em] text-brand">One feed.</em>
           </h2>
@@ -134,7 +172,7 @@ export function CategoriesSection({ counts, total }: { counts: Record<Category, 
           {ITEMS.map(({ cat, text, from }, i) => {
             const o = ((i - active + N + N / 2) % N) - N / 2; // -4..3, the shortest way round
             const d = Math.abs(o);
-            const slot = SLOT[Math.min(d, 3)];
+            const slot = slots[Math.min(d, 3)];
             const sign = o < 0 ? -1 : 1;
             const hidden = d > 3;
             const on = o === 0;

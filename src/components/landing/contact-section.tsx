@@ -257,7 +257,7 @@ function SimpleContactForm() {
 function PanelHead({ id, title, accent, sub }: { id?: string; title: string; accent: string; sub: string }) {
   return (
     <div className="mb-5 lg:mb-6">
-      <h2 id={id} className="text-balance text-[1.75rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[2.1rem]">
+      <h2 id={id} className="text-balance text-[1.55rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[2.1rem]">
         {title}{" "}
         <em className="font-serif text-[1.1em] font-normal italic leading-none tracking-[-0.02em] text-brand">{accent}</em>
       </h2>

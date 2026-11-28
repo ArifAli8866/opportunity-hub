@@ -53,7 +53,7 @@ export function SignupStrip({ total }: { total: number | null }) {
           className="pointer-events-none absolute inset-0 -z-10 opacity-60 [background-image:radial-gradient(var(--band-line)_1px,transparent_1.3px)] [background-size:20px_20px] [mask-image:linear-gradient(to_right,black,transparent_60%)]"
         />
         <div className="text-center lg:text-left">
-          <h2 id="close-title" className="text-balance text-[1.6rem] font-semibold leading-[1.1] tracking-[-0.03em] sm:text-[1.9rem]">
+          <h2 id="close-title" className="text-balance text-[1.45rem] font-semibold leading-[1.1] tracking-[-0.03em] sm:text-[1.9rem]">
             Create your{" "}
             <em className="font-serif text-[1.1em] font-normal italic leading-none tracking-[-0.02em] text-brand">free account.</em>
           </h2>

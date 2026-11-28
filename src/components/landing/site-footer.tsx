@@ -68,7 +68,7 @@ export function SiteFooter() {
               <span className="text-[18px] font-semibold tracking-tight">{SITE.name}</span>
               <span className="text-[14px] text-white/45">for students</span>
             </Link>
-            <p className="mt-5 text-[2rem] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-[2.5rem]">
+            <p className="mt-5 text-[1.7rem] font-semibold leading-[1.02] tracking-[-0.035em] sm:text-[2.5rem]">
               Find it once.
               <br />
               <em className="font-serif text-[1.1em] font-normal italic leading-none tracking-[-0.02em] text-accent">Never miss it again.</em>

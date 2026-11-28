@@ -832,10 +832,29 @@ function StackedStep({ i, step, reduced }: { i: number; step: Step; reduced: boo
   // Reduced motion: show the finished state (derived here, so hydration and the first paint agree).
   const t = reduced ? 1 : played;
 
+  // Smoothness: the demo waits until the page has stopped moving before it plays (so it never competes with
+  // a scroll gesture), and it updates in 1/40 steps rather than every frame, so React re-renders the little
+  // screen about 40 times instead of 150.
   useEffect(() => {
     if (reduced || !inView) return;
-    const controls = animate(0, 1, { duration: 2.6, ease: "linear", onUpdate: setT });
-    return () => controls.stop();
+    let lastScroll = performance.now();
+    const onScroll = () => (lastScroll = performance.now());
+    window.addEventListener("scroll", onScroll, { passive: true });
+    let controls: ReturnType<typeof animate> | undefined;
+    let timer = 0;
+    const start = () => {
+      if (performance.now() - lastScroll < 160) {
+        timer = window.setTimeout(start, 80);
+        return;
+      }
+      controls = animate(0, 1, { duration: 2.6, ease: "linear", onUpdate: (v) => setT(Math.round(v * 40) / 40) });
+    };
+    start();
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("scroll", onScroll);
+      controls?.stop();
+    };
   }, [inView, reduced]);
 
   return (

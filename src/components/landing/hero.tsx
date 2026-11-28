@@ -135,7 +135,7 @@ export function Hero({
             <div className="flex w-fit max-w-full flex-col items-center text-center">
             <h1
               id="hero-title"
-              className="text-balance text-[2.4rem] font-medium leading-[1.05] tracking-[-0.04em] sm:text-[3.1rem] lg:text-[3.4rem] xl:text-[3.9rem] 2xl:text-[4.4rem] 3xl:text-[4.75rem]"
+              className="text-balance text-[2.05rem] font-medium min-[400px]:text-[2.35rem] leading-[1.05] tracking-[-0.04em] sm:text-[3.1rem] lg:text-[3.4rem] xl:text-[3.9rem] 2xl:text-[4.4rem] 3xl:text-[4.75rem]"
             >
               <Word i={0} reduced={reduced} className="text-brand-light">
                 Every
@@ -155,7 +155,7 @@ export function Hero({
 
             <motion.p
               {...rise(0.1)}
-              className="mt-6 w-full text-balance text-[16px] leading-relaxed text-fg-muted [contain:inline-size] sm:text-[17px]"
+              className="mt-5 w-full text-balance text-[15px] leading-relaxed sm:mt-6 sm:text-[16px] text-fg-muted [contain:inline-size] sm:text-[17px]"
             >
               Upload your resume once. Wayfind ranks internships, hackathons, scholarships, research and contests
               against your skills, and alerts you before deadlines close.

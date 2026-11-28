@@ -16,6 +16,9 @@ let programmatic = false;
 export function SmoothScroll() {
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Touch devices keep the browser's own momentum scrolling: it runs on the compositor and is smoother than
+    // any script-driven scroll. Lenis is only for a mouse wheel.
+    if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
     const lenis = new Lenis({ autoRaf: true, lerp: 0.12, wheelMultiplier: 1.35 });
     (window as WithLenis).__lenis = lenis;
 

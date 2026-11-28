@@ -178,14 +178,14 @@ export function SourcesSection() {
           </span>
         </Reveal>
         <Reveal delay={0.06}>
-          <h2 id="sources-title" className="mt-3.5 text-balance text-2xl font-semibold leading-[1.15] tracking-tighter md:text-4xl">
+          <h2 id="sources-title" className="mt-3.5 text-balance text-[1.4rem] font-semibold leading-[1.15] tracking-tighter sm:text-2xl md:text-4xl">
             <span className="text-fg-muted">Pulling from {total} sources.</span>
             <br />
             <span>Live feeds and official programmes.</span>
           </h2>
         </Reveal>
         <Reveal delay={0.12}>
-          <p className="mx-auto mt-3.5 max-w-2xl text-pretty text-base leading-relaxed text-fg-muted md:text-[17px]">
+          <p className="mx-auto mt-3.5 max-w-2xl text-pretty text-[15px] leading-relaxed text-fg-muted sm:text-base md:text-[17px]">
             {`${live.length} live feeds refresh automatically once a day (09:30 UTC). The other ${official.length} are official scholarship, research and learning pages we check by hand.`}
           </p>
         </Reveal>
