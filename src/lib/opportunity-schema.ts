@@ -484,7 +484,7 @@ export function buildFallbackStructuredDescription(input: EnrichableInput): Stru
     ? true
     : null;
 
-  const extractedSkills = extractTags(input.title, plainText, input.tags.join(" "));
+  const extractedSkills = extractTags(input.title, plainText, (input.tags ?? []).join(" "));
   const requiredSkills = dedupeLower([...(det?.skills ?? []), ...extractedSkills], 20);
 
   const rawLangs = det?.languages ?? languagesFrom(fullText);

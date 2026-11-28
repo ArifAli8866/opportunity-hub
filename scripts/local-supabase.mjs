@@ -443,17 +443,36 @@ function parsePostgrestQuery(urlSearchParams) {
       const orParts = content.split(",").map((p) => p.trim());
       const orSqls = [];
       for (const part of orParts) {
-        if (part.includes(".is.null")) {
+        if (part.includes(".is.not.null")) {
+          const col = part.split(".is.not.null")[0];
+          orSqls.push(`${col} IS NOT NULL`);
+        } else if (part.includes(".is.null")) {
           const col = part.split(".is.null")[0];
           orSqls.push(`${col} IS NULL`);
+        } else if (part.includes(".gte.")) {
+          const [col, v] = part.split(".gte.");
+          orSqls.push(`${col} >= ?`);
+          params.push(v);
         } else if (part.includes(".gt.")) {
           const [col, v] = part.split(".gt.");
           orSqls.push(`${col} > ?`);
+          params.push(v);
+        } else if (part.includes(".lte.")) {
+          const [col, v] = part.split(".lte.");
+          orSqls.push(`${col} <= ?`);
+          params.push(v);
+        } else if (part.includes(".lt.")) {
+          const [col, v] = part.split(".lt.");
+          orSqls.push(`${col} < ?`);
           params.push(v);
         } else if (part.includes(".ilike.")) {
           const [col, v] = part.split(".ilike.");
           orSqls.push(`${col} LIKE ? COLLATE NOCASE`);
           params.push(v);
+        } else if (part.includes(".neq.")) {
+          const [col, v] = part.split(".neq.");
+          orSqls.push(`${col} != ?`);
+          params.push(v === "true" ? 1 : v === "false" ? 0 : v);
         } else if (part.includes(".eq.")) {
           const [col, v] = part.split(".eq.");
           orSqls.push(`${col} = ?`);

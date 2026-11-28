@@ -24,6 +24,8 @@ import {
   mergeFetcherOverGemini,
   validateApplicationUrl,
   verifyOpportunityListing,
+  checkApplicationLinkHttp,
+  type LinkCheckHttpResult,
 } from "./opportunity-trust";
 import { fetchAllSources, sourceNamesFor, SOURCES, TIERS, type SourceResult, type Tier } from "./sources";
 import { urlHash } from "./sources/sitemap";
@@ -131,6 +133,10 @@ export type SyncOptions = {
   parallel?: boolean;
   concurrency?: number;
   routeBudgetMs?: number;
+  /** Perform live HTTP link reachability verification during sync. */
+  verifyLinksHttp?: boolean;
+  /** Test seam for injecting HTTP link verification results. */
+  httpLinkVerifier?: (url: string) => Promise<LinkCheckHttpResult>;
   /** Test seam for deterministic unit testing without live HTTP. */
   fetchOverride?: (checkpoints: Map<string, string | null>) => Promise<{ items: OpportunityInput[]; results: SourceResult[] }>;
 };
@@ -330,8 +336,41 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
   });
   if (fixed.length) console.warn(`sync: corrected ${fixed.length} categories`, fixed.slice(0, 20));
 
+  // If HTTP link verification is configured (or test verifier supplied), verify link reachability
+  let verifiedCandidates = checked;
+  if (opts.httpLinkVerifier || (opts.verifyLinksHttp && !opts.fetchOverride)) {
+    const verifier = opts.httpLinkVerifier ?? ((u: string) => checkApplicationLinkHttp(u));
+    const verifiedList: OpportunityInput[] = [];
+    const poolLimit = 8;
+    for (let idx = 0; idx < checked.length; idx += poolLimit) {
+      const slice = checked.slice(idx, idx + poolLimit);
+      const results = await Promise.all(
+        slice.map(async (item) => {
+          try {
+            const check = await verifier(item.url);
+            if (!check.reachable) {
+              console.warn(`sync: dropped ${item.source}:${item.external_id} with unreachable URL (${check.reason}): ${item.url}`);
+              return null;
+            }
+            if (check.finalUrl && check.finalUrl !== item.url) {
+              return { ...item, url: check.finalUrl };
+            }
+            return item;
+          } catch (err) {
+            console.warn(`sync: HTTP link check failed for ${item.url}:`, err);
+            return null;
+          }
+        }),
+      );
+      for (const res of results) {
+        if (res) verifiedList.push(res);
+      }
+    }
+    verifiedCandidates = verifiedList;
+  }
+
   // Within-source dedup then cross-source dedup
-  const withinSourceDeduped = [...new Map(checked.map((i) => [`${i.source}:${i.external_id}`, i])).values()];
+  const withinSourceDeduped = [...new Map(verifiedCandidates.map((i) => [`${i.source}:${i.external_id}`, i])).values()];
   const dedupedBatch = dedupeCrossSource(withinSourceDeduped);
   const fetchedSources = results.map((r) => r.source);
   const existingMap = await loadExistingBySource(admin, fetchedSources);
@@ -386,7 +425,7 @@ export async function syncFetchPhase(admin: SupabaseClient, tierOrOpts: Tier | S
       }
       updatedBySource.set(item.source, (updatedBySource.get(item.source) ?? 0) + 1);
     } else {
-      if ((item.deadline && item.deadline < nowIso) || (item.ends_at && item.ends_at < nowIso)) {
+      if (isOpportunityExpired(item).expired) {
         continue;
       }
       insertedBySource.set(item.source, (insertedBySource.get(item.source) ?? 0) + 1);

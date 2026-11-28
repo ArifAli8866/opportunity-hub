@@ -4,10 +4,16 @@ import {
   checkApplicationLinkHttp,
   getDbDeadlineCutoff,
   isOpportunityExpired,
+  isPrivateIp,
   isSafePublicHost,
+  resolveAndValidateHost,
   validateApplicationUrl,
   verifyOpportunityListingHttp,
 } from "../src/lib/opportunity-trust";
+import { getTopMatches } from "../src/lib/queries";
+import { deleteUserAccount } from "../src/lib/account-deletion";
+import { syncFetchPhase } from "../src/lib/sync";
+import type { OpportunityInput } from "../src/lib/types";
 
 describe("HTTP Application Link Checks & SSRF Protection", () => {
   it("isSafePublicHost correctly identifies safe and unsafe hosts", () => {
@@ -234,5 +240,320 @@ describe("Timezone & Date-Only Deadline Filtering", () => {
     const nextDayPkt = new Date("2026-11-29T19:01:00.000Z");
     const expiredNextDay = isOpportunityExpired(opp, nextDayPkt);
     assert.equal(expiredNextDay.expired, true);
+  });
+});
+
+describe("DNS-Level SSRF Protection & Link Verification", () => {
+  it("isPrivateIp correctly identifies all private, loopback, link-local, and reserved IPv4/IPv6 ranges", () => {
+    // Private IPv4 ranges
+    assert.equal(isPrivateIp("127.0.0.1"), true);
+    assert.equal(isPrivateIp("127.255.255.255"), true);
+    assert.equal(isPrivateIp("10.0.0.1"), true);
+    assert.equal(isPrivateIp("10.254.254.254"), true);
+    assert.equal(isPrivateIp("172.16.0.1"), true);
+    assert.equal(isPrivateIp("172.31.255.255"), true);
+    assert.equal(isPrivateIp("192.168.0.1"), true);
+    assert.equal(isPrivateIp("192.168.254.254"), true);
+    assert.equal(isPrivateIp("169.254.169.254"), true); // AWS/GCP/Azure instance metadata
+    assert.equal(isPrivateIp("100.64.0.1"), true); // CGNAT
+    assert.equal(isPrivateIp("100.127.255.255"), true);
+    assert.equal(isPrivateIp("0.0.0.0"), true);
+    assert.equal(isPrivateIp("224.0.0.1"), true); // Multicast
+    assert.equal(isPrivateIp("240.0.0.1"), true); // Reserved
+
+    // Public IPv4
+    assert.equal(isPrivateIp("8.8.8.8"), false);
+    assert.equal(isPrivateIp("1.1.1.1"), false);
+    assert.equal(isPrivateIp("142.250.190.46"), false);
+    assert.equal(isPrivateIp("172.15.255.255"), false);
+    assert.equal(isPrivateIp("172.32.0.1"), false);
+
+    // Private IPv6 & mapped
+    assert.equal(isPrivateIp("::1"), true);
+    assert.equal(isPrivateIp("::"), true);
+    assert.equal(isPrivateIp("fc00::1"), true);
+    assert.equal(isPrivateIp("fd12:3456:789a::1"), true);
+    assert.equal(isPrivateIp("fe80::1"), true);
+    assert.equal(isPrivateIp("::ffff:127.0.0.1"), true);
+    assert.equal(isPrivateIp("::ffff:192.168.1.1"), true);
+    assert.equal(isPrivateIp("::ffff:169.254.169.254"), true);
+
+    // Public IPv6
+    assert.equal(isPrivateIp("2606:4700:4700::1111"), false);
+    assert.equal(isPrivateIp("2001:4860:4860::8888"), false);
+  });
+
+  it("resolveAndValidateHost blocks DNS rebinding / hostnames resolving to private IPs", async () => {
+    // Legitimate public domain with public IP
+    const safeLookup = async () => [{ address: "93.184.216.34", family: 4 }];
+    const safeCheck = await resolveAndValidateHost("example.com", safeLookup);
+    assert.equal(safeCheck.safe, true);
+
+    // Rebinding attack: Domain looks public, but DNS resolves to 127.0.0.1
+    const rebindingLookup = async () => [{ address: "127.0.0.1", family: 4 }];
+    const rebindCheck = await resolveAndValidateHost("sneaky-rebind.com", rebindingLookup);
+    assert.equal(rebindCheck.safe, false);
+    assert.match(rebindCheck.reason ?? "", /resolved to private\/restricted IP '127.0.0.1'/);
+
+    // Rebinding attack: Domain resolves to AWS/GCP cloud metadata IP
+    const metadataLookup = async () => [{ address: "169.254.169.254", family: 4 }];
+    const metaCheck = await resolveAndValidateHost("cloud-meta.attacker.com", metadataLookup);
+    assert.equal(metaCheck.safe, false);
+    assert.match(metaCheck.reason ?? "", /169.254.169.254/);
+  });
+
+  it("checkApplicationLinkHttp enforces DNS-level SSRF check on initial fetch and redirect hops", async () => {
+    // 1. Initial DNS check blocks connection before fetch is attempted
+    let fetchCalled = false;
+    const mockFetch: typeof fetch = async () => {
+      fetchCalled = true;
+      return new Response(null, { status: 200 });
+    };
+
+    const privateDns = async () => [{ address: "10.0.0.5", family: 4 }];
+    const res1 = await checkApplicationLinkHttp("https://api.internal-tool.com/jobs", {
+      fetchFn: mockFetch,
+      dnsLookup: privateDns,
+    });
+    assert.equal(res1.reachable, false);
+    assert.equal(fetchCalled, false);
+    assert.match(res1.reason ?? "", /resolved to private\/restricted IP '10.0.0.5'/);
+
+    // 2. Redirect DNS check blocks connection when redirect target resolves to private IP
+    const mockRedirectFetch: typeof fetch = async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes("initial")) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://evil-redirect.com/secret" },
+        });
+      }
+      return new Response(null, { status: 200 });
+    };
+
+    const redirectDns = async (h: string) => {
+      if (h.includes("evil-redirect")) {
+        return [{ address: "192.168.1.100", family: 4 }];
+      }
+      return [{ address: "93.184.216.34", family: 4 }];
+    };
+
+    const res2 = await checkApplicationLinkHttp("https://public-site.com/initial", {
+      fetchFn: mockRedirectFetch,
+      dnsLookup: redirectDns,
+    });
+    assert.equal(res2.reachable, false);
+    assert.match(res2.reason ?? "", /Redirect blocked by DNS SSRF check/);
+  });
+});
+
+describe("Ingestion HTTP Link Verification Integration", () => {
+  it("syncFetchPhase filters unreachable links and updates redirected URLs using httpLinkVerifier", async () => {
+    const makeBuilder = () => {
+      const b: Record<string, unknown> = {
+        insert: () => ({ select: () => ({ single: () => Promise.resolve({ data: { id: "run-1" }, error: null }) }) }),
+        select: () => b,
+        in: () => b,
+        gte: () => b,
+        gt: () => b,
+        lte: () => b,
+        lt: () => b,
+        eq: () => b,
+        not: () => b,
+        is: () => b,
+        overlaps: () => Promise.resolve({ data: [], error: null }),
+        order: () => b,
+        limit: () => Promise.resolve({ data: [], error: null }),
+        range: () => Promise.resolve({ data: [], error: null }),
+        update: () => b,
+        upsert: () => Promise.resolve({ error: null }),
+        delete: () => b,
+        then: (resolve: (v: unknown) => void) => resolve({ data: [], error: null }),
+      };
+      return b;
+    };
+    const mockAdmin = { from: () => makeBuilder() } as unknown as never;
+
+    const items = [
+      {
+        source: "devpost",
+        external_id: "dead-job",
+        title: "Dead Job Posting",
+        category: "internships" as const,
+        url: "https://example.com/dead",
+        deadline: "2027-01-01T00:00:00Z",
+        tags: ["software"],
+      },
+      {
+        source: "devpost",
+        external_id: "alive-job",
+        title: "Alive Job Posting",
+        category: "internships" as const,
+        url: "https://example.com/alive",
+        deadline: "2027-01-01T00:00:00Z",
+        tags: ["software"],
+      },
+    ];
+
+    const verifier = async (url: string) => {
+      if (url.includes("dead")) {
+        return { reachable: false, redirectsFollowed: 0, reason: "404 Not Found" };
+      }
+      return { reachable: true, redirectsFollowed: 1, finalUrl: "https://example.com/alive/canonical" };
+    };
+
+    const res = await syncFetchPhase(mockAdmin, {
+      tier: "fast",
+      pruneMode: "immediate",
+      fetchOverride: async () => ({
+        items: items as unknown as OpportunityInput[],
+        results: [{ source: "devpost", ok: true, count: 2 }],
+      }),
+      httpLinkVerifier: verifier,
+    });
+
+    const devpostStat = res.results.find((r) => r.source === "devpost");
+    assert.equal(devpostStat?.inserted, 1);
+  });
+});
+
+describe("Query Top Matches Limit & Active Listing Filtering", () => {
+  it("getTopMatches filters expired and stale listings before applying limit", async () => {
+    // Generate 10 mock listings: 5 expired, 5 active
+    const mockMatches = Array.from({ length: 10 }).map((_, i) => ({
+      score: 90 - i,
+      reasons: ["Strong match"],
+      opportunity: {
+        id: `opp-${i}`,
+        source: "remotive",
+        category: "internships",
+        title: `Software Engineer Intern ${i}`,
+        url: `https://example.com/job-${i}`,
+        open_to_pakistan: "yes",
+        deadline: i < 5 ? "2025-01-01T00:00:00Z" : "2027-01-01T00:00:00Z",
+        created_at: new Date().toISOString(),
+        last_seen_at: new Date().toISOString(),
+      },
+    }));
+
+    const mockSupabase = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            order: () => ({
+              limit: (fetchLimit: number) => {
+                assert.ok(fetchLimit >= 15, "Should fetch larger candidate pool before slicing");
+                return Promise.resolve({ data: mockMatches, error: null });
+              },
+            }),
+          }),
+        }),
+      }),
+    } as unknown as never;
+
+    const results = await getTopMatches(mockSupabase, "user-123", 5);
+    // Even though first 5 in DB are expired, the user gets all 5 active opportunities!
+    assert.equal(results.length, 5);
+    for (const opp of results) {
+      assert.equal(opp.deadline, "2027-01-01T00:00:00Z");
+    }
+  });
+});
+
+describe("Harden Account Deletion Verification & Error Inspection", () => {
+  it("never reports success if any storage, table, or auth deletion fails", async () => {
+    // 1. Storage failure returns success: false
+    const storageFailAdmin = {
+      storage: {
+        from: () => ({
+          list: async () => ({ data: null, error: { message: "Storage permission denied" } }),
+          remove: async () => ({ data: [], error: null }),
+        }),
+      },
+    } as unknown as never;
+    const res1 = await deleteUserAccount("user-1", storageFailAdmin);
+    assert.equal(res1.success, false);
+    assert.match(res1.error ?? "", /Failed to remove avatar storage files/);
+
+    // 2. Database table deletion error returns success: false
+    const dbFailAdmin = {
+      storage: {
+        from: () => ({
+          list: async () => ({ data: [], error: null }),
+          remove: async () => ({ data: [], error: null }),
+        }),
+      },
+      from: (table: string) => ({
+        delete: () => ({
+          eq: async () => {
+            if (table === "profiles") {
+              return { error: { message: "Foreign key constraint failed" } };
+            }
+            return { error: null };
+          },
+        }),
+      }),
+    } as unknown as never;
+    const res2 = await deleteUserAccount("user-2", dbFailAdmin);
+    assert.equal(res2.success, false);
+    assert.match(res2.error ?? "", /Failed to delete from profiles/);
+
+    // 3. Auth deletion failure returns success: false
+    const authFailAdmin = {
+      storage: {
+        from: () => ({
+          list: async () => ({ data: [], error: null }),
+          remove: async () => ({ data: [], error: null }),
+        }),
+      },
+      from: () => ({
+        delete: () => ({
+          eq: async () => ({ error: null }),
+        }),
+      }),
+      auth: {
+        admin: {
+          deleteUser: async () => ({ error: { message: "User not found in auth" } }),
+        },
+      },
+    } as unknown as never;
+    const res3 = await deleteUserAccount("user-3", authFailAdmin);
+    assert.equal(res3.success, false);
+    assert.match(res3.error ?? "", /User not found in auth/);
+
+    // 4. Residual record verification: returns success: false if rows remain
+    const residualAdmin = {
+      storage: {
+        from: () => ({
+          list: async () => ({ data: [], error: null }),
+          remove: async () => ({ data: [], error: null }),
+        }),
+      },
+      from: (table: string) => ({
+        delete: () => ({
+          eq: async () => ({ error: null }),
+        }),
+        select: () => ({
+          eq: () => ({
+            limit: async () => {
+              if (table === "saved_opportunities") {
+                return { data: [{ user_id: "user-4" }], error: null }; // residual row
+              }
+              return { data: [], error: null };
+            },
+            maybeSingle: async () => ({ data: null, error: null }),
+          }),
+        }),
+      }),
+      auth: {
+        admin: {
+          deleteUser: async () => ({ error: null }),
+          getUserById: async () => ({ data: { user: null } }),
+        },
+      },
+    } as unknown as never;
+    const res4 = await deleteUserAccount("user-4", residualAdmin);
+    assert.equal(res4.success, false);
+    assert.match(res4.error ?? "", /Residual records remained in saved_opportunities/);
   });
 });

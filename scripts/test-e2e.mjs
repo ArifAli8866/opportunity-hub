@@ -23,13 +23,13 @@ const SUPABASE_URL = "http://127.0.0.1:54321";
 const CRON_SECRET = "local-cron-secret-opportunity-hub";
 
 async function detectBaseUrl() {
-  for (const port of [3001, 3000, 3002]) {
+  for (const port of [3000, 3001, 3002]) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/`, { method: "HEAD" });
-      if (res.ok) return `http://127.0.0.1:${port}`;
+      if (res.ok || res.status === 200 || res.status === 307 || res.status === 308) return `http://127.0.0.1:${port}`;
     } catch {}
   }
-  return "http://127.0.0.1:3001";
+  return null;
 }
 
 const CATEGORIES = [
@@ -43,6 +43,29 @@ const CATEGORIES = [
 
 async function runTests() {
   let spawnedBackend = null;
+  let spawnedFrontend = null;
+
+  const cleanup = () => {
+    if (spawnedBackend) {
+      try { spawnedBackend.kill("SIGTERM"); } catch {}
+      spawnedBackend = null;
+    }
+    if (spawnedFrontend) {
+      try { spawnedFrontend.kill("SIGTERM"); } catch {}
+      spawnedFrontend = null;
+    }
+  };
+
+  process.on("exit", cleanup);
+  process.on("SIGINT", () => { cleanup(); process.exit(130); });
+  process.on("SIGTERM", () => { cleanup(); process.exit(143); });
+  process.on("uncaughtException", (err) => {
+    console.error("Uncaught exception in E2E runner:", err);
+    cleanup();
+    process.exit(1);
+  });
+
+  // 1. Ensure backend local Supabase emulator is running
   try {
     await fetch(`${SUPABASE_URL}/rest/v1/opportunities?limit=1`);
   } catch {
@@ -51,7 +74,7 @@ async function runTests() {
       cwd: ROOT_DIR,
       stdio: "ignore",
     });
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 30; i++) {
       await new Promise((r) => setTimeout(r, 200));
       try {
         await fetch(`${SUPABASE_URL}/rest/v1/opportunities?limit=1`);
@@ -60,7 +83,47 @@ async function runTests() {
     }
   }
 
-  const BASE_URL = await detectBaseUrl();
+  // 2. Ensure database is seeded with initial opportunities
+  try {
+    const checkRes = await fetch(`${SUPABASE_URL}/rest/v1/opportunities?limit=1`, {
+      headers: { apikey: "local-anon-key-opportunity-hub-development" },
+    });
+    const checkRows = await checkRes.json();
+    if (!Array.isArray(checkRows) || checkRows.length === 0) {
+      console.log("🌱 Local database empty, running scripts/seed-opportunities.mjs...");
+      await new Promise((resolve, reject) => {
+        const seeder = spawn("node", ["scripts/seed-opportunities.mjs"], {
+          cwd: ROOT_DIR,
+          stdio: "inherit",
+        });
+        seeder.on("exit", (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(`Seeder failed with exit code ${code}`));
+        });
+      });
+      console.log("🌱 Local database seeded.");
+    }
+  } catch (err) {
+    console.warn("Could not verify or run seeder:", err.message);
+  }
+
+  // 3. Ensure frontend dev server is running
+  let BASE_URL = await detectBaseUrl();
+  if (!BASE_URL) {
+    console.log("⚡ Frontend server not running, starting Next.js dev server on port 3000...");
+    spawnedFrontend = spawn("npx", ["next", "dev", "-p", "3000"], {
+      cwd: ROOT_DIR,
+      stdio: "ignore",
+    });
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      BASE_URL = await detectBaseUrl();
+      if (BASE_URL) break;
+    }
+  }
+  if (!BASE_URL) {
+    BASE_URL = "http://127.0.0.1:3000";
+  }
   console.log(`🌐 Testing against Frontend: ${BASE_URL}`);
   console.log("=================================================");
   console.log("🧪 RUNNING END-TO-END OPPORTUNITY FINDER TESTS");
@@ -342,11 +405,7 @@ Experience:
     assert("Account Deletion Flow", false, err.message);
   }
 
-  if (spawnedBackend) {
-    try {
-      spawnedBackend.kill();
-    } catch {}
-  }
+  cleanup();
 
   console.log("\n=================================================");
   const total = results.length;

@@ -177,7 +177,7 @@ export async function deleteUserAccount(
     };
   }
 
-  // 5. Active Verification: Confirm profile row and auth user are verified deleted
+  // 5. Active Verification: Confirm profile row, related tables, and auth user are verified deleted
   try {
     const { data: profileCheck, error: profileErr } = await admin
       .from("profiles")
@@ -203,6 +203,34 @@ export async function deleteUserAccount(
         clearedStorageFiles,
         error: "Profile record still exists after deletion attempt",
       };
+    }
+
+    for (const table of ["saved_opportunities", "user_matches", "notifications", "ai_insights"]) {
+      const q = admin.from(table).select("user_id").eq("user_id", userId);
+      const qAny = q as unknown as {
+        limit?: (n: number) => Promise<{ data: unknown[] | null; error: { message: string } | null }>;
+      };
+      if (typeof qAny.limit === "function") {
+        const checkRes = await qAny.limit(1);
+        if (checkRes.error) {
+          console.error(`[account-delete] Verification query failed on ${table} for ${userId}:`, checkRes.error);
+          return {
+            success: false,
+            userId,
+            clearedStorageFiles,
+            error: `Could not verify ${table} deletion: ${checkRes.error.message}`,
+          };
+        }
+        if (checkRes.data && (checkRes.data as unknown[]).length > 0) {
+          console.error(`[account-delete] Verification failed: residual rows in ${table} for ${userId}`);
+          return {
+            success: false,
+            userId,
+            clearedStorageFiles,
+            error: `Residual records remained in ${table} after deletion attempt`,
+          };
+        }
+      }
     }
 
     const { data: userCheck } = await admin.auth.admin.getUserById(userId);

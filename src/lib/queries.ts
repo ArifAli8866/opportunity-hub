@@ -213,12 +213,16 @@ export async function listCategory(
 
 /** Stored matches (computed at onboarding / sync) joined with listings. */
 export async function getTopMatches(supabase: SupabaseClient, userId: string, limit = 60, profile?: Profile) {
+  // Rather than querying `.limit(limit)` directly on the database (which prematurely clips
+  // rows before in-memory filtering for expired, stale, invalid URL, or eligibility),
+  // we fetch a sufficiently large pool, filter active opportunities first, and then return the top `limit` items.
+  const fetchLimit = Math.max(limit * 3, 300);
   const { data, error } = await supabase
     .from("user_matches")
     .select(`score, reasons, opportunity:opportunities(${LISTING_COLUMNS})`)
     .eq("user_id", userId)
     .order("score", { ascending: false })
-    .limit(limit);
+    .limit(fetchLimit);
   if (error) throw error;
   const allowedSet = profile ? new Set(getAllowedCategories(profile.preferred_categories)) : null;
   const evaluate = profile ? buildMatcher(profile) : null;
@@ -245,5 +249,5 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
   if (evaluate) {
     items.sort((a, b) => b.score - a.score);
   }
-  return items;
+  return items.slice(0, limit);
 }

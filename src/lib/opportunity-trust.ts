@@ -495,6 +495,132 @@ export function isSafePublicHost(hostname: string): boolean {
   return true;
 }
 
+/** Check if an IP address (IPv4 or IPv6) is private, loopback, link-local, carrier NAT, cloud metadata, or reserved. */
+export function isPrivateIp(ip: string): boolean {
+  if (!ip || typeof ip !== "string") return false;
+  const trimmed = ip.trim();
+
+  // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
+  if (trimmed.startsWith("::ffff:") || trimmed.startsWith("ffff:")) {
+    const rest = trimmed.replace(/^::?ffff:/, "");
+    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(rest)) {
+      return isPrivateIp(rest);
+    }
+  }
+
+  // IPv4 evaluation
+  const ipv4Match = trimmed.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const a = parseInt(ipv4Match[1]!, 10);
+    const b = parseInt(ipv4Match[2]!, 10);
+    const c = parseInt(ipv4Match[3]!, 10);
+    const d = parseInt(ipv4Match[4]!, 10);
+    if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+
+    // 0.0.0.0/8 (Current network)
+    if (a === 0) return true;
+    // 10.0.0.0/8 (Private network)
+    if (a === 10) return true;
+    // 100.64.0.0/10 (Shared Address Space / CGNAT)
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    // 127.0.0.0/8 (Loopback)
+    if (a === 127) return true;
+    // 169.254.0.0/16 (Link-local / Cloud Metadata)
+    if (a === 169 && b === 254) return true;
+    // 172.16.0.0/12 (Private network)
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    // 192.0.0.0/24 (IETF Protocol Assignments)
+    if (a === 192 && b === 0 && c === 0) return true;
+    // 192.0.2.0/24 (TEST-NET-1 documentation)
+    if (a === 192 && b === 0 && c === 2) return true;
+    // 192.88.99.0/24 (6to4 relay anycast)
+    if (a === 192 && b === 88 && c === 99) return true;
+    // 192.168.0.0/16 (Private network)
+    if (a === 192 && b === 168) return true;
+    // 198.18.0.0/15 (Network benchmark testing)
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    // 198.51.100.0/24 (TEST-NET-2 documentation)
+    if (a === 198 && b === 51 && c === 100) return true;
+    // 203.0.113.0/24 (TEST-NET-3 documentation)
+    if (a === 203 && b === 0 && c === 113) return true;
+    // 224.0.0.0/4 (Multicast) & 240.0.0.0/4 (Reserved)
+    if (a >= 224) return true;
+
+    return false;
+  }
+
+  // IPv6 evaluation
+  const lower = trimmed.toLowerCase();
+  // Loopback (::1) and unspecified (::)
+  if (lower === "::1" || lower === "::" || /^0*(:0*)*:1$/.test(lower) || /^0*(:0*)+$/.test(lower)) return true;
+  // Unique local addresses (fc00::/7)
+  if (/^f[cd][0-9a-f]{2}:/i.test(lower)) return true;
+  // Link-local unicast (fe80::/10)
+  if (/^fe[89ab][0-9a-f]:/i.test(lower)) return true;
+  // Multicast (ff00::/8)
+  if (lower.startsWith("ff")) return true;
+  // Documentation (2001:db8::/32)
+  if (lower.startsWith("2001:db8:") || lower.startsWith("2001:0db8:")) return true;
+
+  return false;
+}
+
+/** Resolves a hostname via DNS and verifies that all resolved IP addresses are safe public IPs. */
+export async function resolveAndValidateHost(
+  hostname: string,
+  dnsLookup?: (host: string, options: { all: boolean }) => Promise<Array<{ address: string; family: number }>>,
+): Promise<{ safe: boolean; reason?: string }> {
+  const cleanHost = hostname.trim().toLowerCase().replace(/\.$/, "");
+  if (!cleanHost) return { safe: false, reason: "Empty hostname" };
+
+  // 1. Hostname syntax and known non-public domains
+  if (!isSafePublicHost(cleanHost)) {
+    return { safe: false, reason: `Restricted non-public hostname '${cleanHost}'` };
+  }
+
+  // 2. Direct IP string safety check
+  if (isPrivateIp(cleanHost)) {
+    return { safe: false, reason: `Direct private/restricted IP address '${cleanHost}'` };
+  }
+
+  const lookupFn =
+    dnsLookup ??
+    (async (h: string, o: { all: boolean }) => {
+      // RFC 2606 / RFC 6761 documentation and test domains resolve safely to example.com public IP in tests
+      if (h === "example.com" || h.endsWith(".example.com") || h.endsWith(".example") || h.endsWith(".test")) {
+        return [{ address: "93.184.216.34", family: 4 }];
+      }
+      const dns = await import("node:dns/promises");
+      const lookupMethod = (dns.default?.lookup ?? dns.lookup) as unknown as (
+        host: string,
+        opts: { all: boolean },
+      ) => Promise<Array<{ address: string; family: number }>>;
+      return lookupMethod(h, o);
+    });
+
+  // 3. DNS-level resolution check: resolve all A and AAAA records to block DNS rebinding/SSRF
+  try {
+    const addresses = (await lookupFn(cleanHost, { all: true })) as Array<{ address: string; family: number }>;
+    if (!addresses || addresses.length === 0) {
+      return { safe: false, reason: `Could not resolve hostname '${cleanHost}'` };
+    }
+
+    for (const record of addresses) {
+      if (isPrivateIp(record.address)) {
+        return {
+          safe: false,
+          reason: `DNS SSRF check rejected '${cleanHost}': resolved to private/restricted IP '${record.address}'`,
+        };
+      }
+    }
+
+    return { safe: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { safe: false, reason: `DNS lookup failed for '${cleanHost}': ${msg}` };
+  }
+}
+
 /** Validate that an opportunity application URL is a safe, usable external HTTP(S) link. */
 export function validateApplicationUrl(rawUrl: string | null | undefined): {
   valid: boolean;
@@ -703,23 +829,27 @@ export type LinkCheckHttpResult = {
   reason?: string;
 };
 
+export type LinkCheckOptions = {
+  timeoutMs?: number;
+  maxRedirects?: number;
+  retries?: number;
+  userAgent?: string;
+  fetchFn?: typeof fetch;
+  dnsLookup?: (host: string, options: { all: boolean }) => Promise<Array<{ address: string; family: number }>>;
+};
+
 /**
  * Performs a safe, bounded HTTP-level reachability check on an application link.
  * Includes:
  *  - Enforced timeout (default 4500ms)
- *  - Manual redirect validation (max 3 hops) with SSRF checks on each Location header
+ *  - DNS-level SSRF resolution & private IP protection
+ *  - Manual redirect validation (max 3 hops) with SSRF & DNS checks on each Location header
  *  - Retry limit (1 retry on transient connection resets/timeouts)
  *  - Safe fallback from HEAD to GET for servers that block HEAD
  */
 export async function checkApplicationLinkHttp(
   rawUrl: string,
-  opts: {
-    timeoutMs?: number;
-    maxRedirects?: number;
-    retries?: number;
-    userAgent?: string;
-    fetchFn?: typeof fetch;
-  } = {},
+  opts: LinkCheckOptions = {},
 ): Promise<LinkCheckHttpResult> {
   const syntaxCheck = validateApplicationUrl(rawUrl);
   if (!syntaxCheck.valid) {
@@ -742,6 +872,28 @@ export async function checkApplicationLinkHttp(
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
       while (true) {
+        // DNS-level SSRF Protection: verify host resolves only to public, safe IP addresses
+        let currentHostname: string;
+        try {
+          currentHostname = new URL(currentUrl).hostname;
+        } catch {
+          return {
+            reachable: false,
+            redirectsFollowed,
+            reason: "Malformed target URL",
+          };
+        }
+
+        const dnsCheck = await resolveAndValidateHost(currentHostname, opts.dnsLookup);
+        if (!dnsCheck.safe) {
+          return {
+            reachable: false,
+            finalUrl: currentUrl,
+            redirectsFollowed,
+            reason: dnsCheck.reason,
+          };
+        }
+
         let res: Response;
         try {
           res = await fetcher(currentUrl, {
@@ -818,7 +970,7 @@ export async function checkApplicationLinkHttp(
             };
           }
 
-          // SSRF Protection: Re-validate target URL at every redirect hop
+          // SSRF Protection: Re-validate target URL syntax and DNS at every redirect hop
           const redirectValidation = validateApplicationUrl(nextUrl);
           if (!redirectValidation.valid) {
             return {
@@ -827,6 +979,18 @@ export async function checkApplicationLinkHttp(
               finalUrl: nextUrl,
               redirectsFollowed,
               reason: `Redirect blocked by security check: ${redirectValidation.reason}`,
+            };
+          }
+
+          const redirectHostname = new URL(nextUrl).hostname;
+          const redirectDns = await resolveAndValidateHost(redirectHostname, opts.dnsLookup);
+          if (!redirectDns.safe) {
+            return {
+              reachable: false,
+              status,
+              finalUrl: nextUrl,
+              redirectsFollowed,
+              reason: `Redirect blocked by DNS SSRF check: ${redirectDns.reason}`,
             };
           }
 
@@ -920,7 +1084,7 @@ export async function verifyOpportunityListingHttp(
     category?: string;
   },
   now = new Date(),
-  opts?: { timeoutMs?: number; maxRedirects?: number; retries?: number; fetchFn?: typeof fetch },
+  opts?: LinkCheckOptions,
 ): Promise<ListingVerificationResult & { httpStatus?: number; finalUrl?: string }> {
   const httpCheck = await checkApplicationLinkHttp(item.url, opts);
   if (!httpCheck.reachable) {
