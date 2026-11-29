@@ -172,7 +172,7 @@ export function SignupForm() {
           </div>
         )}
         {errors.form && (
-          <p id="auth-form-error" tabIndex={-1} role="alert" className="rounded-xl outline-none border border-danger/30 bg-danger/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-danger">
+          <p id="auth-form-error" tabIndex={-1} role="alert" className="rounded-xl outline-none border border-danger/30 bg-danger/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-danger max-lg:text-[14px] break-words">
             {errors.form}
           </p>
         )}
@@ -194,7 +194,7 @@ export function SignupForm() {
             </li>
           ))}
         </ul>
-        <p className="text-center text-[13px] leading-relaxed text-fg-muted">
+        <p className="text-center text-[13px] leading-relaxed text-fg-muted max-lg:text-[14px]">
           By creating an account you agree to our{" "}
           <Link href="/terms" className="rounded font-medium text-fg underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
             Terms

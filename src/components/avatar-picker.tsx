@@ -149,7 +149,7 @@ export function AvatarPicker({
         aria-label="Avatar"
         className={cn(
           dense
-            ? "grid grid-cols-5 gap-x-3 gap-y-3"
+            ? "grid max-w-[26rem] grid-cols-5 gap-x-3 gap-y-3"
             : cn("grid gap-x-3 gap-y-4", compact ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-5 sm:grid-cols-9"),
         )}
       >

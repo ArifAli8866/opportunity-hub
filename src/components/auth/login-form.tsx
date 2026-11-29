@@ -148,7 +148,7 @@ export function LoginForm() {
             type="button"
             onClick={onReset}
             disabled={resetting || loading}
-            className="rounded px-1 py-2 text-[13px] font-medium text-accent-ink underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+            className="rounded px-1 py-2 text-[13px] max-lg:-my-1.5 max-lg:inline-flex max-lg:min-h-11 max-lg:items-center max-lg:text-[14px] font-medium text-accent-ink underline-offset-4 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
           >
             {resetting ? "Sending reset link…" : "Forgot password?"}
           </button>
@@ -165,7 +165,7 @@ export function LoginForm() {
           />
         </Field>
         {errors.form && (
-          <p id="auth-form-error" tabIndex={-1} role="alert" className="rounded-xl outline-none border border-danger/30 bg-danger/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-danger">
+          <p id="auth-form-error" tabIndex={-1} role="alert" className="rounded-xl outline-none border border-danger/30 bg-danger/8 px-3.5 py-2.5 text-[13px] leading-relaxed text-danger max-lg:text-[14px] break-words">
             {errors.form}
           </p>
         )}

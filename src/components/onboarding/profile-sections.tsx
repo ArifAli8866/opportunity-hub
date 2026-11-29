@@ -125,7 +125,7 @@ export function AboutSection({
             )}
           >
             <p className="font-medium capitalize">{t}</p>
-            <p className="mt-0.5 text-xs text-fg-muted">
+            <p className="mt-0.5 text-xs text-fg-muted max-lg:text-[13px]">
               {t === "student" ? "Internships, scholarships, contests" : "Jobs, research, upskilling"}
             </p>
           </button>
@@ -227,7 +227,7 @@ export function SkillsSection({ draft, set }: SectionProps) {
               <button
                 type="button"
                 onClick={() => set({ goals: "" })}
-                className="rounded-lg px-2 py-0.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                className="rounded-lg px-2 py-0.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg max-lg:min-h-10 max-lg:px-3"
               >
                 Clear goal
               </button>
@@ -390,7 +390,7 @@ export function CategoriesSection({
                   {isRec && (
                     <span
                       className={cn(
-                        "rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide",
+                        "rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide max-lg:text-xs",
                         on
                           ? "bg-surface/85 text-accent-ink ring-1 ring-accent/25"
                           : "bg-accent-soft/70 text-accent-ink",

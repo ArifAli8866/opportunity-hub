@@ -62,7 +62,7 @@ export function SignupStrip({ total }: { total: number | null }) {
           </p>
         </div>
 
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row lg:mt-0 lg:shrink-0">
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row max-lg:justify-center lg:mt-0 lg:shrink-0">
           <div className="grid grid-cols-2 gap-3 sm:w-[19rem]">
             <OAuth provider="google" loading={loading} onClick={continueWith} />
             <OAuth provider="github" loading={loading} onClick={continueWith} />

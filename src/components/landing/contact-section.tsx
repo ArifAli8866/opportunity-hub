@@ -125,7 +125,7 @@ function SimpleContactForm() {
             <button
               type="button"
               onClick={() => setState("idle")}
-              className="mt-5 inline-flex h-10 items-center rounded-xl border border-border px-4 text-sm font-medium transition-colors hover:bg-surface-2"
+              className="mt-5 inline-flex h-10 max-lg:h-11 items-center rounded-xl border border-border px-4 text-sm font-medium transition-colors hover:bg-surface-2"
             >
               Send another message
             </button>
@@ -155,7 +155,7 @@ function SimpleContactForm() {
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <a
                 href={prepared.mailtoHref}
-                className="inline-flex h-10 items-center gap-2 rounded-xl bg-fg px-4 text-xs font-semibold text-bg transition-transform active:scale-[0.98]"
+                className="inline-flex h-10 max-lg:h-11 items-center gap-2 rounded-xl bg-fg px-4 text-xs font-semibold text-bg transition-transform active:scale-[0.98]"
               >
                 <EnvelopeSimple size={15} weight="bold" />
                 Open email app
@@ -163,7 +163,7 @@ function SimpleContactForm() {
               <button
                 type="button"
                 onClick={copyPrepared}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
+                className="inline-flex h-10 max-lg:h-11 items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 text-xs font-medium text-fg transition-colors hover:bg-surface-2"
               >
                 {copied ? <Check size={14} weight="bold" className="text-accent-ink" /> : <Copy size={14} />}
                 {copied ? "Copied" : "Copy"}
@@ -210,7 +210,7 @@ function SimpleContactForm() {
                 rows={4}
                 maxLength={3000}
                 placeholder="Tell us what you have in mind…"
-                className="min-h-[96px] w-full flex-1 resize-none rounded-xl border border-border bg-surface px-3.5 py-3 text-sm leading-relaxed outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15"
+                className="min-h-[96px] w-full flex-1 resize-none rounded-xl border border-border bg-surface px-3.5 py-3 text-sm max-lg:text-base leading-relaxed outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15"
               />
             </label>
 
@@ -316,7 +316,7 @@ function Field({
         placeholder={placeholder}
         autoComplete={autoComplete}
         maxLength={200}
-        className="h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15"
+        className="h-11 w-full rounded-xl border border-border bg-surface px-3.5 text-sm max-lg:text-base outline-none transition-[border-color,box-shadow] placeholder:text-fg-subtle focus:border-accent focus:ring-4 focus:ring-accent/15"
       />
     </label>
   );

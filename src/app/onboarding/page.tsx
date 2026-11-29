@@ -30,7 +30,7 @@ export default async function OnboardingPage() {
             </Link>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-sm:gap-2">
           {user ? (
             <form action="/auth/signout" method="post">
               <button className="text-sm font-medium text-fg-muted transition-colors hover:text-fg">
@@ -38,15 +38,16 @@ export default async function OnboardingPage() {
               </button>
             </form>
           ) : (
-            <div className="flex items-center gap-3 text-sm">
-              <Link href="/login?next=/onboarding" className="font-medium text-fg-muted transition-colors hover:text-fg">
+            <div className="flex items-center gap-3 text-sm max-sm:gap-1">
+              <Link href="/login?next=/onboarding" className="whitespace-nowrap font-medium text-fg-muted transition-colors hover:text-fg max-sm:inline-flex max-sm:min-h-10 max-sm:items-center max-sm:px-2">
                 Sign in
               </Link>
               <Link
                 href="/signup?next=/onboarding"
-                className="rounded-xl bg-accent px-3 py-1.5 font-medium text-accent-fg shadow-xs transition-opacity hover:opacity-90"
+                className="whitespace-nowrap rounded-xl bg-accent px-3 py-1.5 font-medium text-accent-fg shadow-xs transition-opacity hover:opacity-90 max-sm:py-2.5"
               >
-                Create account
+                <span className="max-[380px]:hidden">Create account</span>
+                <span className="min-[381px]:hidden">Sign up</span>
               </Link>
             </div>
           )}
@@ -56,17 +57,17 @@ export default async function OnboardingPage() {
 
       {!user && (
         <div className="border-b border-accent/20 bg-accent-soft/40 px-4 py-2">
-          <div className="mx-auto flex max-w-[820px] items-center justify-between gap-3 text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-fg">
-              <Sparkle size={14} className="text-accent" weight="fill" />
+          <div className="mx-auto flex max-w-[820px] items-center justify-between gap-x-3 gap-y-0.5 text-xs max-sm:flex-col max-sm:items-start">
+            <span className="flex items-start gap-1.5 font-medium text-fg sm:items-center">
+              <Sparkle size={14} className="mt-px shrink-0 text-accent sm:mt-0" weight="fill" />
               Preview mode — You can test and explore the onboarding flow.
             </span>
-            <div className="flex items-center gap-2">
-              <Link href="/login?next=/onboarding" className="font-semibold text-accent-ink hover:underline">
+            <div className="flex items-center gap-2 whitespace-nowrap max-sm:pl-5">
+              <Link href="/login?next=/onboarding" className="font-semibold text-accent-ink hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">
                 Sign in
               </Link>
               <span className="text-fg-subtle">or</span>
-              <Link href="/signup?next=/onboarding" className="font-semibold text-accent-ink hover:underline">
+              <Link href="/signup?next=/onboarding" className="font-semibold text-accent-ink hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">
                 Sign up to save
               </Link>
             </div>

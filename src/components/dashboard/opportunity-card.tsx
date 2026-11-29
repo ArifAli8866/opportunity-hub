@@ -209,21 +209,21 @@ export function OpportunityCard({
       layout
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ type: "spring", stiffness: 140, damping: 20, delay: Math.min(index, 12) * 0.03 }}
-      className="group relative isolate flex flex-col overflow-hidden rounded-[1.5rem] border border-border bg-surface px-4 pb-4 pt-12 shadow-[0_1px_2px_oklch(0.2_0.01_260/0.05),0_10px_24px_-18px_oklch(0.2_0.01_260/0.22)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-accent/55 hover:shadow-[0_4px_10px_oklch(0.2_0.01_260/0.07),0_20px_38px_-18px_oklch(0.2_0.01_260/0.32)] dark:shadow-[0_1px_2px_oklch(0_0_0/0.35),0_12px_28px_-18px_oklch(0_0_0/0.7)] dark:hover:shadow-[0_4px_10px_oklch(0_0_0/0.45),0_22px_42px_-18px_oklch(0_0_0/0.82)] sm:px-5 sm:pb-5"
+      transition={{ type: "spring", stiffness: 160, damping: 22, delay: Math.min(index, 12) * 0.03 }}
+      className="group relative isolate flex flex-col overflow-hidden rounded-[1.35rem] border border-border/80 bg-surface px-4 pb-4 pt-12 max-lg:pt-14 shadow-[0_1px_3px_rgba(0,0,0,0.03),0_6px_18px_-6px_rgba(0,0,0,0.05)] transition-[border-color,box-shadow,transform] duration-250 ease-out hover:-translate-y-1 hover:border-accent/40 hover:shadow-[0_12px_32px_-10px_rgba(0,0,0,0.09),0_0_0_1px_color-mix(in_oklch,var(--accent)_35%,transparent)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.5),0_12px_28px_-12px_rgba(0,0,0,0.8)] dark:hover:shadow-[0_16px_36px_-12px_rgba(0,0,0,0.9),0_0_0_1px_color-mix(in_oklch,var(--accent)_45%,transparent)] sm:px-5 sm:pb-5"
     >
       {/* Subtle shading */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-20 bg-[radial-gradient(130%_85%_at_100%_0%,color-mix(in_oklch,var(--accent)_9%,transparent),transparent_62%)] opacity-90 transition-opacity duration-500 group-hover:opacity-100 dark:bg-[radial-gradient(130%_85%_at_100%_0%,color-mix(in_oklch,var(--accent)_12%,transparent),transparent_62%)]"
+        className="pointer-events-none absolute inset-0 -z-20 bg-[radial-gradient(130%_85%_at_100%_0%,color-mix(in_oklch,var(--accent)_8%,transparent),transparent_62%)] opacity-80 transition-opacity duration-500 group-hover:opacity-100 dark:bg-[radial-gradient(130%_85%_at_100%_0%,color-mix(in_oklch,var(--accent)_14%,transparent),transparent_62%)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-20 bg-[linear-gradient(to_bottom,transparent_35%,oklch(0.15_0.01_260/0.035))] dark:bg-[linear-gradient(to_bottom,transparent_35%,oklch(0_0_0/0.22))]"
+        className="pointer-events-none absolute inset-0 -z-20 bg-[linear-gradient(to_bottom,transparent_35%,oklch(0.12_0.008_145/0.02))] dark:bg-[linear-gradient(to_bottom,transparent_35%,oklch(0_0_0/0.25))]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-8 top-4 -z-10 w-[200px] text-fg opacity-[0.09] transition-[color,opacity] duration-500 ease-out [mask-image:radial-gradient(circle_at_85%_25%,#000_40%,transparent_78%)] group-hover:text-accent group-hover:opacity-[0.2] dark:opacity-[0.12] dark:group-hover:opacity-[0.26]"
+        className="pointer-events-none absolute -right-8 top-4 -z-10 w-[200px] text-fg opacity-[0.07] transition-[color,opacity] duration-500 ease-out [mask-image:radial-gradient(circle_at_85%_25%,#000_40%,transparent_78%)] group-hover:text-accent group-hover:opacity-[0.22] dark:opacity-[0.10] dark:group-hover:opacity-[0.28]"
       >
         <CategoryArt category={kind} />
       </div>
@@ -232,12 +232,12 @@ export function OpportunityCard({
       <Link
         href={`/dashboard/${opp.category}`}
         title={`Browse all in ${CATEGORY_META[opp.category].label}`}
-        className="absolute left-4 top-3 z-10 inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-accent/25 bg-accent-soft/75 py-1 pl-2 pr-3 text-[11.5px] leading-none text-accent-ink transition-colors hover:border-accent hover:bg-accent-soft sm:left-5"
+        className="absolute left-4 top-3.5 max-lg:top-3 z-10 inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 backdrop-blur-md py-1 max-lg:min-h-9 pl-2.5 pr-3 text-[11px] max-lg:text-xs leading-none text-fg-muted shadow-2xs transition-all hover:border-accent/40 hover:bg-accent-soft hover:text-accent-ink sm:left-5"
       >
         <CategoryIcon category={opp.category} weight="bold" className="size-3.5 shrink-0 text-accent-ink" />
-        <span className="font-semibold tracking-tight">{CATEGORY_META[opp.category].label}</span>
-        <span aria-hidden="true" className="text-accent-ink/50">·</span>
-        <span className="truncate font-medium text-fg-muted">{CATEGORY_META[kind].tagline}</span>
+        <span className="font-semibold tracking-tight text-fg">{CATEGORY_META[opp.category].label}</span>
+        <span aria-hidden="true" className="text-border-strong">·</span>
+        <span className="truncate font-medium text-fg-subtle">{CATEGORY_META[kind].tagline}</span>
       </Link>
 
       {/* Title & match score (primary click opens Opportunity Details sheet, NOT chatbot) */}
@@ -275,25 +275,25 @@ export function OpportunityCard({
       {/* Location & Eligibility badges */}
       <div className="mt-3 flex min-h-6 flex-wrap items-center gap-1.5">
         {opp.evaluation?.eligibility.status === "eligible" && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/12 px-2 py-0.5 text-[11px] font-medium leading-5 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-medium leading-5 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
             <ShieldCheck size={11} weight="fill" aria-hidden="true" />
             Eligible
           </span>
         )}
         {opp.evaluation?.eligibility.status === "conditional" && (
-          <span className={cn("inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[11px] font-medium leading-5", WARN_INK)}>
+          <span className={cn("inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-medium leading-5", WARN_INK)}>
             <WarningCircle size={11} weight="fill" aria-hidden="true" />
             Check reqs
           </span>
         )}
         {opp.evaluation?.eligibility.status === "ineligible" && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-medium leading-5 text-danger">
+          <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-medium leading-5 text-danger">
             <Prohibit size={11} weight="fill" aria-hidden="true" />
             Not eligible
           </span>
         )}
         {isRestrictedRegion(opp) && opp.evaluation?.eligibility.status !== "ineligible" && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-medium leading-5 text-danger">
+          <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-medium leading-5 text-danger">
             <Prohibit size={11} weight="fill" aria-hidden="true" />
             Restricted region
           </span>
@@ -304,7 +304,7 @@ export function OpportunityCard({
             onClick={() => setMapOpen(true)}
             title="See venue on map and get directions"
             aria-label={`View map for ${opp.location}`}
-            className="group/loc relative z-10 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] font-medium leading-5 text-accent-ink ring-1 ring-transparent transition-[box-shadow,transform] hover:ring-accent/40 active:scale-[0.97]"
+            className="group/loc relative z-10 inline-flex items-center gap-1 max-lg:min-h-9 max-lg:px-3 whitespace-nowrap rounded-full bg-accent-soft px-2 py-0.5 text-[11.5px] max-lg:text-xs font-medium leading-5 text-accent-ink ring-1 ring-transparent transition-[box-shadow,transform] hover:ring-accent/40 active:scale-[0.97]"
           >
             <MapPin size={11} weight="fill" aria-hidden="true" />
             <span className="underline decoration-accent/40 decoration-dotted underline-offset-2 group-hover/loc:decoration-accent">
@@ -330,7 +330,7 @@ export function OpportunityCard({
               <span
                 key={r}
                 className={cn(
-                  "inline-flex max-w-full items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-medium",
+                  "inline-flex max-w-full items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] max-lg:text-xs font-medium",
                   isBlocker
                     ? "bg-danger/10 text-danger"
                     : isWarn
@@ -358,13 +358,13 @@ export function OpportunityCard({
           <CalendarTile tile={timing.tile} />
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
-              <p className="min-w-0 truncate text-[13.5px] font-semibold leading-5 tracking-tight tabular-nums" title={timing.primary}>
+              <p className="min-w-0 truncate max-lg:whitespace-normal max-lg:[overflow-wrap:anywhere] text-[13.5px] font-semibold leading-5 tracking-tight tabular-nums" title={timing.primary}>
                 {timing.primary}
               </p>
               {timing.tile.kind === "date" && (
                 <span
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[10px] font-medium uppercase leading-4 tracking-wide",
+                    "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-px text-[10px] max-lg:text-xs font-medium uppercase leading-4 tracking-wide",
                     look.pill,
                   )}
                 >
@@ -411,12 +411,12 @@ export function OpportunityCard({
       <div aria-hidden="true" className="min-h-4 flex-1" />
 
       {/* Responsive wrapping action bar: distinct predictable actions, zero overflow at 320px */}
-      <div className="relative z-10 flex flex-wrap items-center gap-1.5 border-t border-border pt-3.5">
+      <div className="relative z-10 flex flex-wrap items-center gap-1.5 border-t border-border/80 pt-3.5 max-sm:grid max-sm:grid-cols-2">
         <button
           type="button"
           onClick={() => setDetailsOpen(true)}
           aria-label={`View details for ${opp.title}`}
-          className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg active:scale-95"
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium max-lg:h-11 max-sm:justify-center text-fg-muted transition-all hover:bg-surface-2 hover:text-fg active:scale-95"
         >
           <Info size={14} aria-hidden="true" />
           <span>Details</span>
@@ -429,8 +429,8 @@ export function OpportunityCard({
           aria-pressed={!!status}
           aria-label={status ? `Remove ${opp.title} from saved` : `Save ${opp.title}`}
           className={cn(
-            "inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors active:scale-95 disabled:opacity-50",
-            status ? "bg-accent-soft text-accent-ink" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
+            "inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium max-lg:h-11 max-sm:justify-center transition-all active:scale-95 disabled:opacity-50",
+            status ? "bg-accent-soft text-accent-ink ring-1 ring-accent/30 font-semibold" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
           )}
         >
           <BookmarkSimple size={14} weight={status ? "fill" : "regular"} aria-hidden="true" />
@@ -444,9 +444,9 @@ export function OpportunityCard({
           aria-pressed={status === "applied"}
           aria-label={status === "applied" ? `Unmark ${opp.title} as applied` : `Mark ${opp.title} as applied`}
           className={cn(
-            "inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors active:scale-95 disabled:opacity-50",
+            "inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium max-lg:h-11 max-sm:justify-center transition-all active:scale-95 disabled:opacity-50",
             status === "applied"
-              ? "bg-emerald-600/12 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+              ? "bg-accent-soft text-accent-ink ring-1 ring-accent/30 font-semibold"
               : "text-fg-muted hover:bg-surface-2 hover:text-fg",
           )}
         >
@@ -458,7 +458,7 @@ export function OpportunityCard({
           type="button"
           onClick={() => openInChatbot()}
           aria-label={`Ask AI about ${opp.title}`}
-          className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-accent-soft/50 hover:text-accent-ink active:scale-95"
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium max-lg:h-11 max-sm:justify-center text-fg-muted transition-all hover:bg-accent-soft/70 hover:text-accent-ink active:scale-95"
         >
           <ChatCircleDots size={14} aria-hidden="true" />
           <span>Ask AI</span>
@@ -469,7 +469,7 @@ export function OpportunityCard({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`${primaryCtaLabel} for ${opp.title} (opens in new tab)`}
-          className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg bg-fg px-3 text-xs font-medium text-bg transition-transform active:scale-95"
+          className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-xl bg-fg px-3.5 text-xs font-semibold max-lg:h-11 max-sm:col-span-2 max-sm:ml-0 max-sm:justify-center text-bg shadow-2xs transition-all hover:opacity-90 active:scale-95"
         >
           {primaryCtaLabel}
           <ArrowSquareOut size={13} aria-hidden="true" />

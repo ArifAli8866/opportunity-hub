@@ -205,7 +205,7 @@ export function NotificationBell({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 400, damping: 30 }}
-            className="absolute right-0 z-40 mt-2 w-[min(360px,calc(100vw-1.5rem))] origin-top-right rounded-2xl border border-border bg-surface shadow-soft outline-none"
+            className="absolute right-0 z-40 mt-2 w-[min(360px,calc(100vw-1.5rem))] origin-top-right max-lg:fixed max-lg:right-3 max-lg:top-full rounded-2xl border border-border/80 bg-surface/95 shadow-xl backdrop-blur-xl outline-none ring-1 ring-border/50"
           >
             <div className="flex items-center justify-between border-b border-border px-4 py-3">
               <p className="text-sm font-medium">
@@ -216,7 +216,7 @@ export function NotificationBell({
                   type="button"
                   disabled={marking}
                   onClick={markAll}
-                  className="rounded-lg px-2 py-1 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-50"
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-50 max-lg:-mr-1 max-lg:min-h-10 max-lg:px-3"
                 >
                   {marking ? "Marking…" : "Mark all read"}
                 </button>
@@ -236,7 +236,7 @@ export function NotificationBell({
                   <button
                     type="button"
                     onClick={() => void fetchNotifications()}
-                    className="mt-2 inline-flex h-8 items-center rounded-lg border border-border px-3 text-xs font-medium text-fg hover:bg-surface-2"
+                    className="mt-2 inline-flex h-8 items-center rounded-lg max-lg:h-10 border border-border px-3 text-xs font-medium text-fg hover:bg-surface-2"
                   >
                     Retry
                   </button>
@@ -255,19 +255,19 @@ export function NotificationBell({
                           void markOne(n);
                           close(false);
                         }}
-                        className="flex items-start gap-3 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-surface-2"
+                        className="flex min-h-11 items-start gap-3 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-surface-2"
                       >
                         <span
                           aria-hidden="true"
                           className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-accent")}
                         />
                         <span className="min-w-0 flex-1">
-                          <span className={cn("line-clamp-1 text-[13px]", n.read_at ? "text-fg-muted" : "font-medium text-fg")}>
+                          <span className={cn("line-clamp-1 text-[13px] max-lg:line-clamp-2 max-lg:text-sm", n.read_at ? "text-fg-muted" : "font-medium text-fg")}>
                             {n.title}
                           </span>
-                          {n.body && <span className="line-clamp-1 text-xs text-fg-subtle">{n.body}</span>}
+                          {n.body && <span className="line-clamp-1 text-xs text-fg-subtle max-lg:line-clamp-2">{n.body}</span>}
                         </span>
-                        <span className="shrink-0 font-mono text-[10px] text-fg-subtle">{timeAgo(n.created_at)}</span>
+                        <span className="shrink-0 font-mono text-[10px] text-fg-subtle max-lg:text-xs">{timeAgo(n.created_at)}</span>
                       </Link>
                     </li>
                   ))}
@@ -278,7 +278,7 @@ export function NotificationBell({
             <Link
               href="/dashboard/notifications"
               onClick={() => close(false)}
-              className="block rounded-b-2xl border-t border-border px-4 py-2.5 text-center text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="block rounded-b-2xl border-t border-border px-4 py-2.5 text-center text-xs max-lg:py-3.5 max-lg:text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               View all notifications
             </Link>

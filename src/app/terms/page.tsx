@@ -10,11 +10,11 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-bg text-fg">
+    <div className="min-h-dvh bg-bg text-fg">
       {/* Header */}
       <header className="border-b border-border bg-surface/80 backdrop-blur sticky top-0 z-30">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 sm:px-6">
-          <Link href="/" className="inline-flex items-center gap-2 text-sm font-medium text-fg-muted hover:text-fg">
+          <Link href="/" className="inline-flex items-center gap-2 text-sm font-medium text-fg-muted hover:text-fg max-lg:-my-3 max-lg:py-3">
             <ArrowLeft size={16} /> Back to Wayfind
           </Link>
           <span className="text-xs font-mono text-fg-subtle">Last Updated: November 2026</span>

@@ -81,7 +81,7 @@ export function NotificationList({ initial }: { initial: Item[] }) {
           {unread ? `${unread} unread` : "All caught up"}
         </p>
         {unread > 0 && (
-          <Button size="sm" variant="outline" loading={markingAll} onClick={() => void mark("all")}>
+          <Button size="sm" variant="outline" className="max-lg:h-10" loading={markingAll} onClick={() => void mark("all")}>
             <Checks size={14} aria-hidden="true" /> Mark all read
           </Button>
         )}
@@ -93,22 +93,22 @@ export function NotificationList({ initial }: { initial: Item[] }) {
         </p>
       )}
 
-      <ul className="divide-y divide-border overflow-hidden rounded-[1.5rem] border border-border bg-surface">
+      <ul className="divide-y divide-border/80 overflow-hidden rounded-[1.5rem] border border-border/80 bg-surface/90 backdrop-blur-md shadow-2xs">
         {items.map((n, i) => {
           const content = (
             <>
               <span
                 aria-hidden="true"
-                className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-border" : "bg-accent")}
+                className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-border" : "bg-accent ring-2 ring-accent/25 animate-pulse")}
               />
               <span className="min-w-0 flex-1 text-left">
-                <span className={cn("block text-sm", n.read_at ? "text-fg-muted" : "font-medium text-fg")}>
+                <span className={cn("block break-words text-sm", n.read_at ? "text-fg-muted" : "font-medium text-fg")}>
                   {!n.read_at && <span className="sr-only">Unread: </span>}
                   {n.title}
                 </span>
-                {n.body && <span className="mt-0.5 block text-xs leading-relaxed text-fg-subtle">{n.body}</span>}
+                {n.body && <span className="mt-0.5 block break-words text-xs leading-relaxed text-fg-subtle max-lg:text-[13px]">{n.body}</span>}
               </span>
-              <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-fg-subtle">
+              <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-fg-subtle max-lg:text-xs">
                 {timeAgo(n.created_at)}
                 {n.url && <ArrowSquareOut size={12} aria-hidden="true" />}
               </span>

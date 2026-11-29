@@ -821,7 +821,7 @@ function StoryStacked({ signedIn, reduced }: { signedIn: boolean; reduced: boole
         ref={listRef}
         onScroll={onScroll}
         aria-label="How it works, swipe to see each step"
-        className="mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-pl-5 px-5 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] max-md:-mx-5 md:mt-12 md:grid md:snap-none md:grid-cols-2 md:gap-x-8 md:gap-y-14 md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden"
+        className="mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-pl-5 px-5 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] max-md:-mx-5 max-md:items-start md:mt-12 md:grid md:snap-none md:grid-cols-2 md:gap-x-8 md:gap-y-14 md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden"
       >
         {STEPS.map((s, i) => (
           <StackedStep key={s.tab} i={i} step={s} reduced={reduced} />

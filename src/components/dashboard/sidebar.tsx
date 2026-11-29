@@ -107,8 +107,8 @@ function ActivePill({ id, subtle = false }: { id: string; subtle?: boolean }) {
       className={cn(
         "absolute inset-0 rounded-xl",
         subtle
-          ? "bg-accent-soft/75"
-          : "bg-surface-2 shadow-[0_1px_2px_oklch(0.2_0.01_260/0.06)] ring-1 ring-border",
+          ? "bg-accent-soft text-accent-ink ring-1 ring-accent/25"
+          : "bg-accent-soft/85 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-accent/30",
       )}
     />
   );
@@ -118,7 +118,7 @@ function Badge({ n, dot = false }: { n: number; dot?: boolean }) {
   if (!n) return null;
   if (dot) return <span aria-hidden="true" className="absolute right-2 top-2 size-2 rounded-full bg-accent ring-2 ring-surface" />;
   return (
-    <span className="relative rounded-full bg-accent px-1.5 font-mono text-[10px] font-semibold leading-[18px] text-accent-fg">
+    <span className="relative rounded-full bg-accent px-1.5 font-mono text-[10px] font-semibold leading-[18px] text-accent-fg max-lg:text-xs">
       {n > 99 ? "99+" : n}
     </span>
   );
@@ -137,7 +137,7 @@ function SectionLabel({
     <p
       className={cn(
         "uppercase tracking-[0.11em] text-fg-subtle",
-        compact ? "mb-1 px-2.5 text-[10px] font-medium opacity-80" : "mb-2 text-[11px] font-medium",
+        compact ? "mb-1 px-2.5 text-xs font-medium" : "mb-2 text-[11px] font-medium",
         !compact && (collapsed ? "text-center" : "px-3"),
       )}
     >
@@ -179,15 +179,13 @@ function MainLinks({
             className={cn(
               "relative flex items-center rounded-xl transition-colors",
               compact
-                ? "h-9 gap-2.5 px-2.5 text-[13.5px]"
+                ? "h-11 gap-2.5 px-2.5 text-[15px]"
                 : collapsed
                   ? "h-11 justify-center text-[15px]"
                   : "h-11 gap-3 px-3 text-[15px]",
               active
-                ? compact
-                  ? "font-medium text-accent-ink"
-                  : "font-medium text-fg"
-                : "font-normal text-fg-muted hover:text-fg",
+                ? "font-semibold text-accent-ink"
+                : "font-medium text-fg-muted hover:text-fg",
             )}
           >
             {active && <ActivePill id={pillId} subtle={compact} />}
@@ -227,7 +225,7 @@ function ExploreTree({
         aria-controls={listId}
         className={cn(
           "relative flex w-full items-center rounded-xl transition-colors",
-          compact ? "h-9 gap-2.5 px-2.5 text-[13.5px]" : "h-11 gap-3 px-3 text-[15px]",
+          compact ? "h-11 gap-2.5 px-2.5 text-[15px]" : "h-11 gap-3 px-3 text-[15px]",
           inExplore ? "font-medium text-fg" : "font-normal text-fg-muted hover:text-fg",
         )}
       >
@@ -271,12 +269,10 @@ function ExploreTree({
                     aria-current={active ? "page" : undefined}
                     className={cn(
                       "relative flex items-center rounded-xl transition-colors",
-                      compact ? "h-[34px] gap-2 px-2.5 text-[12.5px]" : "h-10 gap-2.5 px-3 text-[13.5px]",
+                      compact ? "h-11 gap-2.5 px-2.5 text-sm" : "h-10 gap-2.5 px-3 text-[13.5px]",
                       active
-                        ? compact
-                          ? "font-medium text-accent-ink"
-                          : "font-medium text-fg"
-                        : "font-normal text-fg-muted hover:text-fg",
+                        ? "font-semibold text-accent-ink"
+                        : "font-medium text-fg-muted hover:text-fg",
                     )}
                   >
                     {/* elbow from the trunk */}
@@ -364,7 +360,7 @@ function ExploreRail({
                     onClick={() => setOpen(false)}
                     className={cn(
                       "relative flex h-9 items-center gap-2.5 rounded-xl px-3 text-[13.5px] transition-colors",
-                      active ? "bg-surface-2 font-medium text-fg ring-1 ring-border" : "text-fg-muted hover:text-fg",
+                      active ? "bg-accent-soft font-semibold text-accent-ink ring-1 ring-accent/30" : "text-fg-muted hover:text-fg",
                     )}
                   >
                     <span className="opacity-80" aria-hidden="true">{c.icon}</span>
@@ -430,10 +426,10 @@ function ProfileCard({
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1 text-left leading-tight">
-              <span className={cn("block truncate text-fg", compact ? "text-[13px] font-medium" : "text-[15px] font-medium")}>
+              <span className={cn("block truncate text-fg", compact ? "text-sm font-medium" : "text-[15px] font-medium")}>
                 {user.name}
               </span>
-              <span className={cn("mt-0.5 block uppercase tracking-[0.09em] text-fg-subtle", compact ? "text-[10px]" : "text-[11px]")}>
+              <span className={cn("mt-0.5 inline-block uppercase tracking-[0.1em] font-semibold text-accent-ink", compact ? "text-xs" : "text-[11px]")}>
                 {user.plan} plan
               </span>
             </span>
@@ -455,8 +451,8 @@ function ProfileCard({
               exit={{ opacity: 0, y: 6, scale: 0.98 }}
               transition={{ type: "spring", stiffness: 420, damping: 32 }}
               className={cn(
-                "absolute z-50 grid w-52 gap-0.5 rounded-2xl bg-surface p-1.5 shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border",
-                collapsed ? "bottom-0 left-full ml-3" : "bottom-full left-0 mb-2",
+                "absolute z-50 grid gap-0.5 rounded-2xl bg-surface p-1.5 shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] ring-1 ring-border",
+                collapsed ? "bottom-0 left-full ml-3 w-52" : compact ? "bottom-full left-0 mb-2 w-full" : "bottom-full left-0 mb-2 w-52",
               )}
             >
               <Link
@@ -466,7 +462,7 @@ function ProfileCard({
                   setOpen(false);
                   onNavigate?.();
                 }}
-                className="flex h-10 items-center gap-2.5 rounded-xl px-3 text-sm text-fg-muted hover:bg-surface-2 hover:text-fg"
+                className={cn("flex items-center gap-2.5 rounded-xl px-3 text-sm text-fg-muted hover:bg-surface-2 hover:text-fg", compact ? "h-11" : "h-10")}
               >
                 <UserCircle size={18} aria-hidden="true" /> Profile
               </Link>
@@ -474,7 +470,7 @@ function ProfileCard({
                 <button
                   type="submit"
                   role="menuitem"
-                  className="flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-sm text-fg-muted hover:bg-surface-2 hover:text-fg"
+                  className={cn("flex w-full items-center gap-2.5 rounded-xl px-3 text-sm text-fg-muted hover:bg-surface-2 hover:text-fg", compact ? "h-11" : "h-10")}
                 >
                   <SignOut size={18} aria-hidden="true" /> Sign out
                 </button>
@@ -597,6 +593,14 @@ export function MobileNav({
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
 
+  // Close when the route changes by any means (links, back/forward).
+  const pathname = usePathname();
+  const [prevPath, setPrevPath] = useState(pathname);
+  if (prevPath !== pathname) {
+    setPrevPath(pathname);
+    if (open) setOpen(false);
+  }
+
   useDialog({
     open,
     onClose: close,
@@ -641,21 +645,21 @@ export function MobileNav({
                   animate={{ x: 0 }}
                   exit={{ x: "-100%" }}
                   transition={{ type: "spring", stiffness: 300, damping: 32 }}
-                  className="absolute inset-y-0 left-0 flex w-[clamp(212px,58vw,248px)] flex-col border-r border-border bg-surface text-fg shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] outline-none"
+                  className="absolute inset-y-0 left-0 flex w-[min(85vw,300px)] flex-col border-r border-border bg-surface text-fg shadow-[0_24px_60px_-20px_oklch(0.2_0.02_260/0.35)] outline-none"
                 >
-                  <div className="flex h-14 shrink-0 items-center justify-between border-b border-border px-3.5">
-                    <Link href="/dashboard" onClick={close} className="flex items-center gap-2">
+                  <div className="flex h-16 shrink-0 items-center justify-between border-b border-border px-3.5">
+                    <Link href="/dashboard" onClick={close} className="flex h-11 items-center gap-2">
                       <LogoMark className="size-7 rounded-[0.55rem] ring-1 ring-border" />
-                      <span className="text-[15px] font-medium tracking-tight">{SITE.name}</span>
+                      <span className="text-[17px] font-semibold tracking-tight">{SITE.name}</span>
                     </Link>
                     <button
                       ref={closeBtnRef}
                       type="button"
                       onClick={close}
                       aria-label="Close navigation menu"
-                      className="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                      className="grid size-11 place-items-center rounded-xl text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                     >
-                      <X size={16} />
+                      <X size={18} />
                     </button>
                   </div>
                   <nav aria-label="Dashboard navigation" className="mt-3 min-h-0 flex-1 overflow-y-auto px-2.5">

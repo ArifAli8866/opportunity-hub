@@ -141,7 +141,7 @@ function Row({ label, items, reverse, live, speed }: { label: string; items: Sou
   return (
     // min-w-0: the marquee track is thousands of px wide; without it the grid item stretches to fit it.
     <div className="min-w-0">
-      <p className="mb-0.5 text-center text-[11px] font-medium uppercase tracking-[0.16em] text-fg-subtle">{label}</p>
+      <p className="mb-0.5 text-center text-[11px] max-lg:text-xs font-medium uppercase tracking-[0.16em] text-fg-subtle">{label}</p>
       <div className="overflow-hidden py-3 [mask-image:linear-gradient(to_right,transparent,black_10%,black_90%,transparent)]">
         <InfiniteSlider gap={44} reverse={reverse} speed={speed} speedOnHover={14}>
           {items.map((s) => (
@@ -170,7 +170,7 @@ export function SourcesSection() {
         className="pointer-events-none absolute -top-1/3 left-1/2 -z-10 h-[110vmin] w-[110vmin] -translate-x-1/2 rounded-b-full bg-[radial-gradient(ellipse_at_center,var(--accent-soft),transparent_55%)] opacity-80 blur-[30px]"
       />
 
-      <div className="mx-auto flex max-w-4xl flex-col items-center text-center">
+      <div className="mx-auto flex max-w-4xl flex-col items-center px-5 text-center sm:px-8 lg:px-0">
         <Reveal>
           <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium tracking-wide text-fg-muted shadow-[0_1px_2px_oklch(0.2_0.01_260/0.04)]">
             <span className="size-1.5 rounded-full bg-accent" />

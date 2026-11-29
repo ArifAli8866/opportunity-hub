@@ -14,7 +14,7 @@ export function LogoMark({ className }: { className?: string }) {
 
 export function Logo({ href = "/", className }: { href?: string; className?: string }) {
   return (
-    <Link href={href} className={cn("flex items-center gap-2 font-semibold tracking-tight", className)}>
+    <Link href={href} className={cn("flex items-center gap-2 font-semibold tracking-tight max-lg:-my-2 max-lg:py-2", className)}>
       <LogoMark />
       <span className="text-[17px]">{SITE.name}</span>
     </Link>

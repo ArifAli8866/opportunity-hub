@@ -324,3 +324,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .onb-type .text-\[11px\] { font-size: 13px; }
 .onb-type .h-7 { height: 2.25rem; }
 .onb-type .h-8 { height: 2.5rem; }
+
+/* Phones and tablets: iOS zooms the page when a focused field is under 16px, so the Goals textarea matches the inputs. */
+@media (max-width: 1023px) {
+  .onb-type textarea, .onb-type textarea.text-sm { font-size: 16px; }
+  .onb-type .h-7 { height: 2.5rem; }
+}

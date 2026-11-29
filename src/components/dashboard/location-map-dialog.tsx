@@ -290,7 +290,7 @@ export function LocationMapDialog({
             type="button"
             onClick={onClose}
             aria-label="Close location map"
-            className="grid size-10 shrink-0 place-items-center rounded-xl text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            className="grid size-10 shrink-0 place-items-center rounded-xl text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg max-lg:size-11"
           >
             <X size={18} />
           </button>
@@ -300,7 +300,7 @@ export function LocationMapDialog({
         <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Map */}
         <div className="relative mx-3 h-[clamp(180px,38dvh,380px)] overflow-hidden rounded-[1.25rem] border border-border bg-surface-2 sm:mx-4">
-          <div ref={mapEl} className="absolute inset-0" />
+          <div ref={mapEl} className="absolute inset-0 touch-none" />
           {phase === "ready" && route && (
             <div className="absolute left-3 top-3 z-[500] flex rounded-xl border border-border bg-surface/95 p-0.5 shadow-[var(--shadow)] backdrop-blur" role="tablist" aria-label="Map view">
               {(["venue", "route"] as const).map((v) => (
@@ -310,7 +310,7 @@ export function LocationMapDialog({
                   role="tab"
                   aria-selected={view === v}
                   onClick={() => flyTo(v)}
-                  className={`h-8 rounded-[10px] px-3 text-xs font-semibold transition-colors ${view === v ? "bg-fg text-bg" : "text-fg-muted hover:text-fg"}`}
+                  className={`h-8 max-lg:h-10 rounded-[10px] px-3 text-xs font-semibold transition-colors ${view === v ? "bg-fg text-bg" : "text-fg-muted hover:text-fg"}`}
                 >
                   {v === "venue" ? "Venue" : "Route"}
                 </button>
@@ -356,7 +356,7 @@ export function LocationMapDialog({
                   cachedUser = null;
                   setAttempt((n) => n + 1);
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-sm font-medium"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-sm font-medium max-lg:h-11"
               >
                 <CrosshairSimple size={15} /> Use my location
               </button>

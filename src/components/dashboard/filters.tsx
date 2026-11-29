@@ -8,6 +8,7 @@ import {
   GlobeHemisphereWest,
   MagnifyingGlass,
   MapPin,
+  SlidersHorizontal,
   ShieldCheck,
   Target,
   Trophy,
@@ -83,6 +84,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
   const urlQ = params.get("q") ?? "";
   const [prevUrlQ, setPrevUrlQ] = useState(urlQ);
   const [q, setQ] = useState(urlQ);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Sync local input when URL changes externally (e.g. header search or Clear all)
   if (prevUrlQ !== urlQ) {
@@ -185,16 +187,18 @@ export function Filters({ category, total }: { category?: Category; total: numbe
     });
   }
 
+  const filterCount = [mode, strong, eligible, contextualActive, local].filter(Boolean).length;
+
   const clearAll = () => {
     setQ("");
     start(() => router.push(path, { scroll: false }));
   };
 
   return (
-    <div className="@container grid gap-3 rounded-2xl border border-border bg-surface p-3.5 shadow-xs sm:p-4">
+    <div className="@container grid gap-3 rounded-2xl border border-border/80 bg-surface/90 backdrop-blur-md p-3.5 shadow-2xs sm:p-4">
       {/* Top row: Search input + Sort selector + Results count */}
       <div className="flex flex-col gap-2.5 @[56rem]:flex-row @[56rem]:items-center">
-        <div className="flex h-10 w-full min-w-0 shrink-0 items-center gap-2 rounded-xl border border-border bg-bg-subtle px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:bg-surface focus-within:ring-2 focus-within:ring-accent/20 @[56rem]:w-auto @[56rem]:flex-1 @[56rem]:shrink">
+        <div className="flex h-10 w-full min-w-0 shrink-0 items-center gap-2 max-lg:h-12 rounded-xl border border-border/80 bg-bg-subtle/80 px-3.5 transition-[border-color,box-shadow,background-color] focus-within:border-accent focus-within:bg-surface focus-within:ring-2 focus-within:ring-accent/20 @[56rem]:w-auto @[56rem]:flex-1 @[56rem]:shrink">
           <MagnifyingGlass size={15} className="shrink-0 text-fg-subtle" aria-hidden="true" />
           <input
             type="search"
@@ -203,7 +207,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
             onChange={(e) => setQ(e.target.value)}
             aria-label="Filter listings by title, organization, skills, or location"
             placeholder="Search by title, company, skill, or city…"
-            className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+            className="h-full min-w-0 flex-1 bg-transparent text-sm max-lg:text-base text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
           {pending && (
             <span
@@ -219,7 +223,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
                 update({ q: null });
               }}
               aria-label="Clear search"
-              className="grid size-6 shrink-0 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
+              className="grid size-6 shrink-0 place-items-center rounded-md max-lg:size-9 text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
             >
               <X size={13} weight="bold" />
             </button>
@@ -227,7 +231,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 @[56rem]:justify-end">
-          <div role="group" aria-label="Sort listings" className="flex rounded-xl border border-border bg-bg-subtle p-0.5">
+          <div role="group" aria-label="Sort listings" className="flex rounded-xl border border-border/80 bg-bg-subtle/80 p-0.5">
             {SORTS.map((s) => (
               <button
                 key={s.v}
@@ -235,8 +239,8 @@ export function Filters({ category, total }: { category?: Category; total: numbe
                 aria-pressed={sort === s.v}
                 onClick={() => update({ sort: s.v === "match" ? null : s.v })}
                 className={cn(
-                  "h-8 rounded-[10px] px-2.5 text-xs font-medium transition-colors sm:px-3",
-                  sort === s.v ? "bg-fg text-bg shadow-xs" : "text-fg-muted hover:text-fg",
+                  "h-8 rounded-[10px] px-2.5 text-xs font-semibold transition-all active:scale-95 max-lg:h-10 sm:px-3",
+                  sort === s.v ? "bg-fg text-bg shadow-2xs" : "text-fg-muted hover:text-fg",
                 )}
               >
                 {s.label}
@@ -244,9 +248,31 @@ export function Filters({ category, total }: { category?: Category; total: numbe
             ))}
           </div>
 
+          <button
+            type="button"
+            data-filters-toggle="true"
+            onClick={() => setFiltersOpen((o) => !o)}
+            aria-expanded={filtersOpen}
+            aria-controls="filter-pills"
+            className={cn(
+              "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-all active:scale-95 lg:hidden",
+              filtersOpen || filterCount > 0
+                ? "border-accent/40 bg-accent-soft text-accent-ink"
+                : "border-border/80 bg-bg-subtle/70 text-fg-muted",
+            )}
+          >
+            <SlidersHorizontal size={14} weight="bold" aria-hidden="true" />
+            Filters
+            {filterCount > 0 && (
+              <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1.5 font-mono text-xs leading-5 tabular-nums text-accent-fg">
+                {filterCount}
+              </span>
+            )}
+          </button>
+
           <span
             aria-live="polite"
-            className="inline-flex h-9 items-center rounded-xl bg-accent-soft/60 px-3 font-mono text-xs font-semibold tabular-nums text-accent-ink"
+            className="inline-flex h-9 items-center rounded-xl bg-accent-soft px-3 font-mono text-xs font-bold tabular-nums text-accent-ink ring-1 ring-accent/25"
           >
             {total.toLocaleString()} {total === 1 ? "listing" : "listings"}
           </span>
@@ -254,8 +280,8 @@ export function Filters({ category, total }: { category?: Category; total: numbe
       </div>
 
       {/* Second row: Quick human-understandable filter pills */}
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2.5">
-        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+      <div id="filter-pills" className={cn("flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2.5", !filtersOpen && "max-lg:hidden")}>
+        <span className="mr-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle max-lg:hidden">
           Filter:
         </span>
 
@@ -265,10 +291,10 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           onClick={() => toggleMode("remote")}
           aria-pressed={mode === "remote"}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95 max-lg:h-10",
             mode === "remote"
-              ? "border-accent bg-accent-soft text-accent-ink"
-              : "border-border bg-bg-subtle/60 text-fg-muted hover:border-border-strong hover:text-fg",
+              ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+              : "border-border/80 bg-bg-subtle/70 text-fg-muted hover:border-border-strong hover:text-fg",
           )}
         >
           <GlobeHemisphereWest size={13} weight="duotone" aria-hidden="true" />
@@ -281,10 +307,10 @@ export function Filters({ category, total }: { category?: Category; total: numbe
             onClick={() => toggleMode("onsite")}
             aria-pressed={mode === "onsite"}
             className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+              "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95 max-lg:h-10",
               mode === "onsite"
-                ? "border-accent bg-accent-soft text-accent-ink"
-                : "border-border bg-bg-subtle/60 text-fg-muted hover:border-border-strong hover:text-fg",
+                ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+                : "border-border/80 bg-bg-subtle/70 text-fg-muted hover:border-border-strong hover:text-fg",
             )}
           >
             <Buildings size={13} weight="duotone" aria-hidden="true" />
@@ -298,10 +324,10 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           onClick={() => toggleFlag("strong")}
           aria-pressed={strong}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95 max-lg:h-10",
             strong
-              ? "border-accent bg-accent-soft text-accent-ink"
-              : "border-border bg-bg-subtle/60 text-fg-muted hover:border-border-strong hover:text-fg",
+              ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+              : "border-border/80 bg-bg-subtle/70 text-fg-muted hover:border-border-strong hover:text-fg",
           )}
         >
           <Target size={13} weight="duotone" aria-hidden="true" />
@@ -313,10 +339,10 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           onClick={() => toggleFlag("eligible")}
           aria-pressed={eligible}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95 max-lg:h-10",
             eligible
-              ? "border-accent bg-accent-soft text-accent-ink"
-              : "border-border bg-bg-subtle/60 text-fg-muted hover:border-border-strong hover:text-fg",
+              ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+              : "border-border/80 bg-bg-subtle/70 text-fg-muted hover:border-border-strong hover:text-fg",
           )}
         >
           <ShieldCheck size={13} weight="duotone" aria-hidden="true" />
@@ -329,10 +355,10 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           onClick={() => toggleFlag(contextual.param)}
           aria-pressed={contextualActive}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95 max-lg:h-10",
             contextualActive
-              ? "border-accent bg-accent-soft text-accent-ink"
-              : "border-border bg-bg-subtle/60 text-fg-muted hover:border-border-strong hover:text-fg",
+              ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+              : "border-border/80 bg-bg-subtle/70 text-fg-muted hover:border-border-strong hover:text-fg",
           )}
         >
           <ContextualIcon size={13} weight="duotone" aria-hidden="true" />
@@ -345,10 +371,10 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           onClick={() => toggleFlag("local")}
           aria-pressed={local}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+            "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-all active:scale-95 max-lg:h-10",
             local
-              ? "border-accent bg-accent-soft text-accent-ink"
-              : "border-border bg-bg-subtle/60 text-fg-muted hover:border-border-strong hover:text-fg",
+              ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+              : "border-border/80 bg-bg-subtle/70 text-fg-muted hover:border-border-strong hover:text-fg",
           )}
         >
           <MapPin size={13} weight="duotone" aria-hidden="true" />
@@ -359,7 +385,7 @@ export function Filters({ category, total }: { category?: Category; total: numbe
           <button
             type="button"
             onClick={clearAll}
-            className="ml-auto inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/10"
+            className="ml-auto inline-flex h-8 items-center gap-1 rounded-xl px-2.5 max-lg:h-10 text-xs font-semibold text-danger transition-colors hover:bg-danger/10"
           >
             <X size={12} weight="bold" aria-hidden="true" />
             <span>Reset filters</span>
@@ -370,19 +396,27 @@ export function Filters({ category, total }: { category?: Category; total: numbe
       {/* Removable active filter chips */}
       {activeChips.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-2.5" aria-label="Active filters">
-          <span className="mr-1 text-[11px] font-medium text-fg-subtle">Active:</span>
+          <span className="mr-1 text-[11px] font-medium text-fg-subtle max-lg:text-xs">Active:</span>
           {activeChips.map((chip) => (
             <button
               key={chip.key}
               type="button"
               onClick={chip.onRemove}
               aria-label={`Remove ${chip.label}`}
-              className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-accent/35 bg-accent-soft/65 pl-2.5 pr-2 text-xs font-medium text-accent-ink transition-colors hover:bg-accent-soft"
+              className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-accent/35 bg-accent-soft/65 pl-2.5 pr-2 text-xs max-lg:h-9 max-lg:pl-3 max-lg:pr-2.5 font-medium text-accent-ink transition-colors hover:bg-accent-soft"
             >
               <span className="truncate">{chip.label}</span>
               <X size={11} weight="bold" aria-hidden="true" className="shrink-0" />
             </button>
           ))}
+          <button
+            type="button"
+            onClick={clearAll}
+            className="ml-auto inline-flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/10 lg:hidden"
+          >
+            <X size={12} weight="bold" aria-hidden="true" />
+            <span>Reset all</span>
+          </button>
         </div>
       )}
     </div>

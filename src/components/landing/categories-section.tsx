@@ -225,7 +225,7 @@ export function CategoriesSection({ counts, total }: { counts: Record<Category, 
                     href={`/dashboard/${cat}`}
                     tabIndex={on ? 0 : -1}
                     onClick={(e) => !on && e.preventDefault()}
-                    className="group mt-3 inline-flex items-center gap-1 text-[13.5px] font-semibold text-accent-ink hover:underline hover:underline-offset-4"
+                    className="group mt-3 inline-flex items-center gap-1 max-lg:-my-2 max-lg:py-2 text-[13.5px] font-semibold text-accent-ink hover:underline hover:underline-offset-4"
                   >
                     Browse {CATEGORY_META[cat].label.toLowerCase()}
                     <ArrowUpRight size={14} weight="bold" className="transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
@@ -237,7 +237,7 @@ export function CategoriesSection({ counts, total }: { counts: Record<Category, 
         </div>
 
         {/* Progress dots */}
-        <div className="mt-2 flex justify-center gap-2" role="tablist" aria-label="Choose a kind">
+        <div className="mt-2 flex justify-center gap-2 max-lg:gap-0 max-lg:-mt-1" role="tablist" aria-label="Choose a kind">
           {ITEMS.map(({ cat }, i) => {
             const on = i === active;
             return (
@@ -248,7 +248,7 @@ export function CategoriesSection({ counts, total }: { counts: Record<Category, 
                 aria-selected={on}
                 aria-label={CATEGORY_META[cat].label}
                 onClick={() => setActive(i)}
-                className="group grid h-6 place-items-center"
+                className="group grid h-6 place-items-center max-lg:h-11 max-lg:px-1.5"
               >
                 <span className={cn("relative block h-1.5 overflow-hidden rounded-full transition-[width,background-color] duration-300", on ? "w-10 bg-border-strong" : "w-1.5 bg-border-strong group-hover:bg-fg-subtle")}>
                   {on && running && (

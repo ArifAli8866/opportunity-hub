@@ -28,27 +28,27 @@ function formatIso(iso: string | null | undefined): string {
 function StatusBadge({ status }: { status: SourceHealthMetric["status"] }) {
   if (status === "healthy") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
         <CheckCircle size={12} weight="fill" /> Healthy
       </span>
     );
   }
   if (status === "degraded") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-semibold text-danger">
+      <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-semibold text-danger">
         <XCircle size={12} weight="fill" /> Degraded
       </span>
     );
   }
   if (status === "stale") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[11px] font-semibold text-warn">
+      <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-semibold text-warn">
         <Warning size={12} weight="fill" /> Stale (&gt;48h)
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-surface-raised px-2 py-0.5 text-[11px] font-semibold text-fg-subtle">
+    <span className="inline-flex items-center gap-1 rounded-full bg-surface-raised px-2 py-0.5 text-[11px] max-lg:text-xs font-semibold text-fg-subtle">
       <Clock size={12} /> Pending
     </span>
   );
@@ -131,12 +131,12 @@ export default async function AdminHealthDashboard() {
           <div className="flex items-center gap-2">
             <Link
               href="/dashboard"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-fg-subtle hover:bg-surface-raised hover:text-fg"
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border text-fg-subtle lg:size-8 hover:bg-surface-raised hover:text-fg"
               title="Back to portal"
             >
               <ArrowLeft size={16} />
             </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-fg">Data Quality &amp; Source Health</h1>
+            <h1 className="text-xl font-bold tracking-tight text-fg sm:text-2xl">Data Quality &amp; Source Health</h1>
           </div>
           <p className="mt-1 text-sm text-fg-muted">
             Real-time database metrics for ingestion pipelines, Pakistan eligibility coverage, and listings verification.
@@ -197,7 +197,7 @@ export default async function AdminHealthDashboard() {
         <p className="text-xs text-fg-muted">Detailed ingestion status, coverage, and freshness per registered source.</p>
 
         <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-surface">
-          <table className="w-full text-left text-xs">
+          <table className="w-full max-lg:min-w-[720px] text-left text-xs max-lg:[&_td]:whitespace-nowrap max-lg:[&_th]:whitespace-nowrap">
             <thead className="border-b border-border bg-surface-raised/50 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
               <tr>
                 <th className="px-4 py-3">Source</th>
@@ -274,7 +274,7 @@ export default async function AdminHealthDashboard() {
           </div>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-2xl border border-border bg-surface">
-            <table className="w-full text-left text-xs">
+            <table className="w-full max-lg:min-w-[720px] text-left text-xs max-lg:[&_td]:whitespace-nowrap max-lg:[&_th]:whitespace-nowrap">
               <thead className="border-b border-border bg-surface-raised/50 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
                 <tr>
                   <th className="px-4 py-3">Run ID</th>

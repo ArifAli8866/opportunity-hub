@@ -10,6 +10,8 @@ function ThemedToaster() {
     <Toaster
       theme={(resolvedTheme as "light" | "dark") ?? "system"}
       position="bottom-right"
+      // On phones sonner centres toasts at the bottom; lift them clear of sticky save/action bars.
+      mobileOffset={{ bottom: 96 }}
       toastOptions={{ className: "!rounded-xl !border-border !bg-surface !text-fg !shadow-soft" }}
     />
   );

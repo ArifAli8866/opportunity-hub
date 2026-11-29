@@ -85,12 +85,16 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
 
   return (
     <div className="grid gap-6 sm:gap-8">
-      <header className="flex items-start gap-3.5 sm:gap-4">
-        <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink sm:size-12">
-          <CategoryIcon category={category} className="size-6" weight="duotone" />
+      <header className="relative flex flex-col gap-4 rounded-[1.75rem] border border-border/80 bg-surface/90 p-5 backdrop-blur-xl shadow-2xs ring-1 ring-border/50 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 rounded-[1.75rem] bg-[radial-gradient(ellipse_60%_60%_at_0%_0%,oklch(0.55_0.185_148/0.1),transparent_65%)]"
+        />
+        <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink ring-1 ring-accent/25 shadow-2xs sm:size-14">
+          <CategoryIcon category={category} className="size-7" weight="duotone" />
         </span>
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{meta.label}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-fg md:text-3xl">{meta.label}</h1>
           <p className="mt-1 text-sm text-fg-muted">{meta.blurb} Ranked by how well each one fits you.</p>
         </div>
       </header>
@@ -130,7 +134,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
             <Link
               href={pageHref(result.page - 1)}
               scroll
-              className="inline-flex h-9 items-center rounded-xl px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="inline-flex h-9 max-lg:h-11 items-center rounded-xl px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               Previous
             </Link>
@@ -146,7 +150,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
                   aria-current={p === result.page ? "page" : undefined}
                   aria-label={`Page ${p}`}
                   className={cn(
-                    "grid size-9 place-items-center rounded-xl font-mono text-xs tabular-nums transition-colors",
+                    "grid size-9 max-lg:size-11 place-items-center rounded-xl font-mono text-xs tabular-nums transition-colors",
                     p === result.page ? "bg-fg text-bg" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
                   )}
                 >
@@ -158,7 +162,7 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
             <Link
               href={pageHref(result.page + 1)}
               scroll
-              className="inline-flex h-9 items-center rounded-xl px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="inline-flex h-9 max-lg:h-11 items-center rounded-xl px-3 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               Next
             </Link>

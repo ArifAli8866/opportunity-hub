@@ -5,12 +5,12 @@ type Variant = "primary" | "secondary" | "ghost" | "outline" | "accent" | "dange
 type Size = "sm" | "md" | "lg" | "icon";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-fg text-bg hover:bg-fg/90",
-  accent: "bg-accent text-accent-fg hover:brightness-105",
-  secondary: "bg-surface-2 text-fg hover:bg-border/60",
-  outline: "border border-border bg-surface text-fg hover:border-border-strong hover:bg-surface-2",
-  ghost: "text-fg-muted hover:bg-surface-2 hover:text-fg",
-  danger: "bg-danger text-white hover:brightness-110",
+  primary: "bg-fg text-bg hover:opacity-90 shadow-2xs font-semibold",
+  accent: "bg-accent text-accent-fg hover:brightness-105 shadow-2xs font-semibold",
+  secondary: "bg-surface-2 text-fg hover:bg-border/60 font-medium",
+  outline: "border border-border/80 bg-surface text-fg hover:border-accent/40 hover:bg-surface-2 font-medium",
+  ghost: "text-fg-muted hover:bg-surface-2 hover:text-fg font-medium",
+  danger: "bg-danger text-white hover:brightness-110 shadow-2xs font-semibold",
 };
 
 const sizes: Record<Size, string> = {

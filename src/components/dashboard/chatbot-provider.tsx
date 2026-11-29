@@ -431,11 +431,11 @@ export function ChatbotHeaderButton() {
       onClick={openGeneralChat}
       aria-label="Open Wayfind Assistant"
       aria-expanded={isOpen}
-      className="relative inline-flex h-10 items-center gap-1.5 rounded-xl bg-bg-subtle px-2.5 text-[13px] font-medium text-fg ring-1 ring-border transition-colors hover:bg-surface-2 active:scale-[0.98] sm:px-3"
+      className="relative inline-flex h-10 items-center gap-1.5 rounded-xl bg-bg-subtle/80 px-2.5 text-[13px] font-semibold text-fg ring-1 ring-border/80 transition-all hover:bg-surface hover:ring-accent/30 active:scale-95 sm:px-3"
     >
       <Compass size={16} weight="duotone" className="text-accent-ink" aria-hidden="true" />
       <span className="hidden sm:inline">Assistant</span>
-      {activeOpportunity && <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />}
+      {activeOpportunity && <span className="size-1.5 rounded-full bg-accent ring-2 ring-accent/20 animate-pulse" aria-hidden="true" />}
     </button>
   );
 }

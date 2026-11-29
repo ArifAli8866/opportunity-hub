@@ -166,11 +166,11 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
     <div className={cn("mx-auto flex w-full flex-1 flex-col", step === "method" ? "max-w-[1040px]" : "max-w-[1160px]")}>
       {/* Labeled 4-step HCI Stepper (Visibility of System Status) */}
       <div className="mb-6 rounded-2xl border border-border bg-surface/90 px-4 py-3.5 shadow-xs sm:mb-6 sm:px-5 sm:py-3.5">
-        <div className="mb-3 flex items-center justify-between gap-2 text-xs sm:hidden">
+        <div className="mb-3 flex items-center justify-between gap-2 text-[13px] sm:hidden">
           <p className="font-semibold text-fg">
             Step {stepNumber} of {totalSteps} · <span className="font-medium text-fg-muted">{STEP_LABELS[step]}</span>
           </p>
-          <span className="rounded-full bg-accent-soft px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-accent-ink">
+          <span className="rounded-full bg-accent-soft px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-accent-ink">
             {Math.round((stepNumber / totalSteps) * 100)}%
           </span>
         </div>
@@ -192,7 +192,7 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
                     type="button"
                     disabled={saving || analyzingUpload}
                     onClick={() => go(s, -1)}
-                    className="group flex min-w-0 items-center gap-2.5 rounded-lg text-left transition-colors hover:text-fg"
+                    className="group flex min-w-0 items-center gap-2.5 rounded-lg text-left transition-colors hover:text-fg max-lg:min-h-9"
                   >
                     <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent font-mono text-[11px] font-semibold text-accent-fg transition-transform group-hover:scale-105">
                       <Check size={12} weight="bold" aria-hidden="true" />
@@ -310,7 +310,7 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
                   <button
                     type="button"
                     onClick={() => go("about")}
-                    className="min-h-[40px] justify-self-center rounded-xl px-3 text-sm font-medium text-fg-muted transition-colors hover:text-fg"
+                    className="min-h-11 justify-self-center rounded-xl px-3 text-sm font-medium text-fg-muted transition-colors hover:text-fg"
                   >
                     Skip and enter details manually
                   </button>
@@ -354,22 +354,29 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
       </AnimatePresence>
 
       {step !== "method" && (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 sticky bottom-0 z-10 -mx-2 border-t border-border bg-bg/90 px-2 pb-4 pt-4 backdrop-blur-md lg:mt-auto lg:pt-5">
-          <Button variant="ghost" onClick={back} disabled={saving || analyzingUpload}>
+        <div className="sticky bottom-0 z-10 -mx-2 mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-bg/90 max-lg:bg-bg/95 px-2 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur-md [@media(max-height:520px)]:static lg:mt-auto lg:pt-5">
+          <Button variant="ghost" onClick={back} disabled={saving || analyzingUpload} className="max-lg:h-11">
             <ArrowLeft size={15} /> Back
           </Button>
           {step === "categories" ? (
-            <Button onClick={finish} loading={saving} size="lg" className="h-11">
-              {saving ? "Finding your matches…" : "Finish and see matches"}
+            <Button onClick={finish} loading={saving} size="lg" className="h-11 max-sm:flex-1">
+              {saving ? (
+                "Finding your matches…"
+              ) : (
+                <>
+                  <span className="max-[400px]:hidden">Finish and see matches</span>
+                  <span className="min-[401px]:hidden">See my matches</span>
+                </>
+              )}
             </Button>
           ) : step === "upload" ? (
             uploadAnalyzed && !analyzingUpload ? (
-              <Button onClick={() => go("about")} size="lg" className="h-11 px-6">
+              <Button onClick={() => go("about")} size="lg" className="h-11 px-6 max-sm:flex-1 max-sm:px-4">
                 {isNotResume ? "Enter details manually" : "Continue to About you"} <ArrowRight size={15} />
               </Button>
             ) : null
           ) : (
-            <Button onClick={next}>
+            <Button onClick={next} className="max-lg:h-11 max-lg:px-6">
               Continue <ArrowRight size={15} />
             </Button>
           )}
@@ -397,8 +404,8 @@ function UploadHero({ onUpload, onManual }: { onUpload: () => void; onManual: ()
           Upload my CV
           <ArrowRight size={16} weight="bold" aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5" />
         </span>
-        <span className="mt-4 flex items-center justify-center gap-1.5 text-[13px] text-fg-muted">
-          <ShieldCheck size={15} weight="duotone" className="text-accent-ink dark:text-accent" aria-hidden="true" />
+        <span className="mt-4 flex items-start justify-center gap-1.5 text-[13px] text-fg-muted sm:items-center">
+          <ShieldCheck size={15} weight="duotone" className="mt-0.5 shrink-0 text-accent-ink sm:mt-0 dark:text-accent" aria-hidden="true" />
           Read in memory, never stored. You can edit everything before saving.
         </span>
       </button>

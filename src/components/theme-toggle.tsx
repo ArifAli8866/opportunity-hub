@@ -19,7 +19,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
       onClick={() => setTheme(dark ? "light" : "dark")}
       className={cn(
-        "relative grid size-10 place-items-center overflow-hidden rounded-xl border border-border/80 bg-bg-subtle/80 text-fg-muted ring-1 ring-border/80 transition-all hover:bg-surface hover:text-fg hover:ring-accent/30 active:scale-95 shadow-2xs",
+        "relative grid size-10 shrink-0 place-items-center max-lg:size-11 overflow-hidden rounded-xl border border-border/80 bg-bg-subtle/80 text-fg-muted ring-1 ring-border/80 transition-all hover:bg-surface hover:text-fg hover:ring-accent/30 active:scale-95 shadow-2xs",
         className,
       )}
     >

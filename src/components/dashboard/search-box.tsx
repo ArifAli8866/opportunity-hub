@@ -62,7 +62,7 @@ function CategoryDropdown({
         aria-controls={menuId}
         aria-label={`Search category: ${CATEGORY_META[value].label}`}
         className={cn(
-          "inline-flex h-8 max-w-[132px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+          "inline-flex h-8 max-lg:h-9 max-w-[132px] items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
           open ? "bg-accent-soft text-accent-ink" : "bg-surface text-fg-muted ring-1 ring-border/70 hover:text-fg",
         )}
       >
@@ -100,7 +100,7 @@ function CategoryDropdown({
                       btnRef.current?.focus();
                     }}
                     className={cn(
-                      "flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-xs font-medium transition-colors",
+                      "flex h-9 max-lg:h-11 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-xs font-medium transition-colors",
                       selected
                         ? "bg-accent-soft text-accent-ink"
                         : "text-fg-muted hover:bg-surface-2 hover:text-fg",
@@ -176,7 +176,7 @@ export function SearchBox({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder="Search titles, companies, places…"
-        className="h-full min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+        className="h-full min-w-0 flex-1 bg-transparent text-sm max-lg:text-base text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
         aria-label="Search opportunities"
       />
       {q && (
@@ -187,7 +187,7 @@ export function SearchBox({
             inputRef.current?.focus();
           }}
           aria-label="Clear search"
-          className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
+          className="grid size-7 max-lg:size-9 shrink-0 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
         >
           <X size={13} weight="bold" />
         </button>
@@ -263,7 +263,7 @@ export function DashboardHeader({
               aria-controls="mobile-header-search"
               aria-label={mobileSearchOpen ? "Close search" : "Search opportunities"}
               className={cn(
-                "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium ring-1 transition-colors active:scale-95 md:hidden",
+                "inline-flex h-10 max-lg:h-11 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium ring-1 transition-colors active:scale-95 md:hidden",
                 mobileSearchOpen
                   ? "bg-accent-soft text-accent-ink ring-accent/40"
                   : "bg-bg-subtle text-fg-muted ring-border hover:text-fg",

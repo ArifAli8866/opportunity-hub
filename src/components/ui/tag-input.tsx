@@ -68,7 +68,7 @@ export function TagInput({
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-accent-ink transition-colors hover:bg-accent-soft/60"
+                className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-accent-ink transition-colors hover:bg-accent-soft/60 max-lg:h-10 max-lg:px-3"
               >
                 {expanded ? (
                   <>
@@ -87,7 +87,7 @@ export function TagInput({
                 onChange([]);
                 setExpanded(false);
               }}
-              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger"
+              className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-fg-muted transition-colors hover:bg-danger/10 hover:text-danger max-lg:h-10 max-lg:px-3"
             >
               <Trash size={12} weight="duotone" aria-hidden="true" />
               <span>Clear all</span>
@@ -97,7 +97,7 @@ export function TagInput({
       )}
 
       <div
-        className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-xl border border-border bg-surface p-2 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15"
+        className="flex min-h-11 flex-wrap items-center gap-1.5 max-lg:scroll-mb-28 rounded-xl border border-border bg-surface p-2 transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-4 focus-within:ring-accent/15"
         onClick={() => document.getElementById(inputId)?.focus()}
       >
         <AnimatePresence initial={false}>
@@ -109,9 +109,9 @@ export function TagInput({
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.85, opacity: 0 }}
               transition={{ type: "spring", stiffness: 400, damping: 28 }}
-              className="inline-flex items-center gap-1 rounded-lg bg-accent-soft py-1 pl-2.5 pr-1 text-[13px] font-medium text-accent-ink"
+              className="inline-flex max-w-full items-center gap-1 rounded-lg bg-accent-soft py-1 pl-2.5 pr-1 text-[13px] font-medium text-accent-ink max-lg:py-0 max-lg:pr-0.5"
             >
-              <span>{t}</span>
+              <span className="min-w-0 break-words">{t}</span>
               <button
                 type="button"
                 aria-label={`Remove ${t}`}
@@ -119,7 +119,7 @@ export function TagInput({
                   e.stopPropagation();
                   onChange(value.filter((v) => v !== t));
                 }}
-                className="grid size-5 place-items-center rounded-md transition-colors hover:bg-accent/25"
+                className="grid size-5 shrink-0 place-items-center rounded-md transition-colors hover:bg-accent/25 max-lg:size-9"
               >
                 <X size={11} weight="bold" />
               </button>
@@ -134,7 +134,7 @@ export function TagInput({
               e.stopPropagation();
               setExpanded(true);
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-accent/35 bg-surface-2 px-2.5 py-1 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-soft"
+            className="inline-flex items-center gap-1 rounded-lg border border-accent/35 bg-surface-2 px-2.5 py-1 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-soft max-lg:min-h-10"
           >
             +{hiddenCount} more
           </button>
@@ -154,20 +154,21 @@ export function TagInput({
           }}
           onBlur={() => draft.trim() && add(draft)}
           placeholder={value.length ? "Add another…" : placeholder}
-          className="h-8 min-w-36 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-fg-subtle"
+          className="h-8 min-w-36 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-fg-subtle max-lg:h-10 max-lg:text-base"
         />
       </div>
 
       {remaining.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 max-lg:gap-2">
           <span className="mr-1 text-[11px] font-medium text-fg-subtle">Quick add:</span>
-          {remaining.slice(0, 14).map((s) => (
+          {remaining.slice(0, 14).map((s, i) => (
             <button
               key={s}
               type="button"
               onClick={() => add(s)}
               className={cn(
-                "inline-flex items-center gap-1 rounded-lg border border-dashed border-border bg-surface/60 px-2 py-1 text-xs text-fg-muted transition-colors hover:border-accent hover:bg-accent-soft/40 hover:text-accent-ink",
+                "inline-flex items-center gap-1 rounded-lg border border-dashed border-border bg-surface/60 px-2 py-1 text-xs text-fg-muted max-lg:min-h-10 max-lg:px-3 transition-colors hover:border-accent hover:bg-accent-soft/40 hover:text-accent-ink",
+                i >= 8 && "max-lg:hidden",
               )}
             >
               <Plus size={10} weight="bold" />

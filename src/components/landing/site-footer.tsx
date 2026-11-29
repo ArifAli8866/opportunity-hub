@@ -90,15 +90,15 @@ export function SiteFooter() {
             {COLUMNS.map((col) => (
               <nav key={col.title} aria-label={col.title}>
                 <p className="text-[14px] font-medium text-white/45">{col.title}</p>
-                <ul className="mt-5 grid gap-3">
+                <ul className="mt-5 grid gap-3 max-lg:mt-3 max-lg:gap-0">
                   {col.links.map((l) => (
                     <li key={l.label}>
                       {l.href.startsWith("#") ? (
-                        <a href={l.href} className="text-[15px] text-white/90 transition-colors hover:text-accent">
+                        <a href={l.href} className="text-[15px] text-white/90 transition-colors hover:text-accent max-lg:inline-block max-lg:py-3">
                           {l.label}
                         </a>
                       ) : (
-                        <Link href={l.href} className="text-[15px] text-white/90 transition-colors hover:text-accent">
+                        <Link href={l.href} className="text-[15px] text-white/90 transition-colors hover:text-accent max-lg:inline-block max-lg:py-3">
                           {l.label}
                         </Link>
                       )}

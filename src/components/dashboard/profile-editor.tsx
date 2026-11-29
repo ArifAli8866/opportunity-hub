@@ -227,7 +227,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
       </aside>
 
       {/* Sections column */}
-      <div className="grid min-w-0 gap-5">
+      <div className="grid min-w-0 gap-5 max-lg:grid-cols-[minmax(0,1fr)]">
         {/* Mobile/tablet strength summary */}
         <div className="rounded-[22px] bg-surface p-4 shadow-[var(--shadow)] ring-1 ring-border lg:hidden">
           <div className="flex items-baseline justify-between">
@@ -248,7 +248,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
             <button
               type="button"
               onClick={() => jump(missing[0]!.section)}
-              className="mt-2.5 text-left text-xs font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
+              className="-mb-2 mt-1 min-h-10 py-2 text-left text-xs font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
             >
               Next: {missing[0]!.label} ({missing.length} remaining)
             </button>
@@ -274,7 +274,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
                 onClick={() => jump(s.id)}
                 aria-current={on ? "location" : undefined}
                 className={cn(
-                  "inline-flex h-9 flex-auto items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
+                  "inline-flex h-10 flex-auto items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
                   on ? "bg-fg text-bg shadow-xs" : "text-fg-muted hover:bg-surface-2 hover:text-fg",
                 )}
               >
@@ -372,7 +372,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
                   <div className="mt-4 flex flex-wrap items-center gap-2">
                     <Button
                       type="button"
-                      className="bg-danger text-white hover:bg-danger/90"
+                      className="bg-danger text-white hover:bg-danger/90 max-sm:h-auto max-sm:min-h-11 max-sm:w-full max-sm:whitespace-normal max-sm:py-2 max-sm:text-center"
                       onClick={handleDeleteAccount}
                       loading={deleting}
                     >
@@ -466,7 +466,7 @@ function Section({
           {sub && <p className="mt-0.5 text-[13px] text-fg-muted">{sub}</p>}
         </div>
       </div>
-      <div className="mt-6">{children}</div>
+      <div className="mt-6 max-lg:[&_input]:text-base max-lg:[&_textarea]:text-base">{children}</div>
     </section>
   );
 }

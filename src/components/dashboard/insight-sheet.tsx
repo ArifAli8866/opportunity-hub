@@ -121,7 +121,7 @@ export function InsightSheet({
       {open && (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby={headingId}>
           <motion.div
-            className="absolute inset-0 bg-fg/25 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -133,12 +133,12 @@ export function InsightSheet({
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 280, damping: 32 }}
-            className="absolute inset-y-0 right-0 flex h-[100dvh] w-full max-w-lg flex-col border-l border-border bg-bg shadow-soft outline-none"
+            transition={{ type: "spring", stiffness: 320, damping: 34 }}
+            className="absolute inset-y-0 right-0 flex h-[100dvh] w-full max-w-lg flex-col border-l border-border/80 bg-surface shadow-2xl outline-none"
           >
             {/* Header */}
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-5 py-3.5 sm:px-6">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-ink">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/80 bg-surface/90 backdrop-blur-md px-5 py-3.5 max-lg:pt-[max(0.875rem,env(safe-area-inset-top))] sm:px-6">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-xs font-bold text-accent-ink ring-1 ring-accent/25">
                 <CategoryIcon category={kind} className="size-3.5" weight="bold" />
                 {CATEGORY_META[kind].singular}
               </span>
@@ -147,9 +147,9 @@ export function InsightSheet({
                 type="button"
                 onClick={onClose}
                 aria-label="Close opportunity details"
-                className="grid size-9 place-items-center rounded-xl text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                className="grid size-9 place-items-center rounded-xl text-fg-muted transition-all hover:bg-surface-2 hover:text-fg active:scale-95 max-lg:size-11"
               >
-                <X size={18} />
+                <X size={18} weight="bold" />
               </button>
             </div>
 
@@ -172,10 +172,10 @@ export function InsightSheet({
                   <button
                     type="button"
                     onClick={onOpenMap}
-                    className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent-ink ring-1 ring-accent/25 transition-colors hover:ring-accent/60"
+                    className="inline-flex max-w-full items-start gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-left text-xs font-medium text-accent-ink ring-1 ring-accent/25 transition-colors hover:ring-accent/60 max-lg:min-h-9"
                   >
-                    <MapPin size={12} weight="fill" aria-hidden="true" />
-                    <span className="underline decoration-accent/50 decoration-dotted underline-offset-2">{opp.location}</span>
+                    <MapPin size={12} weight="fill" aria-hidden="true" className="mt-0.5 shrink-0" />
+                    <span className="min-w-0 [overflow-wrap:anywhere] underline decoration-accent/50 decoration-dotted underline-offset-2">{opp.location}</span>
                   </button>
                 ) : opp.location ? (
                   <Badge>
@@ -200,7 +200,7 @@ export function InsightSheet({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-semibold">{timing.primary}</p>
-                      <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-fg-muted">
+                      <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11px] max-lg:text-xs font-medium text-fg-muted">
                         {timing.status}
                       </span>
                     </div>
@@ -222,17 +222,17 @@ export function InsightSheet({
                       Eligibility &amp; match breakdown
                     </p>
                     {opp.evaluation.eligibility.status === "eligible" && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/12 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/12 px-2.5 py-0.5 text-[11px] max-lg:text-xs font-semibold text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
                         <ShieldCheck size={12} weight="fill" aria-hidden="true" /> Eligible
                       </span>
                     )}
                     {opp.evaluation.eligibility.status === "conditional" && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2.5 py-0.5 text-[11px] font-semibold text-[color-mix(in_oklch,var(--warn),var(--fg)_35%)]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-warn/12 px-2.5 py-0.5 text-[11px] max-lg:text-xs font-semibold text-[color-mix(in_oklch,var(--warn),var(--fg)_35%)]">
                         <WarningCircle size={12} weight="fill" aria-hidden="true" /> Conditional fit
                       </span>
                     )}
                     {opp.evaluation.eligibility.status === "ineligible" && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2.5 py-0.5 text-[11px] font-semibold text-danger">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-danger/12 px-2.5 py-0.5 text-[11px] max-lg:text-xs font-semibold text-danger">
                         <Prohibit size={12} weight="fill" aria-hidden="true" /> Not eligible
                       </span>
                     )}
@@ -277,7 +277,7 @@ export function InsightSheet({
                       const pct = data.max > 0 ? Math.min(100, Math.round((data.earned / data.max) * 100)) : 0;
                       return (
                         <div key={label} className="grid gap-1">
-                          <div className="flex items-center justify-between text-[11.5px]">
+                          <div className="flex items-center justify-between text-[11.5px] max-lg:text-xs">
                             <span className="text-fg-muted">{label}</span>
                             <span className="font-mono tabular-nums text-fg">
                               {Math.round(data.earned)} / {data.max}
@@ -299,7 +299,7 @@ export function InsightSheet({
                       {opp.evaluation.layers.skills.matchedRequired.map((s) => (
                         <span
                           key={`req-${s}`}
-                          className="rounded-md bg-emerald-600/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                          className="rounded-md bg-emerald-600/12 px-2 py-0.5 text-[11px] max-lg:text-xs font-medium text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
                         >
                           ✓ {s}
                         </span>
@@ -307,7 +307,7 @@ export function InsightSheet({
                       {opp.evaluation.layers.skills.matchedGaps.map((s) => (
                         <span
                           key={`gap-${s}`}
-                          className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-ink"
+                          className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] max-lg:text-xs font-medium text-accent-ink"
                         >
                           + learns {s}
                         </span>
@@ -315,7 +315,7 @@ export function InsightSheet({
                       {opp.evaluation.layers.skills.missingRequired.slice(0, 5).map((s) => (
                         <span
                           key={`miss-${s}`}
-                          className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] text-fg-subtle"
+                          className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] max-lg:text-xs text-fg-subtle"
                         >
                           Missing: {s}
                         </span>
@@ -357,7 +357,7 @@ export function InsightSheet({
                       variant="outline"
                       disabled={loadingCoach}
                       onClick={fetchCourseCoach}
-                      className="h-8 gap-1.5 text-xs font-medium"
+                      className="h-8 gap-1.5 text-xs font-medium max-lg:h-10"
                     >
                       <Sparkle size={13} weight="fill" className={loadingCoach ? "animate-spin" : "text-accent"} />
                       {loadingCoach ? "Analyzing fit…" : "Analyze fit & readiness"}
@@ -525,10 +525,10 @@ export function InsightSheet({
                       </div>
                       {structured.requirements.required_skills.length > 0 && (
                         <div className="mt-3">
-                          <p className="text-[11px] font-medium text-fg-subtle">Required skills</p>
+                          <p className="text-[11px] max-lg:text-xs font-medium text-fg-subtle">Required skills</p>
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {structured.requirements.required_skills.map((s) => (
-                              <span key={s} className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-ink">
+                              <span key={s} className="rounded-md bg-accent-soft px-2 py-0.5 text-[11px] max-lg:text-xs font-medium text-accent-ink">
                                 {s}
                               </span>
                             ))}
@@ -537,10 +537,10 @@ export function InsightSheet({
                       )}
                       {structured.requirements.preferred_skills.length > 0 && (
                         <div className="mt-3">
-                          <p className="text-[11px] font-medium text-fg-subtle">Preferred skills</p>
+                          <p className="text-[11px] max-lg:text-xs font-medium text-fg-subtle">Preferred skills</p>
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {structured.requirements.preferred_skills.map((s) => (
-                              <span key={s} className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] text-fg-muted">
+                              <span key={s} className="rounded-md border border-border bg-bg-subtle px-2 py-0.5 text-[11px] max-lg:text-xs text-fg-muted">
                                 {s}
                               </span>
                             ))}
@@ -587,7 +587,7 @@ export function InsightSheet({
               {opp.tags.length > 0 && (
                 <div className="mt-5 flex flex-wrap gap-1.5" aria-label="Topics and skills">
                   {opp.tags.slice(0, 14).map((t) => (
-                    <span key={t} className="rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] text-fg-muted">
+                    <span key={t} className="rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] max-lg:text-xs text-fg-muted">
                       {t}
                     </span>
                   ))}
@@ -616,6 +616,7 @@ export function InsightSheet({
                   <Button
                     size="sm"
                     variant="accent"
+                    className="max-lg:h-11"
                     onClick={() => {
                       onClose();
                       onAskAI();
@@ -634,7 +635,7 @@ export function InsightSheet({
                         onClose();
                         onAskAI(qText);
                       }}
-                      className="rounded-xl border border-border bg-surface/90 px-3 py-1.5 text-left text-xs font-medium text-fg transition-colors hover:border-accent/50 hover:bg-accent-soft/60 hover:text-accent-ink"
+                      className="rounded-xl border border-border/80 bg-surface px-3 py-1.5 text-left text-xs font-semibold max-lg:min-h-11 max-lg:py-2 text-fg transition-all hover:border-accent/40 hover:bg-accent-soft hover:text-accent-ink active:scale-95"
                     >
                       {qText}
                     </button>
@@ -644,14 +645,14 @@ export function InsightSheet({
             </div>
 
             {/* Footer actions */}
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-bg px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-6">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border/80 bg-surface/90 backdrop-blur-md px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-6">
               <Button
                 variant={status ? "secondary" : "outline"}
                 size="md"
                 disabled={saving}
                 aria-pressed={!!status}
                 onClick={onSaveToggle}
-                className={cn(status && "bg-accent-soft text-accent-ink hover:bg-accent-soft/80")}
+                className={cn("max-lg:h-11 max-sm:flex-1", status && "bg-accent-soft text-accent-ink ring-1 ring-accent/30 font-semibold hover:bg-accent-soft/80")}
               >
                 <BookmarkSimple size={15} weight={status ? "fill" : "regular"} />
                 {status ? "Saved" : "Save"}
@@ -663,8 +664,9 @@ export function InsightSheet({
                 aria-pressed={status === "applied"}
                 onClick={onAppliedToggle}
                 className={cn(
+                  "max-lg:h-11 max-sm:flex-1",
                   status === "applied" &&
-                    "border-emerald-600/30 bg-emerald-600/12 text-emerald-700 hover:bg-emerald-600/18 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300",
+                    "border-accent/40 bg-accent-soft text-accent-ink ring-1 ring-accent/30 font-semibold",
                 )}
               >
                 <CheckCircle size={15} weight={status === "applied" ? "fill" : "regular"} />
@@ -674,7 +676,7 @@ export function InsightSheet({
                 href={opp.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={buttonClass("primary", "md", "ml-auto")}
+                className={buttonClass("primary", "md", "ml-auto active:scale-95 transition-all shadow-2xs font-semibold max-lg:h-11 max-sm:w-full")}
               >
                 {ctaLabel} <ArrowSquareOut size={15} />
               </a>

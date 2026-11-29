@@ -27,11 +27,11 @@ export default function BotPage() {
     <div className="flex min-h-dvh flex-col">
       <SmartHeader className="border-b border-border bg-bg/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Logo />
+          <Logo className="max-lg:py-2" />
           <div className="flex items-center gap-2">
             <Link
               href="/"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-surface px-3 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="inline-flex h-9 items-center gap-1.5 max-lg:h-11 rounded-xl border border-border bg-surface px-3 text-sm font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               <ArrowLeft size={14} aria-hidden="true" />
               <span>Home</span>
@@ -100,11 +100,11 @@ Disallow: /`}
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-6 text-sm">
             <Link
               href="/"
-              className="inline-flex h-10 items-center gap-1.5 font-medium text-accent-ink hover:underline"
+              className="inline-flex h-10 max-lg:h-11 items-center gap-1.5 font-medium text-accent-ink hover:underline"
             >
               <ArrowLeft size={14} aria-hidden="true" /> Back to {SITE.name}
             </Link>
-            <Link href="/#contact" className="inline-flex h-10 items-center font-medium text-fg-muted hover:text-fg">
+            <Link href="/#contact" className="inline-flex h-10 max-lg:h-11 items-center font-medium text-fg-muted hover:text-fg">
               Contact the team
             </Link>
           </div>

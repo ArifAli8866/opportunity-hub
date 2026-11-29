@@ -189,6 +189,34 @@ function usePanelSize() {
   return { panelRef, size, animatingToggle, isExpanded, startResize, onGripKey, toggle, reset };
 }
 
+/**
+ * On phones the on-screen keyboard shrinks only the visual viewport (iOS, and
+ * Chrome by default), so mirror it into CSS vars to keep the composer visible.
+ */
+function useVisualViewportVars(ref: React.RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = ref.current;
+    if (!vv || !el) return;
+    const sync = () => {
+      if (window.innerWidth >= 640) {
+        el.style.removeProperty("--vv-h");
+        el.style.removeProperty("--vv-top");
+        return;
+      }
+      el.style.setProperty("--vv-h", `${Math.round(vv.height)}px`);
+      el.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+    };
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+    };
+  }, [ref]);
+}
+
 /** Clean, XSS-safe Markdown renderer aligned with Wayfind typography tokens. */
 function FormattedMessage({ content, streaming }: { content: string; streaming?: boolean }) {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
@@ -336,7 +364,7 @@ function FormattedMessage({ content, streaming }: { content: string; streaming?:
   }
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
       {blocks}
       {streaming && (
         <span
@@ -360,7 +388,7 @@ function CopyButton({ text }: { text: string }) {
       type="button"
       onClick={copy}
       aria-label={copied ? "Copied response" : "Copy response"}
-      className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] text-fg-subtle opacity-80 transition-colors hover:bg-surface-2 hover:text-fg hover:opacity-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/msg:opacity-100"
+      className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] max-lg:h-10 max-lg:text-xs text-fg-subtle opacity-80 transition-colors hover:bg-surface-2 hover:text-fg hover:opacity-100 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/msg:opacity-100"
     >
       {copied ? <Check size={12} className="text-accent-ink" /> : <Copy size={12} />}
       <span>{copied ? "Copied" : "Copy"}</span>
@@ -411,6 +439,8 @@ function ChatbotWindow({
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pinnedBottomRef = useRef(true);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useVisualViewportVars(rootRef);
 
   const {
     panelRef,
@@ -466,7 +496,13 @@ function ChatbotWindow({
   const showThinking = loading && !streamingId;
 
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby={headingId}>
+    <div
+      ref={rootRef}
+      className="fixed inset-x-0 top-[var(--vv-top,0px)] z-50 h-[var(--vv-h,100dvh)] sm:inset-0 sm:top-0 sm:h-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={headingId}
+    >
       <motion.div
         className="absolute inset-0 bg-black/25 backdrop-blur-[2px] dark:bg-black/50"
         initial={{ opacity: 0 }}
@@ -526,7 +562,7 @@ function ChatbotWindow({
         </div>
 
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/80 px-4 py-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/80 px-4 py-3 max-lg:pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink">
               <Compass size={17} weight="duotone" aria-hidden="true" />
@@ -535,7 +571,7 @@ function ChatbotWindow({
               <h2 id={headingId} className="truncate text-[14px] font-semibold tracking-tight text-fg">
                 Wayfind Assistant
               </h2>
-              <p className="mt-0.5 truncate text-[11px] text-fg-subtle">
+              <p className="mt-0.5 truncate text-[11px] text-fg-subtle max-lg:text-xs">
                 {opportunity ? "Opportunity fit" : "Career assistant"}
               </p>
             </div>
@@ -549,7 +585,7 @@ function ChatbotWindow({
                 disabled={loading}
                 title="Clear conversation"
                 aria-label="Clear conversation"
-                className="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-40"
+                className="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg disabled:opacity-40 max-lg:size-11"
               >
                 <Trash size={15} />
               </button>
@@ -559,7 +595,7 @@ function ChatbotWindow({
               onClick={toggleSize}
               title={isExpanded ? "Compact size" : "Expand"}
               aria-label={isExpanded ? "Back to compact size" : "Expand assistant window"}
-              className="hidden size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg sm:grid"
+              className="hidden size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg max-lg:size-11 sm:grid"
             >
               {isExpanded ? <ArrowsInSimple size={15} /> : <ArrowsOutSimple size={15} />}
             </button>
@@ -567,7 +603,7 @@ function ChatbotWindow({
               type="button"
               onClick={onClose}
               aria-label="Close Wayfind Assistant"
-              className="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              className="grid size-8 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg max-lg:size-11"
             >
               <X size={16} />
             </button>
@@ -610,7 +646,7 @@ function ChatbotWindow({
                 rel="noopener noreferrer"
                 title="Open original listing"
                 aria-label="Open original listing in new tab"
-                className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg max-lg:size-10"
               >
                 <ArrowSquareOut size={14} />
               </a>
@@ -619,7 +655,7 @@ function ChatbotWindow({
                 onClick={onClearOpportunity}
                 title="Switch to general chat"
                 aria-label="Switch to general chat"
-                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2 text-[11px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-border bg-surface px-2 text-[11px] max-lg:h-10 max-lg:px-3 max-lg:text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
               >
                 <span>General</span>
                 <X size={10} aria-hidden="true" />
@@ -628,7 +664,7 @@ function ChatbotWindow({
           </div>
         ) : (
           <div className="shrink-0 border-b border-border/60 bg-bg-subtle/50 px-4 py-1.5">
-            <p className="truncate text-[11px] text-fg-muted">
+            <p className="truncate text-[11px] text-fg-muted max-lg:text-xs">
               Personalized to your profile, skills &amp; active portal categories
             </p>
           </div>
@@ -660,7 +696,7 @@ function ChatbotWindow({
                     key={p}
                     type="button"
                     onClick={() => onSend(p)}
-                    className="rounded-xl border border-border bg-bg-subtle/60 px-3.5 py-2.5 text-left text-[13px] font-medium text-fg transition-colors hover:border-border-strong hover:bg-surface-2"
+                    className="rounded-xl border border-border bg-bg-subtle/60 px-3.5 py-2.5 text-left text-[13px] max-lg:min-h-11 max-lg:text-sm font-medium text-fg transition-colors hover:border-border-strong hover:bg-surface-2"
                   >
                     {p}
                   </button>
@@ -668,7 +704,7 @@ function ChatbotWindow({
               </div>
             </div>
           ) : (
-            <div className="grid gap-3.5">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-3.5">
               {visibleMessages.map((m) => (
                 <motion.div
                   key={m.id}
@@ -681,11 +717,11 @@ function ChatbotWindow({
                   )}
                 >
                   {m.role === "user" ? (
-                    <div className="max-w-[84%] rounded-2xl rounded-br-md bg-fg px-3.5 py-2.5 text-[13.5px] leading-relaxed text-bg">
+                    <div className="max-w-[84%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-fg px-3.5 py-2.5 text-[13.5px] leading-relaxed text-bg [overflow-wrap:anywhere]">
                       {m.content}
                     </div>
                   ) : (
-                    <div className="w-full max-w-[96%]">
+                    <div className="w-full min-w-0 max-w-[96%] [overflow-wrap:anywhere]">
                       <div className="rounded-2xl rounded-tl-md border border-border/80 bg-bg-subtle/60 px-3.5 py-3">
                         <FormattedMessage content={m.content} streaming={streamingId === m.id} />
                       </div>
@@ -741,7 +777,7 @@ function ChatbotWindow({
                   key={p}
                   type="button"
                   onClick={() => onSend(p)}
-                  className="shrink-0 rounded-full border border-border bg-bg-subtle px-2.5 py-1 text-[11.5px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+                  className="shrink-0 rounded-full border border-border bg-bg-subtle px-2.5 py-1 text-[11.5px] max-lg:py-2 max-lg:text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
                 >
                   {p}
                 </button>
@@ -767,7 +803,7 @@ function ChatbotWindow({
                 }
               }}
               placeholder={opportunity ? "Ask about your fit, gaps, or next steps…" : "Ask Wayfind Assistant…"}
-              className="max-h-[104px] flex-1 resize-none border-0 bg-transparent py-1.5 text-[13.5px] leading-relaxed text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none"
+              className="max-h-[104px] min-w-0 flex-1 resize-none border-0 bg-transparent py-1.5 text-[13.5px] max-lg:text-base leading-relaxed text-fg outline-none placeholder:text-fg-subtle focus-visible:outline-none"
             />
             {loading ? (
               <button
@@ -775,7 +811,7 @@ function ChatbotWindow({
                 onClick={onStop}
                 aria-label="Stop generating"
                 title="Stop"
-                className="grid size-8 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-opacity hover:opacity-90 active:scale-95"
+                className="grid size-8 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-opacity hover:opacity-90 active:scale-95 max-lg:size-10"
               >
                 <Stop size={13} weight="fill" />
               </button>
@@ -785,7 +821,7 @@ function ChatbotWindow({
                 onClick={submit}
                 disabled={!input.trim()}
                 aria-label="Send message"
-                className="grid size-8 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-opacity hover:opacity-90 active:scale-95 disabled:opacity-30"
+                className="grid size-8 shrink-0 place-items-center rounded-xl bg-fg text-bg transition-opacity hover:opacity-90 active:scale-95 disabled:opacity-30 max-lg:size-10"
               >
                 <ArrowUp size={14} weight="bold" />
               </button>

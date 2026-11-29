@@ -103,8 +103,8 @@ export function SavedView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label="Saved view" className="flex rounded-xl border border-border bg-surface p-0.5">
+        <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+          <div role="tablist" aria-label="Saved view" className="flex rounded-xl border border-border/80 bg-surface/90 p-0.5 shadow-2xs backdrop-blur-md">
             {[
               { id: "all" as const, href: "/dashboard/saved", label: "All", count: entries.length },
               { id: "applied" as const, href: "/dashboard/saved?tab=applied", label: "Applied", count: appliedEntries.length },
@@ -118,12 +118,12 @@ export function SavedView({
                   aria-selected={active}
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    "inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-xs font-medium transition-colors sm:h-8",
-                    active ? "bg-fg text-bg" : "text-fg-muted hover:text-fg",
+                    "inline-flex h-10 items-center gap-1.5 rounded-[10px] px-3.5 text-xs font-semibold transition-all active:scale-95 sm:h-8 sm:px-3",
+                    active ? "bg-fg text-bg shadow-2xs" : "text-fg-muted hover:text-fg font-medium",
                   )}
                 >
                   <span>{t.label}</span>
-                  <span className={cn("font-mono text-[11px] tabular-nums", active ? "text-bg/80" : "text-fg-subtle")}>
+                  <span className={cn("font-mono text-[11px] tabular-nums max-lg:text-xs", active ? "text-bg/80" : "text-fg-subtle")}>
                     {t.count}
                   </span>
                 </Link>
@@ -132,7 +132,7 @@ export function SavedView({
           </div>
 
           {visibleEntries.length > 1 && (
-            <div role="group" aria-label="Sort saved opportunities" className="flex flex-wrap rounded-xl border border-border bg-surface p-0.5">
+            <div role="group" aria-label="Sort saved opportunities" className="flex flex-wrap rounded-xl border border-border/80 bg-surface/90 p-0.5 shadow-2xs backdrop-blur-md">
               {SORTS.map((s) => (
                 <button
                   key={s.v}
@@ -140,8 +140,8 @@ export function SavedView({
                   aria-pressed={sort === s.v}
                   onClick={() => setSort(s.v)}
                   className={cn(
-                    "h-9 rounded-[10px] px-2.5 text-xs font-medium transition-colors sm:h-8 sm:px-3",
-                    sort === s.v ? "bg-accent-soft text-accent-ink" : "text-fg-muted hover:text-fg",
+                    "h-10 rounded-[10px] px-3 text-xs font-semibold transition-all active:scale-95 sm:h-8",
+                    sort === s.v ? "bg-accent-soft text-accent-ink ring-1 ring-accent/30 shadow-2xs" : "text-fg-muted hover:text-fg font-medium",
                   )}
                 >
                   {s.label}
@@ -159,10 +159,10 @@ export function SavedView({
             onClick={() => setCategoryFilter("all")}
             aria-pressed={categoryFilter === "all"}
             className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+              "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs lg:h-8 lg:px-3 font-medium transition-all active:scale-95",
               categoryFilter === "all"
-                ? "border-accent bg-accent-soft text-accent-ink"
-                : "border-border bg-surface text-fg-muted hover:text-fg",
+                ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+                : "border-border/80 bg-surface/90 text-fg-muted hover:text-fg",
             )}
           >
             All sections ({baseEntries.length})
@@ -174,15 +174,15 @@ export function SavedView({
               onClick={() => setCategoryFilter(categoryFilter === cat ? "all" : cat)}
               aria-pressed={categoryFilter === cat}
               className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors",
+                "inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs lg:h-8 lg:px-3 font-medium transition-all active:scale-95",
                 categoryFilter === cat
-                  ? "border-accent bg-accent-soft text-accent-ink"
-                  : "border-border bg-surface text-fg-muted hover:text-fg",
+                  ? "border-accent/40 bg-accent-soft text-accent-ink font-semibold shadow-2xs"
+                  : "border-border/80 bg-surface/90 text-fg-muted hover:text-fg",
               )}
             >
               <CategoryIcon category={cat} className="size-3.5" />
-              <span>{CATEGORY_META[cat].label}</span>
-              <span className="font-mono text-[11px] tabular-nums opacity-75">{count}</span>
+              <span>{CATEGORY_META[cat].short}</span>
+              <span className="font-mono text-[10.5px] tabular-nums text-fg-subtle max-lg:text-xs">({count})</span>
             </button>
           ))}
         </div>

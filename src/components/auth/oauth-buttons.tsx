@@ -95,7 +95,7 @@ export function OAuthButtons({ next = "/dashboard" }: { next?: string }) {
 
 export function Divider({ label = "or with email" }: { label?: string }) {
   return (
-    <div className="flex items-center gap-4 text-[11.5px] uppercase tracking-[0.12em] text-fg-muted">
+    <div className="flex items-center gap-4 text-[11.5px] max-lg:text-xs uppercase tracking-[0.12em] text-fg-muted">
       <span className="h-px flex-1 bg-border" />
       {label}
       <span className="h-px flex-1 bg-border" />

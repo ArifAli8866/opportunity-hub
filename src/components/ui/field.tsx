@@ -2,7 +2,7 @@ import { cloneElement, forwardRef, isValidElement } from "react";
 import { cn } from "@/lib/utils";
 
 const base =
-  "w-full rounded-xl border border-border bg-surface px-3.5 text-sm text-fg placeholder:text-fg-subtle transition-[border-color,box-shadow] duration-200 hover:border-border-strong focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 disabled:opacity-60 aria-[invalid=true]:border-danger";
+  "w-full rounded-xl border border-border bg-surface px-3.5 text-sm max-lg:text-base text-fg placeholder:text-fg-subtle transition-[border-color,box-shadow] duration-200 hover:border-border-strong focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 disabled:opacity-60 aria-[invalid=true]:border-danger max-lg:scroll-mb-28";
 
 export const Input = forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...props },
