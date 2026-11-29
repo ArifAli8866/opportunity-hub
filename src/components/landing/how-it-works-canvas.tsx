@@ -5,8 +5,10 @@
 //   camera pans and zooms across four connected step cards, each playing a short animation.
 //   With the cursor over the box, the mouse wheel moves through the steps; with the cursor
 //   anywhere else (or once the first/last step is reached) the page scrolls, smoothly.
-// - Phones, short windows and reduced motion: the steps stack, and each preview plays once as it
-//   scrolls into view (or shows its finished state under reduced motion).
+// - Phones: a self-playing carousel with story-style progress tabs; each step's demo replays when
+//   its card comes to the front, then it glides to the next (stops as soon as you swipe or tap).
+// - Tablets, short windows and reduced motion: a grid; each preview plays once in view (or shows
+//   its finished state under reduced motion).
 
 import {
   ArrowDown,
@@ -130,7 +132,7 @@ export function HowItWorksCanvas({ signedIn = false }: { signedIn?: boolean }) {
       </div>
     </section>
   ) : (
-    <section id="how" aria-labelledby="how-title" className="relative scroll-mt-16 pt-24 lg:pt-32">
+    <section id="how" aria-labelledby="how-title" className="relative scroll-mt-16 pt-14 md:pt-24 lg:pt-32">
       <StoryStacked signedIn={signedIn} reduced={reduced} />
     </section>
   );
@@ -803,42 +805,161 @@ function Screen({ i, t }: { i: number; t: number }) {
 // Phones / short windows / reduced motion: stacked steps
 // ---------------------------------------------------------------------------
 
+const PLAY_S = 2.6; // one step's demo
+const HOLD_S = 1.4; // pause on the finished state before moving on
+
 function StoryStacked({ signedIn, reduced }: { signedIn: boolean; reduced: boolean }) {
-  // Phones swipe through the four steps (one card at a time) instead of scrolling a very long stack.
+  // Phones: a guided, self-playing carousel (the touch version of the desktop canvas). Each step's
+  // demo plays when its card is in front, then the carousel glides to the next one. Story-style
+  // progress bars show where you are; tapping one jumps there. Any swipe or tap hands control to
+  // the visitor (auto-play stops). Tablets (md+) keep the two-column grid.
+  const phone = useMedia("(max-width: 767px)");
+  const wrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
+  const sectionInView = useInView(wrapRef, { amount: 0.4 });
   const [active, setActive] = useState(0);
-  const onScroll = () => {
+  const [run, setRun] = useState(0);
+  const [auto, setAuto] = useState(true);
+  const autoRef = useRef(true);
+  const timerRef = useRef(0);
+  const settleRef = useRef(0);
+  const programmatic = useRef(false);
+
+  useEffect(() => () => {
+    window.clearTimeout(timerRef.current);
+    window.clearTimeout(settleRef.current);
+  }, []);
+
+  const scrollToCard = (i: number) => {
     const el = listRef.current;
-    if (!el || el.scrollWidth <= el.clientWidth) return;
-    const card = el.children[0] as HTMLElement | undefined;
-    const step = (card?.offsetWidth ?? el.clientWidth) + 16;
-    setActive(Math.min(STEPS.length - 1, Math.max(0, Math.round(el.scrollLeft / step))));
+    const card = el?.children[i] as HTMLElement | undefined;
+    if (!el || !card) return;
+    programmatic.current = true;
+    el.scrollTo({ left: card.offsetLeft - el.offsetLeft - (el.clientWidth - card.offsetWidth) / 2, behavior: reduced ? "auto" : "smooth" });
   };
+
+  const goTo = (i: number, byUser: boolean) => {
+    window.clearTimeout(timerRef.current);
+    if (byUser) {
+      autoRef.current = false;
+      setAuto(false);
+    }
+    setActive(i);
+    setRun((r) => r + 1);
+    scrollToCard(i);
+  };
+
+  const stopAuto = () => {
+    if (!autoRef.current) return;
+    autoRef.current = false;
+    setAuto(false);
+    window.clearTimeout(timerRef.current);
+  };
+
+  const onStepDone = (i: number) => {
+    if (!autoRef.current) return;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      if (autoRef.current) goTo((i + 1) % STEPS.length, false);
+    }, HOLD_S * 1000);
+  };
+
+  // Work out which card is in front once a swipe (or our own glide) settles.
+  const onScroll = () => {
+    window.clearTimeout(settleRef.current);
+    settleRef.current = window.setTimeout(() => {
+      const el = listRef.current;
+      if (!el || el.scrollWidth <= el.clientWidth) return;
+      const mid = el.scrollLeft + el.clientWidth / 2;
+      let best = 0;
+      let dist = Infinity;
+      Array.from(el.children).forEach((c, idx) => {
+        const card = c as HTMLElement;
+        const d = Math.abs(card.offsetLeft - el.offsetLeft + card.offsetWidth / 2 - mid);
+        if (d < dist) {
+          dist = d;
+          best = idx;
+        }
+      });
+      const wasOurs = programmatic.current;
+      programmatic.current = false;
+      if (!wasOurs && best !== active) {
+        setActive(best);
+        setRun((r) => r + 1);
+      }
+    }, 110);
+  };
+
   return (
-    <div className={cn(CONTAINER, "pb-20 lg:pb-28")}>
+    <div ref={wrapRef} className={cn(CONTAINER, "pb-20 lg:pb-28")}>
       <SectionTitle />
+
+      {/* Phones: story-style progress, doubling as step tabs */}
+      <div role="tablist" aria-label="Steps" className="mt-8 grid grid-cols-4 gap-2 md:hidden">
+        {STEPS.map((s, i) => {
+          const on = i === active;
+          return (
+            <button
+              key={s.tab}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => goTo(i, true)}
+              className="group flex flex-col gap-2 pt-1 text-left"
+            >
+              <span className="relative h-1 overflow-hidden rounded-full bg-border">
+                {(i < active || (on && (!auto || reduced))) && <span className="absolute inset-0 rounded-full bg-accent" />}
+                {on && auto && !reduced && sectionInView && (
+                  <motion.span
+                    key={run}
+                    className="absolute inset-0 origin-left rounded-full bg-accent"
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: 1 }}
+                    transition={{ duration: PLAY_S + HOLD_S, ease: "linear" }}
+                  />
+                )}
+              </span>
+              <span className={cn("text-[12px] font-medium leading-none transition-colors", on ? "text-fg" : "text-fg-subtle")}>
+                <span className="font-mono text-[10.5px] text-fg-subtle">0{i + 1}</span> {s.tab}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <ol
         ref={listRef}
         onScroll={onScroll}
+        onTouchStart={() => {
+          programmatic.current = false;
+          stopAuto();
+        }}
+        onPointerDown={(e) => e.pointerType !== "mouse" && stopAuto()}
         aria-label="How it works, swipe to see each step"
-        className="mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-pl-5 px-5 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] max-md:-mx-5 max-md:items-start md:mt-12 md:grid md:snap-none md:grid-cols-2 md:gap-x-8 md:gap-y-14 md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden"
+        className="mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-5 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] max-md:-mx-5 md:mt-12 md:grid md:snap-none md:grid-cols-2 md:gap-x-8 md:gap-y-14 md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden"
       >
         {STEPS.map((s, i) => (
-          <StackedStep key={s.tab} i={i} step={s} reduced={reduced} />
-        ))}
-      </ol>
-      <div className="mt-4 flex items-center justify-center gap-2 md:hidden" aria-hidden="true">
-        {STEPS.map((s, i) => (
-          <span
+          <StackedStep
             key={s.tab}
-            className={cn("h-1.5 rounded-full transition-[width,background-color] duration-300", i === active ? "w-6 bg-accent" : "w-1.5 bg-border-strong")}
+            i={i}
+            step={s}
+            reduced={reduced}
+            phone={phone}
+            playing={phone && !reduced && sectionInView && i === active}
+            run={run}
+            onDone={() => onStepDone(i)}
           />
         ))}
-      </div>
+      </ol>
+
+      {phone && !auto && (
+        <p className="mt-3 text-center text-[12px] text-fg-subtle md:hidden">Swipe or tap a step</p>
+      )}
+
       <div className="mt-8 md:mt-12">
         <Link
           href={signedIn ? "/dashboard" : "/signup"}
-          className="group inline-flex h-12 items-center gap-2 rounded-full bg-fg pl-6 pr-5 text-[15px] font-semibold text-bg transition-[opacity,transform] duration-200 hover:opacity-90 active:scale-[0.98]"
+          className="group inline-flex h-12 items-center gap-2 rounded-full bg-fg pl-6 pr-5 text-[15px] font-semibold text-bg transition-[opacity,transform] duration-200 hover:opacity-90 active:scale-[0.98] max-md:w-full max-md:justify-center"
         >
           {signedIn ? "Open your feed" : "Start with step one"}
           <ArrowRight size={16} weight="bold" />
@@ -848,18 +969,52 @@ function StoryStacked({ signedIn, reduced }: { signedIn: boolean; reduced: boole
   );
 }
 
-function StackedStep({ i, step, reduced }: { i: number; step: Step; reduced: boolean }) {
+/** Plays one step's demo from the start on mount (remounted, via key, for every replay). */
+function PlayingScreen({ i, onDone }: { i: number; onDone: () => void }) {
+  const [t, setT] = useState(0);
+  const doneRef = useRef(onDone);
+  useEffect(() => {
+    doneRef.current = onDone;
+  });
+  useEffect(() => {
+    const controls = animate(0, 1, {
+      duration: PLAY_S,
+      ease: "linear",
+      onUpdate: (v) => setT(Math.round(v * 40) / 40),
+      onComplete: () => doneRef.current(),
+    });
+    return () => controls.stop();
+  }, []);
+  return <Screen i={i} t={t} />;
+}
+
+function StackedStep({
+  i,
+  step,
+  reduced,
+  phone,
+  playing,
+  run,
+  onDone,
+}: {
+  i: number;
+  step: Step;
+  reduced: boolean;
+  phone: boolean;
+  playing: boolean;
+  run: number;
+  onDone: () => void;
+}) {
   const ref = useRef<HTMLLIElement>(null);
   const inView = useInView(ref, { once: true, margin: "-20% 0px" });
   const [played, setT] = useState(0);
   // Reduced motion: show the finished state (derived here, so hydration and the first paint agree).
   const t = reduced ? 1 : played;
 
-  // Smoothness: the demo waits until the page has stopped moving before it plays (so it never competes with
-  // a scroll gesture), and it updates in 1/40 steps rather than every frame, so React re-renders the little
-  // screen about 40 times instead of 150.
+  // Tablets: the demo plays once in view, after the page has stopped moving (so it never competes
+  // with a scroll gesture), updating in 1/40 steps rather than every frame. Phones use PlayingScreen.
   useEffect(() => {
-    if (reduced || !inView) return;
+    if (phone || reduced || !inView) return;
     let lastScroll = performance.now();
     const onScroll = () => (lastScroll = performance.now());
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -870,7 +1025,7 @@ function StackedStep({ i, step, reduced }: { i: number; step: Step; reduced: boo
         timer = window.setTimeout(start, 80);
         return;
       }
-      controls = animate(0, 1, { duration: 2.6, ease: "linear", onUpdate: (v) => setT(Math.round(v * 40) / 40) });
+      controls = animate(0, 1, { duration: PLAY_S, ease: "linear", onUpdate: (v) => setT(Math.round(v * 40) / 40) });
     };
     start();
     return () => {
@@ -878,27 +1033,45 @@ function StackedStep({ i, step, reduced }: { i: number; step: Step; reduced: boo
       window.removeEventListener("scroll", onScroll);
       controls?.stop();
     };
-  }, [inView, reduced]);
+  }, [inView, reduced, phone]);
 
   return (
-    <li ref={ref} className="min-w-0 shrink-0 basis-[86%] snap-center max-md:rounded-[26px] max-md:border max-md:border-border max-md:bg-surface max-md:p-4 md:basis-auto">
-      <div className="flex items-start gap-4">
+    <li
+      ref={ref}
+      className={cn(
+        "flex min-w-0 shrink-0 basis-[88%] snap-center flex-col max-md:rounded-[26px] max-md:border max-md:bg-surface max-md:p-4 max-md:transition-[border-color,box-shadow,opacity] max-md:duration-300 md:basis-auto",
+        phone && playing ? "max-md:border-accent/40 max-md:shadow-[0_18px_40px_-22px_var(--accent)]" : "max-md:border-border",
+        phone && !playing && "max-md:opacity-80",
+      )}
+    >
+      <div className="flex items-start gap-3.5">
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold tabular-nums text-accent-fg">
           {i + 1}
         </span>
         <div>
           <h3 className="text-[19px] font-semibold tracking-[-0.015em]">{step.title}</h3>
-          <p className="mt-1.5 max-w-md text-pretty text-[15px] leading-relaxed text-fg-muted">{step.caption}</p>
+          <p className="mt-1.5 max-w-md text-pretty text-[15px] leading-relaxed text-fg-muted max-md:text-[14px]">{step.caption}</p>
         </div>
       </div>
       <div
-        className="pointer-events-none mt-5 rounded-[22px] border border-border bg-bg-subtle p-3 sm:p-6"
+        className="pointer-events-none mt-4 flex-1 rounded-[22px] border border-border bg-bg-subtle p-3 sm:p-6"
         style={{ backgroundImage: "radial-gradient(var(--border-strong) 1px, transparent 1.2px)", backgroundSize: "20px 20px" }}
       >
         <div className="mx-auto max-w-[440px]">
-          <Screen i={i} t={t} />
+          {phone ? (
+            playing ? (
+              <PlayingScreen key={run} i={i} onDone={onDone} />
+            ) : (
+              <Screen i={i} t={1} />
+            )
+          ) : (
+            <Screen i={i} t={t} />
+          )}
         </div>
       </div>
+      <p className="mt-3 flex items-center gap-1.5 text-[12px] font-medium text-accent-ink md:hidden">
+        <Check size={12} weight="bold" /> {step.note}
+      </p>
     </li>
   );
 }
