@@ -1,3 +1,5 @@
+import { createClient as createAnonClient } from "@supabase/supabase-js";
+import { unstable_cache } from "next/cache";
 import { redirect } from "next/navigation";
 import { ContactSection } from "@/components/landing/contact-section";
 import { CategoriesSection } from "@/components/landing/categories-section";
@@ -24,10 +26,16 @@ import { CATEGORIES, isProfileOnboarded, type Category, type Opportunity } from 
  */
 const PREVIEW_CATEGORIES: Category[] = ["hackathons", "events", "research", "competitions", "scholarships"];
 
-async function getLandingData() {
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return { counts: null, preview: null };
-  try {
-    const supabase = await createClient();
+type LandingData = { counts: Record<Category, number> | null; preview: PreviewItem[] | null };
+
+async function loadLandingData(): Promise<LandingData> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return { counts: null, preview: null };
+  {
+    // Public data only, so a cookie-less anon client: the result is the same for every visitor
+    // and can be cached across requests (see getLandingData below).
+    const supabase = createAnonClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
     const timeout = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000));
     // "Open" means still open: deadline not passed and not already finished.
     const pktDateCutoff = getDbDeadlineCutoff();
@@ -74,7 +82,21 @@ async function getLandingData() {
         cat: o.category,
         where: o.is_remote && !/online|remote/i.test(o.location ?? "") ? "Remote" : (o.location ?? "Online").split(",").slice(-2).join(",").trim(),
       }));
-    return { counts: total > 0 ? map : null, preview: preview.length >= 3 ? preview : null };
+    if (total === 0) throw new Error("no data"); // don't cache an empty result
+    return { counts: map, preview: preview.length >= 3 ? preview : null };
+  }
+}
+
+/**
+ * Listing counts + hero preview, shared by all visitors and refreshed at most every 5 minutes,
+ * instead of 13 database queries on every page view. Listings only change on the 6/12-hourly
+ * sync, so 5 minutes is plenty fresh. Failures (timeouts, empty DB) aren't cached.
+ */
+const cachedLandingData = unstable_cache(loadLandingData, ["landing-data-v1"], { revalidate: 300 });
+
+async function getLandingData(): Promise<LandingData> {
+  try {
+    return await cachedLandingData();
   } catch {
     return { counts: null, preview: null };
   }
