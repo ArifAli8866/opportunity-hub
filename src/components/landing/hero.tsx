@@ -170,19 +170,19 @@ export function Hero({
                 <ArrowRight size={18} weight="bold" className="transition-transform duration-200 group-hover:translate-x-0.5" />
               </Link>
 
-              <div className="my-5 flex items-center gap-4 text-[13px] text-fg-subtle" aria-hidden="true">
+              <div className="my-5 flex items-center gap-4 text-[13px] text-fg-subtle max-sm:hidden" aria-hidden="true">
                 <span className="h-px flex-1 bg-border" />
                 or continue with
                 <span className="h-px flex-1 bg-border" />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-3 max-sm:hidden">
                 <OAuthButton provider="google" loading={oauthLoading} onClick={continueWith} />
                 <OAuthButton provider="github" loading={oauthLoading} onClick={continueWith} />
               </div>
             </motion.div>
 
-            <motion.ul {...rise(0.3)} className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[14px] text-fg-muted">
+            <motion.ul {...rise(0.3)} className="mt-8 max-sm:mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[14px] text-fg-muted">
               <li className="flex items-center gap-2">
                 <span className="relative flex size-2" aria-hidden="true">
                   <span className="absolute inset-0 rounded-full bg-accent opacity-60 [animation:wf-ping-ring_2.2s_ease-out_infinite]" />
@@ -356,7 +356,7 @@ function MatchConsole() {
             <span>Your feed</span>
             <span className="hidden text-fg-subtle sm:inline">· sorted by match</span>
           </div>
-          <span className="rounded-full border border-border px-2.5 py-0.5 text-[11px] font-medium text-fg-subtle">
+          <span className="rounded-full border border-border px-2.5 py-0.5 text-[11px] font-medium text-fg-subtle max-lg:text-[12px]">
             Illustrative sample
           </span>
         </div>
@@ -369,9 +369,9 @@ function MatchConsole() {
             </span>
             <div className="min-w-0 leading-tight">
               <p className="truncate text-[13px] font-semibold">resume.pdf</p>
-              <p className="truncate text-[11.5px] text-fg-subtle">Read in memory, never stored</p>
+              <p className="truncate text-[11.5px] text-fg-subtle max-lg:text-[12.5px]">Read in memory, never stored</p>
             </div>
-            <span className="ml-auto flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-fg-subtle">
+            <span className="ml-auto flex shrink-0 items-center gap-1 text-[11.5px] font-medium text-fg-subtle max-lg:text-[12.5px]">
               <Check size={13} weight="bold" className="text-accent" aria-hidden="true" />
               Skills found
             </span>
@@ -379,7 +379,7 @@ function MatchConsole() {
           <div
             role="group"
             aria-label="Your skills. Tap to change"
-            className="mt-3 flex flex-wrap gap-1.5"
+            className="mt-3 flex flex-wrap gap-1.5 max-lg:gap-2"
           >
             {SKILLS.map((s) => {
               const on = skills.has(s);
@@ -390,7 +390,7 @@ function MatchConsole() {
                   aria-pressed={on}
                   onClick={() => toggle(s)}
                   className={cn(
-                    "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium transition-[background-color,border-color,color] duration-200",
+                    "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[12px] font-medium max-lg:h-9 max-lg:px-3 max-lg:text-[13px] transition-[background-color,border-color,color] duration-200",
                     on
                       ? "border-accent/40 bg-accent-soft text-accent-ink"
                       : "border-border bg-surface text-fg-muted hover:border-border-strong hover:text-fg",
@@ -428,7 +428,7 @@ function MatchConsole() {
                 </span>
                 <span className="min-w-0 flex-1 leading-tight">
                   <span className="block truncate text-[13.5px] font-semibold sm:text-[14px]">{o.title}</span>
-                  <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-fg-subtle">
+                  <span className="mt-0.5 flex items-center gap-1.5 truncate text-[11.5px] text-fg-subtle max-lg:text-[12.5px]">
                     <span className="truncate">{o.org}</span>
                     <span aria-hidden="true">·</span>
                     <MapPin size={10} aria-hidden="true" className="shrink-0" />

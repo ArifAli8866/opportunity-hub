@@ -98,7 +98,7 @@ function SourceMark({ s, live }: { s: Source; live?: boolean }) {
       href={s.href}
       target="_blank"
       rel="noopener noreferrer"
-      className="group flex shrink-0 select-none items-center gap-2.5 text-fg-muted transition-colors duration-300 hover:text-fg"
+      className="group flex shrink-0 select-none items-center gap-2.5 text-fg-muted transition-colors duration-300 hover:text-fg max-lg:py-2.5"
     >
       {s.logo ? (
         <span

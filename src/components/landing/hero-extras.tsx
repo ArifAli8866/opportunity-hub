@@ -34,7 +34,7 @@ export function CategoryStrip({ counts }: { counts: Record<Category, number> | n
               <Link
                 key={c}
                 href={`/dashboard/${c}`}
-                className="group inline-flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3.5 py-1.5 text-[13px] font-medium text-fg-muted transition-[border-color,color,background-color] duration-200 hover:border-accent/40 hover:bg-accent-soft hover:text-accent-ink"
+                className="group inline-flex shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3.5 py-1.5 text-[13px] font-medium text-fg-muted max-lg:py-2.5 max-lg:text-[14px] transition-[border-color,color,background-color] duration-200 hover:border-accent/40 hover:bg-accent-soft hover:text-accent-ink"
               >
                 <CategoryIcon category={c} className="size-[15px] text-accent-ink dark:text-accent" />
                 {CATEGORY_META[c].label}

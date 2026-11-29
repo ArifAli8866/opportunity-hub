@@ -184,8 +184,14 @@ export function Nav() {
                 Log in
               </Link>
               <Link
+                href="/login"
+                className="inline-flex h-10 items-center whitespace-nowrap rounded-full border border-white/20 px-4 text-[14px] font-semibold text-white transition-colors active:bg-white/10 md:hidden"
+              >
+                Log in
+              </Link>
+              <Link
                 href="/signup"
-                className="inline-flex h-9 items-center whitespace-nowrap rounded-full bg-accent px-3.5 text-[13.5px] font-semibold text-accent-fg transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98] sm:px-5 sm:text-[14px]"
+                className="hidden h-9 items-center whitespace-nowrap rounded-full bg-accent px-3.5 md:inline-flex text-[13.5px] font-semibold text-accent-fg transition-[filter,transform] duration-200 hover:brightness-110 active:scale-[0.98] sm:px-5 sm:text-[14px]"
               >
                 Get started
               </Link>
@@ -196,7 +202,7 @@ export function Nav() {
                 aria-expanded={menuOpen}
                 aria-controls="mobile-landing-nav"
                 aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-                className="grid size-9 shrink-0 place-items-center rounded-full border border-white/15 text-white transition-colors hover:bg-white/10 md:hidden"
+                className="grid size-10 shrink-0 place-items-center rounded-full border border-white/15 text-white transition-colors hover:bg-white/10 md:hidden"
               >
                 {menuOpen ? <X size={17} weight="bold" /> : <List size={17} weight="bold" />}
               </button>

@@ -804,15 +804,38 @@ function Screen({ i, t }: { i: number; t: number }) {
 // ---------------------------------------------------------------------------
 
 function StoryStacked({ signedIn, reduced }: { signedIn: boolean; reduced: boolean }) {
+  // Phones swipe through the four steps (one card at a time) instead of scrolling a very long stack.
+  const listRef = useRef<HTMLOListElement>(null);
+  const [active, setActive] = useState(0);
+  const onScroll = () => {
+    const el = listRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const card = el.children[0] as HTMLElement | undefined;
+    const step = (card?.offsetWidth ?? el.clientWidth) + 16;
+    setActive(Math.min(STEPS.length - 1, Math.max(0, Math.round(el.scrollLeft / step))));
+  };
   return (
     <div className={cn(CONTAINER, "pb-20 lg:pb-28")}>
       <SectionTitle />
-      <ol className="mt-12 grid gap-12 md:grid-cols-2 md:gap-x-8 md:gap-y-14">
+      <ol
+        ref={listRef}
+        onScroll={onScroll}
+        aria-label="How it works, swipe to see each step"
+        className="mt-10 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-pl-5 px-5 pb-2 [-ms-overflow-style:none] [scrollbar-width:none] max-md:-mx-5 md:mt-12 md:grid md:snap-none md:grid-cols-2 md:gap-x-8 md:gap-y-14 md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden"
+      >
         {STEPS.map((s, i) => (
           <StackedStep key={s.tab} i={i} step={s} reduced={reduced} />
         ))}
       </ol>
-      <div className="mt-12">
+      <div className="mt-4 flex items-center justify-center gap-2 md:hidden" aria-hidden="true">
+        {STEPS.map((s, i) => (
+          <span
+            key={s.tab}
+            className={cn("h-1.5 rounded-full transition-[width,background-color] duration-300", i === active ? "w-6 bg-accent" : "w-1.5 bg-border-strong")}
+          />
+        ))}
+      </div>
+      <div className="mt-8 md:mt-12">
         <Link
           href={signedIn ? "/dashboard" : "/signup"}
           className="group inline-flex h-12 items-center gap-2 rounded-full bg-fg pl-6 pr-5 text-[15px] font-semibold text-bg transition-[opacity,transform] duration-200 hover:opacity-90 active:scale-[0.98]"
@@ -858,7 +881,7 @@ function StackedStep({ i, step, reduced }: { i: number; step: Step; reduced: boo
   }, [inView, reduced]);
 
   return (
-    <li ref={ref} className="min-w-0">
+    <li ref={ref} className="min-w-0 shrink-0 basis-[86%] snap-center max-md:rounded-[26px] max-md:border max-md:border-border max-md:bg-surface max-md:p-4 md:basis-auto">
       <div className="flex items-start gap-4">
         <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold tabular-nums text-accent-fg">
           {i + 1}
@@ -869,7 +892,7 @@ function StackedStep({ i, step, reduced }: { i: number; step: Step; reduced: boo
         </div>
       </div>
       <div
-        className="mt-5 rounded-[22px] border border-border bg-bg-subtle p-4 sm:p-6"
+        className="pointer-events-none mt-5 rounded-[22px] border border-border bg-bg-subtle p-3 sm:p-6"
         style={{ backgroundImage: "radial-gradient(var(--border-strong) 1px, transparent 1.2px)", backgroundSize: "20px 20px" }}
       >
         <div className="mx-auto max-w-[440px]">
