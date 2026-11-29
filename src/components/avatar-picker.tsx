@@ -44,12 +44,15 @@ export function AvatarPicker({
   avatarUrl: initialUrl,
   preset: initialPreset,
   compact = false,
+  dense = false,
   onChange,
 }: {
   userId: string;
   avatarUrl: string | null;
   preset: string | null;
   compact?: boolean;
+  /** Smallest layout: 5 across, no name labels, and the upload button row is dropped (the Upload tile does that job). */
+  dense?: boolean;
   onChange?: (next: { avatarUrl: string | null; preset: string | null }) => void;
 }) {
   const router = useRouter();
@@ -140,13 +143,14 @@ export function AvatarPicker({
   const selectedRing = "outline-2";
 
   return (
-    <div className="grid gap-5">
+    <div className={cn("grid", dense ? "gap-3" : "gap-5")}>
       <div
         role="radiogroup"
         aria-label="Avatar"
         className={cn(
-          "grid gap-x-3 gap-y-4",
-          compact ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-5 sm:grid-cols-9",
+          dense
+            ? "grid grid-cols-5 gap-x-3 gap-y-3"
+            : cn("grid gap-x-3 gap-y-4", compact ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-5 sm:grid-cols-9"),
         )}
       >
         {/* Photo / upload */}
@@ -196,7 +200,7 @@ export function AvatarPicker({
               </span>
             )}
           </button>
-          <span className="text-[11px] text-fg-muted">{hasPhoto ? "Photo" : "Upload"}</span>
+          <span className={cn("text-[11px] text-fg-muted", dense && "sr-only")}>{hasPhoto ? "Photo" : "Upload"}</span>
         </div>
 
         {AVATAR_PRESETS.map((p) => {
@@ -220,7 +224,7 @@ export function AvatarPicker({
                   </span>
                 )}
               </button>
-              <span className={cn("truncate text-[11px]", selected ? "font-medium text-fg" : "text-fg-muted")}>
+              <span className={cn("truncate text-[11px]", selected ? "font-medium text-fg" : "text-fg-muted", dense && "sr-only")}>
                 {p.label}
               </span>
             </div>
@@ -240,7 +244,7 @@ export function AvatarPicker({
         }}
       />
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-2", dense && !hasPhoto && "hidden")}>
         <Button
           type="button"
           variant="outline"
@@ -258,7 +262,7 @@ export function AvatarPicker({
             Remove photo
           </Button>
         )}
-        <p className="text-xs text-fg-subtle">
+        <p className={cn("text-xs text-fg-subtle", dense && "hidden")}>
           {hasPhoto
             ? "Pick an avatar any time to switch back."
             : "JPG, PNG or WebP, cropped to a square. You can change it any time."}

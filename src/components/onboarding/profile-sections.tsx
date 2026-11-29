@@ -93,61 +93,109 @@ export function AboutSection({
   draft,
   set,
   resetCategoriesOnTypeChange = false,
-}: SectionProps & { resetCategoriesOnTypeChange?: boolean }) {
-  return (
-    <div className="grid gap-5">
-      <div className="grid gap-2">
-        <span className="text-[13px] font-medium">I am a</span>
-        <div className="grid grid-cols-2 gap-2.5">
-          {(["student", "professional"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() =>
-                set({
-                  user_type: t,
-                  ...(resetCategoriesOnTypeChange && draft.user_type !== t
-                    ? { preferred_categories: DEFAULT_CATS[t] }
-                    : {}),
-                })
-              }
-              className={cn(
-                "rounded-2xl border p-4 text-left transition-colors",
-                draft.user_type === t ? "border-accent bg-accent-soft/60" : "border-border bg-surface hover:border-border-strong",
-              )}
-            >
-              <p className="font-medium capitalize">{t}</p>
-              <p className="mt-0.5 text-xs text-fg-muted">
-                {t === "student" ? "Internships, scholarships, contests" : "Jobs, research, upskilling"}
-              </p>
-            </button>
-          ))}
-        </div>
+  avatarSlot,
+}: SectionProps & {
+  resetCategoriesOnTypeChange?: boolean;
+  /** When given (onboarding), the section lays out in two panes on wide screens so it fits one screen. */
+  avatarSlot?: React.ReactNode;
+}) {
+  const split = avatarSlot !== undefined;
+  // Onboarding scales its controls with the window height so the step fills the screen without scrolling.
+  const fieldSize = split ? "h-[clamp(2.75rem,5.8dvh,3.75rem)] text-[16px]" : undefined;
+  const typeEl = (
+    <div className="grid gap-2">
+      <span className={split ? "text-[15px] font-semibold" : "text-[13px] font-medium"}>I am a</span>
+      <div className="grid grid-cols-2 gap-2.5">
+        {(["student", "professional"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() =>
+              set({
+                user_type: t,
+                ...(resetCategoriesOnTypeChange && draft.user_type !== t
+                  ? { preferred_categories: DEFAULT_CATS[t] }
+                  : {}),
+              })
+            }
+            className={cn(
+              "rounded-2xl border text-left transition-colors",
+              split ? "p-[clamp(0.875rem,2.2dvh,1.5rem)]" : "p-4",
+              draft.user_type === t ? "border-accent bg-accent-soft/60" : "border-border bg-surface hover:border-border-strong",
+            )}
+          >
+            <p className="font-medium capitalize">{t}</p>
+            <p className="mt-0.5 text-xs text-fg-muted">
+              {t === "student" ? "Internships, scholarships, contests" : "Jobs, research, upskilling"}
+            </p>
+          </button>
+        ))}
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Full name" htmlFor="full_name">
-          <Input id="full_name" value={draft.full_name} onChange={(e) => set({ full_name: e.target.value })} />
-        </Field>
-        <Field label="Current level" htmlFor="current_level" hint={draft.user_type === "student" ? "e.g. 3rd year BS Computer Science" : "e.g. Backend engineer, 3 years"}>
-          <Input id="current_level" value={draft.current_level} onChange={(e) => set({ current_level: e.target.value })} />
-        </Field>
-        <Field label="Education" htmlFor="education" className="sm:col-span-2">
+    </div>
+  );
+  const fieldsEl = (
+    <div className={cn("grid sm:grid-cols-2", split ? "gap-[clamp(1rem,2.8dvh,2rem)] [&_label]:text-[15px] [&_label]:font-semibold" : "gap-4")}>
+      <Field label="Full name" htmlFor="full_name" className={split ? "sm:col-span-2" : undefined}>
+        <Input id="full_name" className={cn(fieldSize, split && "text-[17px] font-medium")} value={draft.full_name} onChange={(e) => set({ full_name: e.target.value })} />
+      </Field>
+      <Field
+        label="Current level"
+        htmlFor="current_level"
+        className={split ? "sm:col-span-2" : undefined}
+        hint={draft.user_type === "student" ? "e.g. 3rd year BS Computer Science" : "e.g. Backend engineer, 3 years"}
+      >
+        <Input id="current_level" className={fieldSize} value={draft.current_level} onChange={(e) => set({ current_level: e.target.value })} />
+      </Field>
+      <Field label="Education" htmlFor="education" className="sm:col-span-2">
+        {split ? (
+          // Long degree and university names wrap onto a second line instead of being cut off.
+          <Textarea
+            id="education"
+            rows={2}
+            className="min-h-[clamp(2.75rem,5.8dvh,3.75rem)] resize-none py-3 text-[16px] leading-snug [field-sizing:content]"
+            value={draft.education}
+            placeholder="University, degree, expected graduation"
+            onChange={(e) => set({ education: e.target.value })}
+          />
+        ) : (
           <Input id="education" value={draft.education} placeholder="University, degree, expected graduation" onChange={(e) => set({ education: e.target.value })} />
-        </Field>
-        <Field label="City" htmlFor="location">
-          <Input id="location" value={draft.location} placeholder="Lahore" onChange={(e) => set({ location: e.target.value })} />
-        </Field>
-        <Field label="Country" htmlFor="country">
-          <Input id="country" value={draft.country} placeholder="e.g. United States, Germany, Pakistan" onChange={(e) => set({ country: e.target.value })} />
-        </Field>
+        )}
+      </Field>
+      <Field label="City" htmlFor="location">
+        <Input id="location" className={fieldSize} value={draft.location} placeholder="Lahore" onChange={(e) => set({ location: e.target.value })} />
+      </Field>
+      <Field label="Country" htmlFor="country">
+        <Input id="country" className={fieldSize} value={draft.country} placeholder="e.g. United States, Germany, Pakistan" onChange={(e) => set({ country: e.target.value })} />
+      </Field>
+    </div>
+  );
+  const remoteEl = (
+    <label className={cn("flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-border bg-surface", split ? "p-[clamp(0.875rem,2.2dvh,1.5rem)]" : "p-4")}>
+      <span>
+        <span className="block text-sm font-medium">Open to remote and online opportunities</span>
+        <span className="text-xs text-fg-muted">Remote roles and online events will rank higher.</span>
+      </span>
+      <Switch checked={draft.open_to_remote} onChange={(v) => set({ open_to_remote: v })} />
+    </label>
+  );
+
+  if (!split) {
+    return (
+      <div className="grid gap-5">
+        {typeEl}
+        {fieldsEl}
+        {remoteEl}
       </div>
-      <label className="flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4">
-        <span>
-          <span className="block text-sm font-medium">Open to remote and online opportunities</span>
-          <span className="text-xs text-fg-muted">Remote roles and online events will rank higher.</span>
-        </span>
-        <Switch checked={draft.open_to_remote} onChange={(v) => set({ open_to_remote: v })} />
-      </label>
+    );
+  }
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:gap-14">
+      <div className="grid content-start gap-[clamp(1.25rem,3dvh,2rem)]">
+        {avatarSlot}
+        {typeEl}
+        {remoteEl}
+      </div>
+      <div className="grid content-start">{fieldsEl}</div>
     </div>
   );
 }

@@ -312,3 +312,15 @@ body:has(.landing).grain::before { display: none; }
 
 /* Phones: never let the browser inflate text on its own (it breaks the landing layout). */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* Onboarding form steps (Skills, Categories): one readable type scale, matching the landing page's body sizes.
+   Scoped to .onb-type so the shared TagInput / sections keep their compact sizing in the dashboard editor. */
+.onb-type label { font-size: 15px; font-weight: 600; }
+.onb-type input, .onb-type input.text-sm, .onb-type textarea { font-size: 16px; }
+.onb-type textarea { line-height: 1.6; min-height: 8rem; }
+.onb-type .text-xs { font-size: 14px; line-height: 1.5; }
+.onb-type .text-sm { font-size: 15px; }
+.onb-type .text-\[13px\] { font-size: 15px; }
+.onb-type .text-\[11px\] { font-size: 13px; }
+.onb-type .h-7 { height: 2.25rem; }
+.onb-type .h-8 { height: 2.5rem; }

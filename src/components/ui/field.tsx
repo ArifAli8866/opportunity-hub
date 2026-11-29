@@ -48,7 +48,7 @@ export function Field({
     </label>
   );
   return (
-    <div className={cn("grid gap-2", className)}>
+    <div className={cn("grid content-start gap-2", className)}>
       {labelAction ? (
         <div className="flex items-center justify-between gap-3">
           {labelEl}

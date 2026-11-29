@@ -3,17 +3,15 @@
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowsClockwise,
   Check,
   Clock,
   FileArrowUp,
   PencilSimpleLine,
   ShieldCheck,
-  SlidersHorizontal,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { Button } from "@/components/ui/button";
@@ -42,10 +40,17 @@ const STEP_LABELS: Record<Step, string> = {
   categories: "Categories",
 };
 
+/**
+ * One readable type scale for the onboarding form steps, matching the landing page's body sizes
+ * (15-17px): labels 15 semibold, inputs 16, chips 15, helper text 14, small counters 13.
+ * Scoped to the .onb-type class so the same components in the dashboard profile editor keep their compact sizing.
+ */
+const FORM_TYPE = "onb-type"; // see globals.css
+
 const TITLES: Record<Step, { title: string; sub: string }> = {
   method: {
-    title: "How would you like to set up your profile?",
-    sub: "Choose the quickest way to tell Wayfind about your background. You can review and edit every field before saving.",
+    title: "Start with your CV",
+    sub: "Upload your resume and Wayfind fills in your profile for you.",
   },
   upload: {
     title: "Upload your resume",
@@ -76,6 +81,19 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
   const [analyzingUpload, setAnalyzingUpload] = useState(false);
   const [stepError, setStepError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Restore draft from sessionStorage if previewing while logged out
+  useEffect(() => {
+    if (!profile && typeof window !== "undefined") {
+      try {
+        const saved = sessionStorage.getItem("wayfind_onboarding_draft");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setDraft((prev) => ({ ...prev, ...parsed }));
+        }
+      } catch {}
+    }
+  }, [profile]);
 
   const set = (patch: Partial<ProfileDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -116,6 +134,14 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
       toast.error(msg);
       return;
     }
+    if (!profile) {
+      try {
+        sessionStorage.setItem("wayfind_onboarding_draft", JSON.stringify(draft));
+      } catch {}
+      toast.info("Create a free account or sign in to save your profile!");
+      router.push("/signup?next=/onboarding");
+      return;
+    }
     setSaving(true);
     setStepError(null);
     let done = false;
@@ -137,9 +163,9 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
   const isNotResume = isNotResumeAnalysis(analysis);
 
   return (
-    <div className="mx-auto w-full max-w-[820px]">
+    <div className={cn("mx-auto flex w-full flex-1 flex-col", step === "method" ? "max-w-[1040px]" : "max-w-[1160px]")}>
       {/* Labeled 4-step HCI Stepper (Visibility of System Status) */}
-      <div className="mb-8 rounded-2xl border border-border bg-surface/90 px-4 py-3.5 shadow-xs sm:mb-10 sm:px-5 sm:py-4">
+      <div className="mb-6 rounded-2xl border border-border bg-surface/90 px-4 py-3.5 shadow-xs sm:mb-6 sm:px-5 sm:py-3.5">
         <div className="mb-3 flex items-center justify-between gap-2 text-xs sm:hidden">
           <p className="font-semibold text-fg">
             Step {stepNumber} of {totalSteps} · <span className="font-medium text-fg-muted">{STEP_LABELS[step]}</span>
@@ -228,101 +254,32 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
       <AnimatePresence mode="wait" custom={dir}>
         <motion.div
           key={step}
+          className={step === "method" ? undefined : "flex flex-1 flex-col"}
           custom={dir}
           initial={{ opacity: 0, x: dir * 18 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: dir * -18 }}
           transition={{ type: "spring", stiffness: 230, damping: 28 }}
         >
-          {/* Step Heading */}
-          <div>
+          {/* Step heading: centred above the box */}
+          <div className="text-center">
             {step === "method" && (
-              <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent-soft/65 px-3 py-1 text-xs font-medium text-accent-ink">
+              <div className="mx-auto mb-4 inline-flex items-center gap-1.5 rounded-full border border-accent/25 bg-accent-soft/65 px-3 py-1 text-xs font-medium text-accent-ink [@media(max-height:960px)]:hidden">
                 <Clock size={13} weight="duotone" aria-hidden="true" />
-                <span>
-                  {firstName ? `Welcome, ${firstName} · ` : ""}Quick 4-step setup · under 2 minutes
-                </span>
+                <span>{firstName ? `Welcome, ${firstName} · ` : ""}Under 2 minutes</span>
               </div>
             )}
-            <h1 className="text-[26px] font-semibold leading-[1.18] tracking-tight text-fg sm:text-[32px]">
-              {TITLES[step].title}
+            <h1 className={cn("text-balance font-medium leading-[1.06] tracking-[-0.035em] text-fg", step === "method" ? "text-[30px] sm:text-[40px] xl:text-[46px]" : "text-[28px] sm:text-[36px] xl:text-[clamp(2.25rem,5dvh,3.25rem)]")}>
+              {TITLES[step].title.split(" ").slice(0, -1).join(" ")}{" "}
+              <span className="font-serif text-[1.1em] font-normal italic leading-none tracking-[-0.02em] text-[oklch(0.66_0.17_152)] dark:text-[oklch(0.85_0.15_152)]">
+                {TITLES[step].title.split(" ").slice(-1)}
+              </span>
             </h1>
-            <p className="mt-2.5 max-w-2xl text-[15px] leading-relaxed text-fg-muted">
-              {TITLES[step].sub}
-            </p>
+            <p className={cn("mx-auto max-w-xl leading-relaxed text-fg-muted", step === "method" ? "mt-3 text-[16px]" : "mt-2 text-[15px]")}>{TITLES[step].sub}</p>
           </div>
 
-          <div className="mt-7 sm:mt-8">
-            {step === "method" && (
-              <div className="grid gap-6">
-                <div className="grid gap-4 sm:grid-cols-2 sm:gap-5">
-                  <MethodCard
-                    recommended
-                    icon={<FileArrowUp size={24} weight="duotone" />}
-                    title="Upload my CV"
-                    body="Drop a PDF or Word resume and let Wayfind prefill your onboarding fields automatically."
-                    badge="Recommended · ~30 sec"
-                    points={[
-                      "Extracts skills, interests & experience years",
-                      "Detects education year, university & location",
-                      "Accepts .pdf, .doc & .docx up to 10 MB",
-                    ]}
-                    cta="Upload my CV"
-                    onClick={() => go("upload")}
-                  />
-                  <MethodCard
-                    icon={<PencilSimpleLine size={24} weight="duotone" />}
-                    title="Fill it in myself"
-                    body="Prefer entering your details directly? Set up your profile step by step with no file needed."
-                    badge="~2 min"
-                    points={[
-                      "No CV or resume file required",
-                      "Choose Student or Professional track",
-                      "Pick your skills, goal & portal categories",
-                    ]}
-                    cta="Start manually"
-                    onClick={() => go("about")}
-                  />
-                </div>
-
-                {/* Trust & User Control Reassurance Strip */}
-                <div className="grid gap-3 rounded-2xl border border-border bg-surface/85 p-4 shadow-xs sm:grid-cols-3 sm:gap-4 sm:px-5 sm:py-4">
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft/75 text-accent-ink">
-                      <SlidersHorizontal size={16} weight="duotone" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-fg">You stay in control</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-                        Review and edit every field before anything is saved.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft/75 text-accent-ink">
-                      <ShieldCheck size={16} weight="duotone" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-fg">Private by default</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-                        Uploaded files are parsed in memory and never stored.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl bg-accent-soft/75 text-accent-ink">
-                      <ArrowsClockwise size={16} weight="duotone" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-fg">Editable anytime</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-                        Update skills, goals, or portal categories anytime in Profile.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
+          <div className={cn(step === "method" ? "mt-7 sm:mt-8" : "mt-5 sm:mt-6", step === "about" && "lg:flex lg:flex-1 lg:flex-col lg:justify-center lg:pb-4")}>
+            {step === "method" && <UploadHero onUpload={() => go("upload")} onManual={() => go("about")} />}
 
             {step === "upload" && (
               <div className="grid gap-5">
@@ -361,16 +318,30 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
               </div>
             )}
 
-            {step === "about" && profile && (
-              <div className="mb-6 grid gap-2">
-                <span className="text-[13px] font-medium">Profile picture</span>
-                <AvatarPicker userId={profile.id} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} />
+            {step === "about" && (
+              <AboutSection
+                draft={draft}
+                set={set}
+                resetCategoriesOnTypeChange
+                avatarSlot={
+                  profile ? (
+                    <div className="grid gap-2">
+                      <span className="text-[15px] font-semibold">Profile picture</span>
+                      <AvatarPicker dense userId={profile.id} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} />
+                    </div>
+                  ) : null
+                }
+              />
+            )}
+            {step === "skills" && (
+              <div className={FORM_TYPE}>
+                <SkillsSection draft={draft} set={set} />
               </div>
             )}
-            {step === "about" && <AboutSection draft={draft} set={set} resetCategoriesOnTypeChange />}
-            {step === "skills" && <SkillsSection draft={draft} set={set} />}
             {step === "categories" && (
-              <CategoriesSection draft={draft} set={set} recommended={analysis?.suggested_categories} />
+              <div className={FORM_TYPE}>
+                <CategoriesSection draft={draft} set={set} recommended={analysis?.suggested_categories} />
+              </div>
             )}
 
             {stepError && (
@@ -383,7 +354,7 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
       </AnimatePresence>
 
       {step !== "method" && (
-        <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-6">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 sticky bottom-0 z-10 -mx-2 border-t border-border bg-bg/90 px-2 pb-4 pt-4 backdrop-blur-md lg:mt-auto lg:pt-5">
           <Button variant="ghost" onClick={back} disabled={saving || analyzingUpload}>
             <ArrowLeft size={15} /> Back
           </Button>
@@ -408,101 +379,49 @@ export function OnboardingWizard({ profile }: { profile: Profile | null }) {
   );
 }
 
-function MethodCard({
-  icon,
-  title,
-  body,
-  badge,
-  points,
-  cta,
-  recommended = false,
-  onClick,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  body: string;
-  badge?: string;
-  points: string[];
-  cta: string;
-  recommended?: boolean;
-  onClick: () => void;
-}) {
+/** Step 1: the CV is the one obvious thing to do; entering details by hand is a quiet alternative. */
+function UploadHero({ onUpload, onManual }: { onUpload: () => void; onManual: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "group relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border p-6 text-left shadow-[var(--shadow)] transition-all duration-300 ease-out-expo hover:-translate-y-1 active:scale-[0.99] sm:p-7",
-        recommended
-          ? "border-accent/45 bg-gradient-to-b from-accent-soft/50 via-surface to-surface hover:border-accent"
-          : "border-border-strong/75 bg-surface hover:border-accent/55",
-      )}
-    >
-      <div className="flex w-full items-start justify-between gap-3">
-        <span
-          className={cn(
-            "grid size-13 shrink-0 place-items-center rounded-2xl transition-colors",
-            recommended
-              ? "bg-accent text-accent-fg shadow-sm"
-              : "bg-surface-2 text-fg ring-1 ring-border group-hover:bg-accent-soft group-hover:text-accent-ink",
-          )}
-        >
-          {icon}
+    <div className="mx-auto max-w-[720px]">
+      <button
+        type="button"
+        onClick={onUpload}
+        className="group relative block w-full rounded-[2rem] border border-accent/45 bg-gradient-to-b from-accent-soft/60 via-surface to-surface p-6 text-center shadow-[var(--shadow)] transition-all duration-300 ease-out-expo hover:-translate-y-0.5 hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-7"
+      >
+        <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-accent text-accent-fg shadow-sm">
+          <FileArrowUp size={30} weight="duotone" aria-hidden="true" />
         </span>
-        {badge && (
-          <span
-            className={cn(
-              "rounded-full px-3 py-1 text-xs font-semibold",
-              recommended
-                ? "border border-accent/25 bg-surface/90 text-accent-ink"
-                : "bg-surface-2 text-fg-muted ring-1 ring-border",
-            )}
-          >
-            {badge}
-          </span>
-        )}
-      </div>
-
-      <div className="mt-5">
-        <h2 className="text-[19px] font-semibold tracking-tight text-fg">{title}</h2>
-        <p className="mt-1.5 text-[14px] leading-relaxed text-fg-muted">{body}</p>
-      </div>
-
-      <ul className="mt-5 grid gap-2.5 border-t border-border/80 pt-5">
-        {points.map((point) => (
-          <li key={point} className="flex items-start gap-2.5 text-[13.5px] leading-snug text-fg">
-            <span
-              aria-hidden="true"
-              className={cn(
-                "mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-full",
-                recommended ? "bg-accent-soft text-accent-ink" : "bg-surface-2 text-fg-muted",
-              )}
-            >
-              <Check size={10} weight="bold" />
-            </span>
-            <span className={recommended ? "text-fg" : "text-fg-muted"}>{point}</span>
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-auto pt-6">
-        <span
-          className={cn(
-            "inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-all duration-200",
-            recommended
-              ? "bg-fg text-bg shadow-xs group-hover:bg-accent group-hover:text-accent-fg"
-              : "border border-border-strong bg-surface-2/80 text-fg group-hover:border-accent/55 group-hover:bg-accent-soft/55 group-hover:text-accent-ink",
-          )}
-        >
-          <span>{cta}</span>
-          <ArrowRight
-            size={15}
-            weight="bold"
-            aria-hidden="true"
-            className="transition-transform duration-200 group-hover:translate-x-0.5"
-          />
+        <span className="mt-4 block text-[24px] font-semibold tracking-tight text-fg sm:text-[26px]">Upload your CV</span>
+        <span className="mt-1.5 block text-[15px] text-fg-muted">PDF, DOC or DOCX, up to 10 MB. About 30 seconds.</span>
+        <span className="mt-5 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-accent px-8 text-[15.5px] font-semibold text-accent-fg shadow-[0_14px_28px_-14px_var(--accent)] transition-[filter] group-hover:brightness-105">
+          Upload my CV
+          <ArrowRight size={16} weight="bold" aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5" />
         </span>
+        <span className="mt-4 flex items-center justify-center gap-1.5 text-[13px] text-fg-muted">
+          <ShieldCheck size={15} weight="duotone" className="text-accent-ink dark:text-accent" aria-hidden="true" />
+          Read in memory, never stored. You can edit everything before saving.
+        </span>
+      </button>
+
+      <div className="my-4 flex items-center gap-4 text-[12px] uppercase tracking-[0.12em] text-fg-muted" aria-hidden="true">
+        <span className="h-px flex-1 bg-border" />
+        or
+        <span className="h-px flex-1 bg-border" />
       </div>
-    </button>
+      <button
+        type="button"
+        onClick={onManual}
+        className="group flex w-full items-center gap-4 rounded-2xl border border-border-strong bg-surface p-4 text-left shadow-xs transition-all duration-200 hover:border-accent/55 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:p-4"
+      >
+        <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-surface-2 text-fg ring-1 ring-border transition-colors group-hover:bg-accent-soft group-hover:text-accent-ink">
+          <PencilSimpleLine size={22} aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[16px] font-semibold text-fg">No CV? Fill it in myself</span>
+          <span className="mt-0.5 block text-[13.5px] text-fg-muted">Takes about 2 minutes. No file needed.</span>
+        </span>
+        <ArrowRight size={18} weight="bold" aria-hidden="true" className="shrink-0 text-fg-muted transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-fg" />
+      </button>
+    </div>
   );
 }
