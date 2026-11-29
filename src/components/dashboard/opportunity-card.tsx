@@ -45,6 +45,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { Opportunity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useChatbot } from "./chatbot-provider";
+import { CardQuickActions } from "./card-quick-actions";
 import { InsightSheet } from "./insight-sheet";
 import { OpportunityLogo } from "./opportunity-logo";
 
@@ -232,13 +233,16 @@ export function OpportunityCard({
       <Link
         href={`/dashboard/${opp.category}`}
         title={`Browse all in ${CATEGORY_META[opp.category].label}`}
-        className="absolute left-4 top-3.5 max-lg:top-3 z-10 inline-flex max-w-[85%] items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 backdrop-blur-md py-1 max-lg:min-h-9 pl-2.5 pr-3 text-[11px] max-lg:text-xs leading-none text-fg-muted shadow-2xs transition-all hover:border-accent/40 hover:bg-accent-soft hover:text-accent-ink sm:left-5"
+        className="absolute left-4 top-3.5 max-lg:top-3 z-10 inline-flex max-w-[calc(100%-7.5rem)] items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 backdrop-blur-md py-1 max-lg:min-h-9 pl-2.5 pr-3 text-[11px] max-lg:text-xs leading-none text-fg-muted shadow-2xs transition-all hover:border-accent/40 hover:bg-accent-soft hover:text-accent-ink sm:left-5"
       >
         <CategoryIcon category={opp.category} weight="bold" className="size-3.5 shrink-0 text-accent-ink" />
         <span className="font-semibold tracking-tight text-fg">{CATEGORY_META[opp.category].label}</span>
         <span aria-hidden="true" className="text-border-strong">·</span>
         <span className="truncate font-medium text-fg-subtle">{CATEGORY_META[kind].tagline}</span>
       </Link>
+
+      {/* Add to calendar + share */}
+      <CardQuickActions opp={opp} />
 
       {/* Title & match score (primary click opens Opportunity Details sheet, NOT chatbot) */}
       <div className="flex items-start gap-3">

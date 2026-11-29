@@ -16,6 +16,7 @@ export const metadata: Metadata = {
   title: { default: `${SITE.name} — every opportunity that fits you`, template: `%s · ${SITE.name}` },
   description: SITE.tagline,
   applicationName: SITE.name,
+  appleWebApp: { capable: true, title: SITE.name, statusBarStyle: "black-translucent" },
   keywords: ["internships", "jobs", "hackathons", "scholarships", "research", "courses", "coding contests", "students", "Pakistan"],
   alternates: { canonical: "/" },
   openGraph: { title: SITE.name, description: SITE.tagline, type: "website", siteName: SITE.name, url: "/" },
