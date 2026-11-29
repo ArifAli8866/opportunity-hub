@@ -62,14 +62,15 @@ export function OAuthButtons({ next = "/dashboard" }: { next?: string }) {
   };
 
   return (
-    <div className="grid grid-cols-2 gap-2.5">
+    <div className="grid grid-cols-2 gap-3">
       <Button
         type="button"
         variant="outline"
         size="lg"
-        className="h-11 text-sm"
+        className="h-[3.25rem] rounded-full border-border-strong text-[15px] shadow-soft hover:-translate-y-px [@media(max-height:800px)]:h-12"
         loading={loading === "google"}
         disabled={loading !== null}
+        aria-label="Continue with Google"
         onClick={() => signIn("google")}
       >
         {loading !== "google" && <GoogleBrandIcon className="size-[18px] shrink-0" />}
@@ -79,9 +80,10 @@ export function OAuthButtons({ next = "/dashboard" }: { next?: string }) {
         type="button"
         variant="outline"
         size="lg"
-        className="h-11 text-sm"
+        className="h-[3.25rem] rounded-full border-border-strong text-[15px] shadow-soft hover:-translate-y-px [@media(max-height:800px)]:h-12"
         loading={loading === "github"}
         disabled={loading !== null}
+        aria-label="Continue with GitHub"
         onClick={() => signIn("github")}
       >
         {loading !== "github" && <GitHubBrandIcon className="size-[18px] shrink-0 text-[#181717] dark:text-white" />}
@@ -93,7 +95,7 @@ export function OAuthButtons({ next = "/dashboard" }: { next?: string }) {
 
 export function Divider({ label = "or with email" }: { label?: string }) {
   return (
-    <div className="flex items-center gap-3 text-xs text-fg-subtle">
+    <div className="flex items-center gap-4 text-[11.5px] uppercase tracking-[0.12em] text-fg-muted">
       <span className="h-px flex-1 bg-border" />
       {label}
       <span className="h-px flex-1 bg-border" />

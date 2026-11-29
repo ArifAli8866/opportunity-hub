@@ -6,7 +6,12 @@ export const metadata: Metadata = { title: "Create account" };
 
 export default function SignupPage() {
   return (
-    <AuthShell title="Create your account" subtitle="Free. Takes about three minutes including your resume.">
+    <AuthShell
+      mode="signup"
+      eyebrow="Free for students"
+      title="Create your account"
+      subtitle="Free. Your resume comes next, about three minutes in all."
+    >
       <SignupForm />
     </AuthShell>
   );

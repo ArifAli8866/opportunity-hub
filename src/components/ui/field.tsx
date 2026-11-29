@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { cloneElement, forwardRef, isValidElement } from "react";
 import { cn } from "@/lib/utils";
 
 const base =
@@ -31,6 +31,7 @@ export function Field({
   error,
   children,
   className,
+  labelAction,
 }: {
   label: string;
   htmlFor?: string;
@@ -38,19 +39,35 @@ export function Field({
   error?: string | null;
   children: React.ReactNode;
   className?: string;
+  /** Sits on the label row, right-aligned (e.g. "Forgot password?"). */
+  labelAction?: React.ReactNode;
 }) {
+  const labelEl = (
+    <label htmlFor={htmlFor} className="text-[13px] font-medium text-fg">
+      {label}
+    </label>
+  );
   return (
     <div className={cn("grid gap-2", className)}>
-      <label htmlFor={htmlFor} className="text-[13px] font-medium text-fg">
-        {label}
-      </label>
-      {children}
+      {labelAction ? (
+        <div className="flex items-center justify-between gap-3">
+          {labelEl}
+          {labelAction}
+        </div>
+      ) : (
+        labelEl
+      )}
+      {htmlFor && (error || hint) && isValidElement<{ "aria-describedby"?: string }>(children)
+        ? cloneElement(children, { "aria-describedby": `${htmlFor}-msg` })
+        : children}
       {error ? (
-        <p className="text-xs text-danger" role="alert">
+        <p id={htmlFor ? `${htmlFor}-msg` : undefined} className="text-xs text-danger dark:text-[oklch(0.78_0.14_25)]" role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p className="text-xs text-fg-subtle">{hint}</p>
+        <p id={htmlFor ? `${htmlFor}-msg` : undefined} className="text-xs text-fg-muted">
+          {hint}
+        </p>
       ) : null}
     </div>
   );

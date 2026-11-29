@@ -1,45 +1,89 @@
-import { Quotes } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
+import Link from "next/link";
+import { AuthAside } from "@/components/auth/auth-aside";
 import { Logo } from "@/components/logo";
 import { SmartHeader } from "@/components/smart-header";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Reveal } from "@/components/landing/reveal";
 
-export function AuthShell({ title, subtitle, children }: { title: string; subtitle: React.ReactNode; children: React.ReactNode }) {
+const SHORT = "[@media(max-height:800px)]";
+const MID = "[@media(max-height:960px)]";
+
+export function AuthShell({
+  title,
+  subtitle,
+  eyebrow,
+  mode,
+  children,
+}: {
+  title: string;
+  subtitle: React.ReactNode;
+  eyebrow: string;
+  /** Which page this is; the header offers the other one. */
+  mode: "signup" | "login";
+  children: React.ReactNode;
+}) {
+  // The last word is set in the landing page's serif italic accent, like "ranked for you."
+  const words = title.trim().split(" ");
+  const tail = words.pop() ?? "";
+  const head = words.join(" ");
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[1fr_1.05fr]">
-      <div className="flex flex-col">
-        <SmartHeader className="flex h-16 items-center justify-between border-b border-border bg-bg/95 px-4 backdrop-blur-xl sm:px-10">
+    <div className="grid min-h-dvh xl:grid-cols-2">
+      <div className="relative isolate flex flex-col overflow-hidden">
+        {/* The right half's ground, echoed quietly: a mint wash, a dot grid and a bloom, so the two halves read as one page */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_50%_at_20%_0%,color-mix(in_oklab,var(--accent)_9%,transparent),transparent_70%)]" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 dot-grid opacity-40 [mask-image:radial-gradient(ellipse_at_30%_25%,black,transparent_70%)]" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -left-24 -z-10 size-[24rem] rounded-full bg-accent/10 blur-3xl" />
+
+        <SmartHeader className={`flex h-20 items-center justify-between px-5 sm:px-10 lg:px-14 ${MID}:h-16`}>
           <Logo />
-          <ThemeToggle />
+          <div className="flex items-center gap-2.5 sm:gap-3">
+            <span className="hidden text-[14px] text-fg-muted sm:inline">
+              {mode === "signup" ? "Already a member?" : "New here?"}
+            </span>
+            {mode === "signup" ? (
+              <Link
+                href="/login"
+                className="inline-flex h-11 items-center rounded-full border border-border-strong bg-surface px-4 text-[14px] font-medium transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Log in
+              </Link>
+            ) : (
+              <Link
+                href="/signup"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-4 text-[14px] font-medium transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Create account
+                <ArrowRight size={14} weight="bold" />
+              </Link>
+            )}
+            <ThemeToggle />
+          </div>
         </SmartHeader>
-        <div className="flex flex-1 items-center justify-center px-4 py-12 sm:px-10">
-          <Reveal className="w-full max-w-sm">
-            <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-            <p className="mt-2 text-sm text-fg-muted">{subtitle}</p>
-            <div className="mt-8">{children}</div>
+
+        <div className={`flex flex-1 items-center justify-center px-4 pb-10 pt-0 sm:px-10 ${SHORT}:pb-3`}>
+          <Reveal className={`w-full max-w-[36rem] 2xl:max-w-[38rem] ${mode === "signup" ? "md:max-xl:max-w-[42rem]" : "md:max-xl:max-w-[36rem]"}`}>
+            <span className={`inline-flex h-7 items-center gap-1.5 rounded-full border border-accent/30 bg-accent-soft px-3 text-[12.5px] font-medium text-accent-ink ${MID}:hidden`}>
+              <span className="size-1.5 rounded-full bg-accent" aria-hidden="true" />
+              {eyebrow}
+            </span>
+            <h1 className={`mt-4 text-balance text-[2.15rem] font-medium leading-[1.05] tracking-[-0.04em] sm:text-[2.75rem] lg:text-[3.1rem] ${MID}:mt-0 ${SHORT}:lg:text-[2.4rem]`}>
+              {head}
+              {head ? " " : ""}
+              <span className="font-serif text-[1.1em] font-normal italic leading-none tracking-[-0.02em] text-[oklch(0.66_0.17_152)] dark:text-[oklch(0.85_0.15_152)]">{tail}</span>
+            </h1>
+            <p className={`mt-3 text-[16px] leading-relaxed text-fg-muted sm:text-[17px] ${SHORT}:text-[15px]`}>{subtitle}</p>
+            {/* The form sits on a card (the same recipe as the review cards on the right). Auth-only sizing for the
+                shared Field/Input: roomier controls, clearer labels and hints. */}
+            <div
+              className={`mt-6 rounded-[1.75rem] border border-border bg-surface p-5 shadow-soft sm:p-6 ${SHORT}:mt-4 ${SHORT}:p-4 [&_input]:h-[3.25rem] [&_input]:rounded-2xl [&_input]:border-border-strong [&_input]:bg-bg-subtle [&_input]:px-4 [&_input]:placeholder:text-fg-muted [&_input]:text-[16px] [&_input:focus]:bg-surface [&_label]:text-[14px] [&_label]:font-semibold [&_form_p]:text-[13px] ${SHORT}:[&_input]:h-11`}
+            >
+              {children}
+            </div>
           </Reveal>
         </div>
       </div>
-      <aside className="relative hidden overflow-hidden border-l border-border bg-bg-subtle lg:block">
-        <div className="absolute inset-0 dot-grid opacity-60 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
-        <div className="absolute -bottom-32 -right-24 size-[28rem] rounded-full bg-accent/15 blur-3xl" />
-        <div className="relative flex h-full flex-col justify-end p-14">
-          <div className="max-w-md rounded-[2rem] border border-border bg-surface/80 p-8 shadow-soft backdrop-blur">
-            <Quotes size={26} weight="fill" className="text-accent" />
-            <p className="mt-4 text-lg leading-relaxed tracking-tight">
-              I used to keep eleven tabs open every Sunday. Now I check one feed, and it found me the Mitacs research
-              internship I ended up getting.
-            </p>
-            <div className="mt-6 flex items-center gap-3">
-              <span className="grid size-10 place-items-center rounded-full bg-fg font-mono text-xs text-bg">HM</span>
-              <div>
-                <p className="text-sm font-medium">Hamza Mirza</p>
-                <p className="text-xs text-fg-subtle">BS Computer Science, NUST</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </aside>
+      <AuthAside />
     </div>
   );
 }

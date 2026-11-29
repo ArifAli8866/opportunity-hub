@@ -238,7 +238,10 @@ html {
   0% { transform: scale(0.55); opacity: 0.7; }
   100% { transform: scale(1.35); opacity: 0; }
 }
+@keyframes wf-fade-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.wf-fade-in { opacity: 0; animation: wf-fade-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 @media (prefers-reduced-motion: reduce) {
+  .wf-fade-in { opacity: 1; animation: none !important; }
   .wf-sweep, .wf-ping-ring, .wf-rise { animation: none !important; }
 }
 
