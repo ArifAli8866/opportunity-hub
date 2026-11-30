@@ -55,10 +55,10 @@ Students hear about opportunities too late. Opportunities are spread across doze
 | **Wayfind Assistant** | A chat agent built with LangGraph that can search live listings, read details, show your top matches and save listings for you |
 | **Resume autofill** | Upload a PDF, DOC or DOCX and your profile is filled in automatically. The file is processed in memory and never stored |
 | **8 categories** | Internships · Jobs · Research · Hackathons · Scholarships · Courses · Competitions · Events |
-| **Smart notifications** | Alerts for new high-scoring matches, grouped by Today, Yesterday, This week and Earlier |
+| **Email + in-app alerts** | New 70+ matches in the app, grouped by day, plus one daily email digest (with one-click unsubscribe) |
 | **Add to calendar** | One click adds the event or deadline to Google Calendar, or downloads an `.ics` file for Apple Calendar and Outlook, with a reminder the day before |
 | **Share** | Uses your phone's share sheet, with WhatsApp or copy link as fallbacks |
-| **Saved list** | Bookmark listings and track the ones you've applied to |
+| **Deadline reminders** | Save a listing and get an email 3 days before it closes; track the ones you've applied to |
 | **Trust signals** | Duplicates are removed, cost (free or paid) and deadline status are labelled, and Pakistan eligibility is shown |
 | **Installable app** | Installs on Android and iOS home screens as a PWA, with shortcuts |
 | **Light and dark mode** | Fully responsive, from phones to wide screens |
@@ -219,7 +219,8 @@ The agent's 7 tools are all limited to the signed-in user's own data:
 - **Row Level Security** on every table, so users can only read and write their own profile, matches, saved listings and notifications.
 - **Resumes are not stored.** Files are read in memory, turned into text and thrown away.
 - **SSRF protection.** The logo fetcher checks every redirect so it can never reach a private network address.
-- **Protected cron.** The sync endpoint needs a secret bearer token.
+- **Protected cron.** The sync and email endpoints need a secret bearer token.
+- **Safe emails.** Every email has a signed one-click unsubscribe link (HMAC, so nobody can unsubscribe someone else), and users can turn emails off in their profile.
 - **Responsible crawling.** Our crawler (`WayfindBot`):
   - reads `robots.txt` and honours `Crawl-delay`;
   - waits at least 2 seconds between requests to a site;
@@ -314,6 +315,8 @@ curl -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/sync?tie
 | `GEMINI_API_KEYS` | | Extra keys to rotate between, comma separated |
 | `CLIST_USERNAME`, `CLIST_API_KEY` | | LeetCode, CodeChef and AtCoder contests |
 | `KAGGLE_API_TOKEN` | | Kaggle competitions |
+| `SMTP_USER`, `SMTP_PASS` | | Email alerts: Gmail address + App Password (emails are skipped until set) |
+| `SMTP_HOST`, `SMTP_PORT`, `EMAIL_FROM` | | Other SMTP providers and sender name (default: Gmail) |
 | `NEXT_PUBLIC_SITE_URL` | | Your site URL, used for SEO and links |
 | `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | | Landing page contact form |
 
@@ -346,13 +349,12 @@ Deployment is fully automated with GitHub Actions:
 - **Push to `main`** deploys to production on Vercel.
 - **Open a pull request** creates a preview deployment, with the link posted as a comment.
 - **Change `supabase/migrations/`** applies the migrations to the production database.
-- **Scheduled sync** refreshes opportunities and rematches every user several times a day.
+- **Scheduled sync** refreshes opportunities and rematches every user several times a day, then sends email alerts: at most one digest per user per day, and one reminder per saved listing.
 
 ---
 
 ## Roadmap
 
-- [ ] Email alerts and deadline reminders (the schema is already in place)
 - [ ] Application tracker (applied, interview, offer)
 - [ ] Android app on Google Play (via PWABuilder / TWA)
 - [ ] Pro plan with unlimited AI insights

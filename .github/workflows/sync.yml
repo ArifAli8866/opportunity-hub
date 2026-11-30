@@ -129,3 +129,21 @@ jobs:
           done
           echo "::error::Refresh phase failed"
           exit 1
+
+  email:
+    needs: [refresh]
+    if: always() && needs.refresh.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - name: Phase 4 — Email digest and deadline reminders
+        if: env.CRON_SECRET != '' && env.SITE_URL != ''
+        run: |
+          code=$(curl -sS -o email.json -w "%{http_code}" --max-time 280 \
+            -H "Authorization: Bearer $CRON_SECRET" "$SITE_URL/api/email?type=all" || echo 000)
+          echo "Email: HTTP $code"
+          cat email.json 2>/dev/null | head -c 2000; echo
+          if [ "$code" != "200" ]; then echo "::warning::Email phase did not return 200; it will retry next run"; fi

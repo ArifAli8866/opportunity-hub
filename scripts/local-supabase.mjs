@@ -216,6 +216,8 @@ ensureColumn("opportunities", "open_to_pakistan", "TEXT NOT NULL DEFAULT 'unknow
 ensureColumn("opportunities", "raw_sources", "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn("opportunities", "source_description", "TEXT");
 ensureColumn("opportunities", "dedupe_keys", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("profiles", "last_digest_at", "TEXT");
+ensureColumn("saved_opportunities", "reminded_at", "TEXT");
 // Normalize legacy SQLite space-separated timestamps ("YYYY-MM-DD HH:MM:SS") to ISO-8601 ("...T...Z")
 // so PostgREST string comparisons (lt/gt against ISO timestamps) work identically to Postgres.
 db.exec(`

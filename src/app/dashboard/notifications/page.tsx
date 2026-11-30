@@ -55,7 +55,7 @@ export default async function NotificationsPage() {
             <div className="min-w-0">
               <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Notifications</h1>
               <p className="mt-1 max-w-2xl text-sm text-fg-muted">
-                New listings that score 70 or higher for you. Email alerts are coming soon.
+                New listings that score 70 or higher for you. We also email you a daily digest (you can turn it off in your profile).
               </p>
             </div>
           </div>

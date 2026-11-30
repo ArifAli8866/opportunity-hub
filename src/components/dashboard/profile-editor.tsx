@@ -332,7 +332,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
             <label className="flex cursor-pointer items-center justify-between gap-4">
               <span>
                 <span className="block text-sm font-medium">Email me about new strong matches</span>
-                <span className="text-xs text-fg-muted">Email delivery is coming soon. We will use this setting when it launches.</span>
+                <span className="text-xs text-fg-muted">One daily digest of new 70+ matches, plus a reminder 3 days before a saved listing closes.</span>
               </span>
               <Switch checked={draft.email_notifications} onChange={(v) => set({ email_notifications: v })} />
             </label>

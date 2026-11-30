@@ -58,7 +58,7 @@ const PLANS: Plan[] = [
     features: [
       "Everything in Free",
       "Unlimited AI fit analyses (no 5/day cap)",
-      "Daily email digest of new matches (coming soon)",
+      "Daily email digest of new matches",
       "Deadline reminders",
       "Resume feedback per opportunity",
       "Early access to new features",
