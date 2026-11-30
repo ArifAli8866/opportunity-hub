@@ -314,3 +314,134 @@ for i, (ic, t, d, tone) in enumerate(FEATS):
         b += f'<text x="{x+84}" y="{y+68+j*19}" font-size="13" fill="{dc}">{line}</text>'
 open(f"{O}/features.svg", "w").write(wrap(Wf, Hf, b, "Wayfind features"))
 print("features ok")
+
+# ---------------- 7. Coloured tables ----------------
+TINTS = [("#e8f7ee", "#15803d"), ("#e8f0fe", "#2563eb"), ("#fef3e2", "#b45309"), ("#e6f6f4", "#0f766e"),
+         ("#fdecef", "#be123c"), ("#efeefe", "#4f46e5"), ("#f1f3f2", "#3f4a45"), ("#fdf6dc", "#a16207")]
+MONO = "ui-monospace,Menlo,Consolas,monospace"
+
+def wrap_text(text, width_px, size, mono=False):
+    cw = size * (0.62 if mono else 0.54)
+    maxc = max(4, int(width_px / cw))
+    out, line = [], ""
+    for word in text.split(" "):
+        if len(line) + len(word) + (1 if line else 0) <= maxc:
+            line = f"{line} {word}" if line else word
+        else:
+            out.append(line); line = word
+    if line: out.append(line)
+    return out
+
+def esc(t): return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+def table_svg(name, title, sub, headers, widths, rows, first="pill", mono_cols=(), badge_col=None, aria=""):
+    Wt = 40 * 2 + sum(widths)
+    size, lh, pad = 13.5, 20, 16
+    # measure rows
+    layouts = []
+    for r in rows:
+        cells = []
+        for ci, cell in enumerate(r):
+            w = widths[ci] - 2 * pad - (12 if ci == 0 and first == "pill" else 0)
+            cells.append(wrap_text(cell, w, size, ci in mono_cols) if cell else [""])
+        layouts.append(cells)
+    heights = [max(len(c) for c in cells) * lh + 2 * pad for cells in layouts]
+    top = 104
+    Ht = top + 46 + sum(heights) + 40
+    b = heading(40, 56, title, sub)
+    x0 = 40
+    tw = sum(widths)
+    # table body background + clip
+    b += f'<defs><clipPath id="clip-{name}"><rect x="{x0}" y="{top}" width="{tw}" height="{46 + sum(heights)}" rx="16"/></clipPath></defs>'
+    b += f'<g filter="url(#sh)"><rect x="{x0}" y="{top}" width="{tw}" height="{46 + sum(heights)}" rx="16" fill="{CARD}" stroke="{LINE}"/></g>'
+    b += f'<g clip-path="url(#clip-{name})">'
+    b += f'<rect x="{x0}" y="{top}" width="{tw}" height="46" fill="{G7}"/>'
+    x = x0
+    for h, w in zip(headers, widths):
+        b += f'<text x="{x+pad}" y="{top+29}" font-size="12" font-weight="700" letter-spacing="1.2" fill="#ffffff">{esc(h.upper())}</text>'
+        x += w
+    y = top + 46
+    for ri, (cells, h) in enumerate(zip(layouts, heights)):
+        if ri % 2 == 1:
+            b += f'<rect x="{x0}" y="{y}" width="{tw}" height="{h}" fill="#f7fbf8"/>'
+        if ri > 0:
+            b += f'<path d="M{x0} {y} H{x0+tw}" stroke="{LINE}"/>'
+        x = x0
+        tint, ink = TINTS[ri % len(TINTS)]
+        for ci, lines in enumerate(cells):
+            mono = ci in mono_cols
+            ff = f' font-family="{MONO}"' if mono else ""
+            if ci == 0 and first == "pill":
+                n = len(lines)
+                ph = n * lh + 8
+                pw = min(widths[0] - 2 * pad, max(len(l) for l in lines) * size * (0.62 if mono else 0.56) + 24)
+                b += f'<rect x="{x+pad}" y="{y+pad-4}" width="{pw:.0f}" height="{ph}" rx="{min(ph/2, 13)}" fill="{tint}"/>'
+                for li, l in enumerate(lines):
+                    b += f'<text x="{x+pad+12}" y="{y+pad+14+li*lh}" font-size="{size}" font-weight="700" fill="{ink}"{ff}>{esc(l)}</text>'
+            elif ci == badge_col:
+                val = lines[0]
+                if val:
+                    b += f'<rect x="{x+pad}" y="{y+pad-3}" width="64" height="24" rx="12" fill="{G1}"/><text x="{x+pad+32}" y="{y+pad+13}" text-anchor="middle" font-size="12" font-weight="700" fill="{G9}">Required</text>'
+                else:
+                    b += f'<rect x="{x+pad}" y="{y+pad-3}" width="64" height="24" rx="12" fill="#f1f3f2"/><text x="{x+pad+32}" y="{y+pad+13}" text-anchor="middle" font-size="12" font-weight="600" fill="{MUT}">Optional</text>'
+            else:
+                bold = ci == 1 and first == "pill" and len(headers) > 2 and not mono_cols
+                for li, l in enumerate(lines):
+                    b += f'<text x="{x+pad}" y="{y+pad+14+li*lh}" font-size="{size}" fill="{INK if (bold or mono) else MUT}" font-weight="{650 if bold else 400}"{ff}>{esc(l)}</text>'
+            x += widths[ci]
+        y += h
+    b += "</g>"
+    open(f"{O}/{name}.svg", "w").write(wrap(Wt, Ht, b, aria or title))
+
+table_svg("table-sources", "Where opportunities come from", "20+ sources, refreshed several times a day",
+    ["Category", "Sources", "Method"], [270, 500, 350], [
+    ["Jobs, internships, research roles", "Remotive, Arbeitnow, Himalayas, Jobicy, RemoteOK, We Work Remotely, Working Nomads", "Official public APIs and feeds"],
+    ["Hackathons", "Devpost, MLH, Unstop", "Public listing data, filtered for Pakistan or worldwide eligibility"],
+    ["Events", "Google Developer Groups (7 Pakistani cities + GDG on Campus), CNCF", "Chapter sitemaps and public pages"],
+    ["Coding contests", "Codeforces, AtCoder, LeetCode, CodeChef (via CLIST), Kaggle", "Official APIs"],
+    ["Courses", "Microsoft Learn", "Official Catalog API (free learning paths)"],
+    ["Scholarships and programs", "HEC, Chevening, Commonwealth, PIAIC, NAVTTC, ICPC Asia Topi, SOFTEC and more", "Hand-checked official pages (around 100 entries)"],
+])
+table_svg("table-layers", "Matching layers in detail", "What each layer of the engine checks",
+    ["Layer", "Name", "What it checks"], [130, 250, 740], [
+    ["Layer 0", "Normalization", "Cleans skills (“ReactJS” becomes “React”) and maps them onto a skills graph"],
+    ["Layer 1", "Eligibility gate", "Hard rules such as education level, location and dates. Result: eligible, conditional or ineligible"],
+    ["Layer 2", "Skills and depth", "How well your skills match. For courses it switches to gap-closing mode and rewards skills you don't have yet"],
+    ["Layer 3", "Domain and goals", "Whether the role or field matches your interests and career goals"],
+    ["Layer 4", "Experience and level", "Seniority, years of experience and education fit"],
+    ["Layer 5", "Geography and access", "Remote or on-site, your city and country, and cost"],
+])
+table_svg("table-stack", "Tech stack", "What Wayfind is built with",
+    ["Layer", "Technology"], [240, 880], [
+    ["Framework", "Next.js 16: App Router, React Server Components, Route Handlers"],
+    ["Language", "TypeScript"],
+    ["Database and auth", "Supabase: Postgres with Row Level Security, Auth (email, Google, GitHub), Storage"],
+    ["AI", "Google Gemini with key rotation and model fallbacks; LangChain + LangGraph for the agent"],
+    ["Styling", "Tailwind CSS v4, Motion (animations), Phosphor icons"],
+    ["Validation", "Zod"],
+    ["Hosting", "Vercel (Sydney region, next to the database), Vercel Analytics and Speed Insights"],
+    ["CI/CD", "GitHub Actions: deploy, database migrations and scheduled sync"],
+])
+table_svg("table-env", "Environment variables", "Copy .env.example to .env.local and fill these in",
+    ["Variable", "Status", "Purpose"], [460, 120, 540], [
+    ["NEXT_PUBLIC_SUPABASE_URL", "y", "Supabase project URL"],
+    ["NEXT_PUBLIC_SUPABASE_ANON_KEY", "y", "Public anon key"],
+    ["SUPABASE_SERVICE_ROLE_KEY", "y", "Server-only key for sync and matching"],
+    ["GEMINI_API_KEY", "y", "Resume parsing, insights and the assistant"],
+    ["CRON_SECRET", "y", "Protects /api/sync"],
+    ["GEMINI_API_KEYS", "", "Extra keys to rotate between, comma separated"],
+    ["CLIST_USERNAME, CLIST_API_KEY", "", "LeetCode, CodeChef and AtCoder contests"],
+    ["KAGGLE_API_TOKEN", "", "Kaggle competitions"],
+    ["NEXT_PUBLIC_SITE_URL", "", "Your site URL, used for SEO and links"],
+    ["NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY", "", "Landing page contact form"],
+], mono_cols=(0,), badge_col=1)
+table_svg("table-scripts", "Scripts", "Run these from the project folder",
+    ["Command", "Description"], [360, 760], [
+    ["npm run dev", "Start the dev server"],
+    ["npm run build", "Production build"],
+    ["npm start", "Run the production build"],
+    ["npm test", "Unit tests"],
+    ["npm run test:e2e", "End-to-end tests"],
+    ["npm run lint", "ESLint"],
+], mono_cols=(0,))
+print("tables ok")

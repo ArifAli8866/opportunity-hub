@@ -110,6 +110,11 @@ Installable as an app from Chrome or Safari.
 
 A scheduled sync runs several times a day: fast sources every 6 hours and slower sources twice a day. It pulls from **20+ sources** in parallel:
 
+<p align="center"><img src="docs/readme/diagrams/table-sources.svg" alt="Where opportunities come from: categories, sources and methods" width="100%" /></p>
+
+<details>
+<summary>Show sources as a text table</summary>
+
 | Category | Sources | Method |
 |---|---|---|
 | Jobs, Internships, Research roles | Remotive, Arbeitnow, Himalayas, Jobicy, RemoteOK, We Work Remotely, Working Nomads | Official public APIs and feeds |
@@ -118,6 +123,8 @@ A scheduled sync runs several times a day: fast sources every 6 hours and slower
 | Coding contests | Codeforces, AtCoder, LeetCode, CodeChef (via CLIST), Kaggle | Official APIs |
 | Courses | Microsoft Learn | Official Catalog API (free learning paths) |
 | Scholarships, research, programs | HEC, Chevening, Commonwealth, PIAIC, NAVTTC, ICPC Asia Topi, SOFTEC and more | Hand-checked official pages (around 100 entries) |
+
+</details>
 
 Every listing is cleaned before it's saved:
 - URLs are standardized so the same listing from two sources appears once.
@@ -130,6 +137,11 @@ Each user and listing pair goes through a layered engine (`src/lib/engine`):
 
 <p align="center"><img src="docs/readme/diagrams/matching-engine.svg" alt="Matching engine: normalize, eligibility gate, skills, domain and goals, experience, geography, producing a 0 to 100 score with reasons" width="100%" /></p>
 
+<p align="center"><img src="docs/readme/diagrams/table-layers.svg" alt="Matching layers in detail" width="100%" /></p>
+
+<details>
+<summary>Show layers as a text table</summary>
+
 | Layer | Name | What it checks |
 |---|---|---|
 | 0 | Normalization | Cleans skills (for example, "ReactJS" becomes "React") and maps them onto a skills graph |
@@ -138,6 +150,8 @@ Each user and listing pair goes through a layered engine (`src/lib/engine`):
 | 3 | Domain and goals | Whether the role or field matches your interests and career goals |
 | 4 | Experience and level | Seniority, years of experience and education fit |
 | 5 | Geography and access | Remote or on-site, your city and country, and cost |
+
+</details>
 
 Each category weights the layers differently. Skills count most for jobs, contests and courses; a scholarship cares more about education and experience; and online contests and courses ignore location entirely:
 
@@ -180,16 +194,23 @@ The agent's 7 tools are all limited to the signed-in user's own data:
 
 ## Tech stack
 
+<p align="center"><img src="docs/readme/diagrams/table-stack.svg" alt="Tech stack" width="100%" /></p>
+
+<details>
+<summary>Show tech stack as a text table</summary>
+
 | Layer | Technology |
 |---|---|
-| **Next.js 16** (App Router, React Server Components, Route Handlers) |
+| Framework | **Next.js 16** (App Router, React Server Components, Route Handlers) |
 | Language | TypeScript |
 | Database and auth | **Supabase**: Postgres with Row Level Security, Auth (email, Google, GitHub), Storage |
-| **Google Gemini**, with key rotation and model fallbacks; **LangChain + LangGraph** for the agent |
+| AI | **Google Gemini**, with key rotation and model fallbacks; **LangChain + LangGraph** for the agent |
 | Styling | Tailwind CSS v4, Motion (animations), Phosphor icons |
 | Validation | Zod |
-| **Vercel** (Sydney region, next to the database), Vercel Analytics and Speed Insights |
+| Hosting | **Vercel** (Sydney region, next to the database), Vercel Analytics and Speed Insights |
 | CI/CD | GitHub Actions: deploy, database migrations and scheduled sync |
+
+</details>
 
 ---
 
@@ -278,6 +299,11 @@ curl -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/sync?tie
 
 ### Environment variables
 
+<p align="center"><img src="docs/readme/diagrams/table-env.svg" alt="Environment variables" width="100%" /></p>
+
+<details>
+<summary>Show variables as copyable text</summary>
+
 | Variable | Required | Purpose |
 |---|:-:|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
@@ -291,7 +317,14 @@ curl -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/sync?tie
 | `NEXT_PUBLIC_SITE_URL` | | Your site URL, used for SEO and links |
 | `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | | Landing page contact form |
 
+</details>
+
 ### Scripts
+
+<p align="center"><img src="docs/readme/diagrams/table-scripts.svg" alt="Scripts" width="100%" /></p>
+
+<details>
+<summary>Show commands as copyable text</summary>
 
 | Command | Description |
 |---|---|
@@ -301,6 +334,8 @@ curl -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/sync?tie
 | `npm test` | Unit tests |
 | `npm run test:e2e` | End-to-end tests |
 | `npm run lint` | ESLint |
+
+</details>
 
 ---
 
