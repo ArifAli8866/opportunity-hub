@@ -49,7 +49,7 @@ const TEAM = [
 export function SiteFooter() {
   const year = new Date().getFullYear();
   return (
-    <footer className="relative mt-[2.125rem] flex min-h-[max(36rem,calc(100dvh-6.125rem))] flex-col bg-[oklch(0.19_0.012_155)] text-white dark:bg-[oklch(0.14_0.01_155)] [--ft-bg:oklch(0.19_0.012_155)] [--ft-ink:oklch(0.3_0.014_155)] [--ft-dot:oklch(0.4_0.02_155)] dark:[--ft-bg:oklch(0.14_0.01_155)] dark:[--ft-ink:oklch(0.23_0.012_155)] dark:[--ft-dot:oklch(0.31_0.018_155)]">
+    <footer className="relative mt-[2.125rem] flex min-h-[max(36rem,calc(100dvh-6.125rem))] flex-col bg-[oklch(0.19_0.012_155)] text-white dark:bg-[oklch(0.14_0.01_155)] [--ft-bg:oklch(0.19_0.012_155)] [--ft-ink:oklch(0.3_0.014_155)] [--ft-dot:oklch(0.72_0.015_155)] dark:[--ft-bg:oklch(0.14_0.01_155)] dark:[--ft-ink:oklch(0.23_0.012_155)] dark:[--ft-dot:oklch(0.68_0.015_155)]">
       {/* The notch: the page colour dips into the footer's top edge under the nav pill, with rounded corners on
           the tab and on the footer where it meets it, so the nav and footer read as one shape. */}
       <div
@@ -129,7 +129,7 @@ export function SiteFooter() {
       </div>
 
       {/* Halftone wordmark: dots that react to the pointer, cropped by the page's bottom edge */}
-      <div className={cn(CONTAINER, "pb-6 pt-2 lg:pb-8")}>
+      <div className={cn(CONTAINER, "pb-0 pt-2")}>
         <HalftoneWordmarkFooter
           bare
           wordmark={SITE.name.toLowerCase()}
@@ -141,7 +141,10 @@ export function SiteFooter() {
           }}
           fontFamily="var(--font-geist-sans)"
           dotGap={5}
-          height="clamp(110px, 17vw, 330px)"
+          fill={0.62}
+          radius={56}
+          push={1.6}
+          height="clamp(90px, 13vw, 260px)"
           crop={0}
           grain={0}
         />

@@ -52,6 +52,10 @@ export interface HalftoneWordmarkFooterProps {
   dotGap?: number;
   /** How far the pointer pushes, in CSS px. */
   radius?: number;
+  /** Fraction of the width the word fills, centred. */
+  fill?: number;
+  /** Pointer push strength. */
+  push?: number;
   /** How much of the word's cap height hangs below the bottom edge, 0–0.6. */
   crop?: number;
   /** Print grain over everything, 0–1. */
@@ -91,14 +95,14 @@ export function hwfRadius(coverage: number, gap: number) {
 /** One spring step toward home plus the pointer push. Returns [x, y, vx, vy]. */
 export function hwfStep(
   x: number, y: number, vx: number, vy: number,
-  hx: number, hy: number, px: number, py: number, r: number,
+  hx: number, hy: number, px: number, py: number, r: number, push = 2.6,
 ) {
   const dx = x - px;
   const dy = y - py;
   const d2 = dx * dx + dy * dy;
   if (r > 0 && d2 < r * r) {
     const d = Math.sqrt(d2) + 0.001;
-    const f = (1 - d / r) * 2.6;
+    const f = (1 - d / r) * push;
     vx += (dx / d) * f;
     vy += (dy / d) * f;
   }
@@ -185,6 +189,8 @@ export default function HalftoneWordmarkFooter({
   dotGap = 6,
   radius = 80,
   crop = 0.2,
+  fill = 1.02,
+  push = 2.6,
   grain = 0.5,
   interactive = true,
   fontFamily = SANS_STACK,
@@ -198,11 +204,11 @@ export default function HalftoneWordmarkFooter({
   const dotColor = colors.dot ?? colors.ink;
   const rootRef = React.useRef<HTMLElement | null>(null);
   const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
-  const opts = React.useRef({ dotGap, radius, crop, grain, interactive, fontWeight, wordmark });
+  const opts = React.useRef({ fill, push, dotGap, radius, crop, grain, interactive, fontWeight, wordmark });
   React.useEffect(() => {
-    opts.current = { dotGap, radius, crop, grain, interactive, fontWeight, wordmark };
+    opts.current = { fill, push, dotGap, radius, crop, grain, interactive, fontWeight, wordmark };
   });
-  const key = [wordmark, dotGap, crop, grain, fontFamily, fontWeight, colors.background, dotColor, colors.warm].join("|");
+  const key = [fill, push, wordmark, dotGap, crop, grain, fontFamily, fontWeight, colors.background, dotColor, colors.warm].join("|");
 
   React.useEffect(() => {
     const root = rootRef.current;
@@ -256,7 +262,7 @@ export default function HalftoneWordmarkFooter({
       if (!m) return;
       const word = o.wordmark || " ";
       m.font = `${o.fontWeight} 100px ${family}`;
-      const fit = hwfFitSize(m.measureText(word).width, w * 1.02);
+      const fit = hwfFitSize(m.measureText(word).width, w * o.fill);
       m.font = `${o.fontWeight} ${fit}px ${family}`;
       const box = m.measureText(word);
       const cap = box.actualBoundingBoxAscent || fit * 0.72;
@@ -336,7 +342,7 @@ export default function HalftoneWordmarkFooter({
               vy += (dy / d) * f;
             }
           }
-          const s = hwfStep(x, y, vx, vy, hx, hy, px, py, r);
+          const s = hwfStep(x, y, vx, vy, hx, hy, px, py, r, o.push);
           x = s[0];
           y = s[1];
           vx = s[2];
@@ -353,7 +359,7 @@ export default function HalftoneWordmarkFooter({
           dots[j + 2] = vx;
           dots[j + 3] = vy;
         }
-        const k = hwfWarmth(x, y, hx, hy, 28);
+        const k = hwfWarmth(x, y, hx, hy, 10);
         ctx.fillStyle =
           k > 0.02
             ? `rgb(${Math.round(ink[0] + (warm[0] - ink[0]) * k)},${Math.round(ink[1] + (warm[1] - ink[1]) * k)},${Math.round(ink[2] + (warm[2] - ink[2]) * k)})`
