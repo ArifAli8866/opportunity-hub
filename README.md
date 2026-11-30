@@ -17,6 +17,10 @@ One feed for internships, jobs, research programs, hackathons, scholarships, cou
 ![Tailwind](https://img.shields.io/badge/Tailwind-v4-38BDF8?logo=tailwindcss&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-black?logo=vercel)
 
+<br/>
+
+<img src="docs/readme/screenshots/landing.webp" alt="Wayfind landing page" width="100%" />
+
 </div>
 
 ---
@@ -32,6 +36,8 @@ Students hear about opportunities too late. Opportunities are spread across doze
 1. **Upload your resume.** Gemini reads it and fills in your skills, education, experience and goals in seconds.
 2. **Get a ranked feed.** Every listing gets a **0–100 match score** with plain-language reasons.
 3. **Never miss a deadline.** You get alerts for new strong matches and can add any listing to your calendar with one click.
+
+<p align="center"><img src="docs/readme/diagrams/user-flow.svg" alt="How a student uses Wayfind: upload resume, get your feed, ask the AI, never miss it" width="100%" /></p>
 
 ---
 
@@ -54,25 +60,44 @@ Students hear about opportunities too late. Opportunities are spread across doze
 
 ---
 
+## Screenshots
+
+### Your personal feed
+Every card shows its match score, eligibility, the skills you match and the key dates.
+
+<img src="docs/readme/screenshots/dashboard.webp" alt="For you dashboard with match scores" width="100%" />
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/screenshots/hackathons.webp" alt="Hackathons category page with filters" /><p align="center"><b>Category pages</b><br/>Search, sort by match, deadline or newest, and filter</p></td>
+    <td width="50%"><img src="docs/readme/screenshots/notifications.webp" alt="Notifications page" /><p align="center"><b>Notifications</b><br/>New 70+ matches, grouped by day, with an overview</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/screenshots/assistant.webp" alt="Wayfind Assistant chat panel" /><p align="center"><b>Wayfind Assistant</b><br/>Ask about matches, skill gaps and next steps</p></td>
+    <td width="50%"><img src="docs/readme/screenshots/calendar.webp" alt="Add to calendar menu on a card" /><p align="center"><b>Add to calendar</b><br/>Google Calendar or .ics, with a reminder the day before</p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/screenshots/profile.webp" alt="Profile page with resume upload" /><p align="center"><b>Profile</b><br/>Upload a resume or edit skills, goals and categories</p></td>
+    <td width="50%"><img src="docs/readme/screenshots/dark.webp" alt="Dashboard in dark mode" /><p align="center"><b>Dark mode</b><br/>Every page works in light and dark</p></td>
+  </tr>
+</table>
+
+### On your phone
+Installable as an app from Chrome or Safari.
+
+<table>
+  <tr>
+    <td width="33%" align="center"><img src="docs/readme/screenshots/m-landing.webp" alt="Landing page on a phone" width="260" /><br/><b>Landing</b></td>
+    <td width="33%" align="center"><img src="docs/readme/screenshots/m-dashboard.webp" alt="Dashboard on a phone" width="260" /><br/><b>Feed</b></td>
+    <td width="33%" align="center"><img src="docs/readme/screenshots/m-notifications.webp" alt="Notifications on a phone" width="260" /><br/><b>Alerts</b></td>
+  </tr>
+</table>
+
+---
+
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph Sources["Trusted sources"]
-        A1[Official APIs<br/>Remotive, Arbeitnow,<br/>Codeforces, Kaggle, MS Learn...]
-        A2[Polite crawler<br/>Devpost, MLH, Unstop, GDG]
-        A3[Hand-checked list<br/>HEC, Chevening, PIAIC...]
-    end
-
-    Sources --> S[Sync job<br/>GitHub Actions + Vercel Cron]
-    S --> T[Clean + dedupe<br/>trust labels]
-    T --> DB[(Supabase<br/>Postgres)]
-    DB --> M[Matching engine<br/>5 layers]
-    R[Resume] --> G[Gemini parser] --> P[User profile]
-    P --> M
-    M --> F[Ranked feed<br/>+ notifications]
-    F --> AI[AI insight<br/>+ Assistant]
-```
+<p align="center"><img src="docs/readme/diagrams/architecture.svg" alt="Wayfind system architecture: sources, sync job, clean and trust, Supabase, matching engine, and outputs for the user" width="100%" /></p>
 
 ### 1. Collecting opportunities
 
@@ -96,16 +121,23 @@ Every listing is cleaned before it's saved:
 
 Each user and listing pair goes through a layered engine (`src/lib/engine`):
 
+<p align="center"><img src="docs/readme/diagrams/matching-engine.svg" alt="Matching engine: normalize, eligibility gate, skills, domain and goals, experience, geography, producing a 0 to 100 score with reasons" width="100%" /></p>
+
 | Layer | Name | What it checks |
 |---|---|---|
 | 0 | Normalization | Cleans skills (for example, "ReactJS" becomes "React") and maps them onto a skills graph |
-| **Eligibility gate** | Hard rules such as education level, location and dates. The result is *eligible*, *conditional* or *ineligible* |
+| 1 | **Eligibility gate** | Hard rules such as education level, location and dates. The result is *eligible*, *conditional* or *ineligible* |
 | 2 | Skills and depth | How well your skills match. For courses it switches to "gap-closing" mode and rewards skills you *don't* have yet |
 | 3 | Domain and goals | Whether the role or field matches your interests and career goals |
 | 4 | Experience and level | Seniority, years of experience and education fit |
 | 5 | Geography and access | Remote or on-site, your city and country, and cost |
 
 Each category weights the layers differently. A hackathon cares about skills and domain; a scholarship cares about education and experience:
+
+<p align="center"><img src="docs/readme/diagrams/category-weights.svg" alt="Layer weights per category" width="100%" /></p>
+
+<details>
+<summary>Show the weights as a table</summary>
 
 | Category | Skills | Domain | Experience | Geography |
 |---|:-:|:-:|:-:|:-:|
@@ -117,6 +149,8 @@ Each category weights the layers differently. A hackathon cares about skills and
 | Competitions | 50 | 30 | 10 | 10 |
 | Courses | 55 | 23 | 14 | 8 |
 | Events | 15 | 40 | 10 | 35 |
+
+</details>
 
 ### 3. AI layer
 
