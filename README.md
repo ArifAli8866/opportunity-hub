@@ -1,56 +1,301 @@
+<div align="center">
+
+<img src="public/icons/icon-192.png" width="88" alt="Wayfind logo" />
+
 # Wayfind
 
-All the internships, jobs, hackathons, scholarships, research programs, courses and coding contests in one feed, ranked against your resume.
+### Find it once. Never miss it again.
 
-**Live:** https://opportunity-hub-taupe.vercel.app
+One feed for internships, jobs, research programs, hackathons, scholarships, courses, coding contests and events, ranked against **your** resume.
+
+**[Live demo](https://opportunity-hub-taupe.vercel.app)** · [How it works](#how-it-works) · [Run it locally](#getting-started) · [Team](#team)
+
+![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)
+![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3ECF8E?logo=supabase&logoColor=white)
+![Gemini](https://img.shields.io/badge/Google-Gemini-4285F4?logo=google&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-agent-1C3C3C)
+![Tailwind](https://img.shields.io/badge/Tailwind-v4-38BDF8?logo=tailwindcss&logoColor=white)
+![Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-black?logo=vercel)
+
+</div>
+
+---
+
+## The problem
+
+Students hear about opportunities too late. Opportunities are spread across dozens of sites: job boards, Devpost, MLH, Unstop, Codeforces, university pages, HEC, scholarship portals and WhatsApp groups. Checking all of them every day is impossible, so deadlines pass unnoticed. Even when you find a listing, it's hard to tell whether you're eligible or a good fit.
+
+## Our solution
+
+**Wayfind** collects opportunities from trusted sources into one place and scores each one against your profile. It then tells you what to apply for and why.
+
+1. **Upload your resume.** Gemini reads it and fills in your skills, education, experience and goals in seconds.
+2. **Get a ranked feed.** Every listing gets a **0–100 match score** with plain-language reasons.
+3. **Never miss a deadline.** You get alerts for new strong matches and can add any listing to your calendar with one click.
+
+---
 
 ## Features
 
-- **Resume matching.** Upload a resume and every listing gets a 0–100 fit score.
-- **AI fit insight.** Gemini explains why a listing suits you and what's missing.
-- **One feed, 7 categories.** Listings come from official APIs and hand-checked pages, refreshed several times a day.
-- **Alerts.** In-app notifications for new strong matches.
-- **Quick actions.** Save a listing, add it to your calendar (Google or .ics), or share it.
-- **Installable.** Works as an app on phones (PWA).
+| | Feature | What it does |
+|---|---|---|
+| 🎯 | **Resume-based matching** | A 5-layer matching engine scores every listing for you, starting with an eligibility check |
+| 🤖 | **AI fit insight** | Gemini explains *why* a listing fits you, what's missing and how to improve your chances |
+| 💬 | **Wayfind Assistant** | A chat agent built with LangGraph that can search live listings, read details, show your top matches and save listings for you |
+| 📄 | **Resume autofill** | Upload a PDF, DOC or DOCX and your profile is filled in automatically. The file is processed in memory and never stored |
+| 🗂️ | **8 categories** | Internships · Jobs · Research · Hackathons · Scholarships · Courses · Competitions · Events |
+| 🔔 | **Smart notifications** | Alerts for new high-scoring matches, grouped by Today, Yesterday, This week and Earlier |
+| 📅 | **Add to calendar** | One click adds the event or deadline to Google Calendar, or downloads an `.ics` file for Apple Calendar and Outlook, with a reminder the day before |
+| 🔗 | **Share** | Uses your phone's share sheet, with WhatsApp or copy link as fallbacks |
+| ⭐ | **Saved list** | Bookmark listings and track the ones you've applied to |
+| 🛡️ | **Trust signals** | Duplicates are removed, cost (free or paid) and deadline status are labelled, and Pakistan eligibility is shown |
+| 📱 | **Installable app** | Installs on Android and iOS home screens as a PWA, with shortcuts |
+| 🌗 | **Light and dark mode** | Fully responsive, from phones to wide screens |
 
-## Stack
+---
 
-Next.js 16 · Supabase (Auth, Postgres, Storage) · Gemini · Tailwind v4 · Motion · Vercel
+## How it works
 
-## Getting started
+```mermaid
+flowchart LR
+    subgraph Sources["Trusted sources"]
+        A1[Official APIs<br/>Remotive, Arbeitnow,<br/>Codeforces, Kaggle, MS Learn...]
+        A2[Polite crawler<br/>Devpost, MLH, Unstop, GDG]
+        A3[Hand-checked list<br/>HEC, Chevening, PIAIC...]
+    end
 
-```bash
-npm install
-cp .env.example .env.local   # fill in Supabase + Gemini keys
-npm run dev
+    Sources --> S[Sync job<br/>GitHub Actions + Vercel Cron]
+    S --> T[Clean + dedupe<br/>trust labels]
+    T --> DB[(Supabase<br/>Postgres)]
+    DB --> M[Matching engine<br/>5 layers]
+    R[Resume] --> G[Gemini parser] --> P[User profile]
+    P --> M
+    M --> F[Ranked feed<br/>+ notifications]
+    F --> AI[AI insight<br/>+ Assistant]
 ```
 
-Then open http://localhost:3000. To run without a real Supabase project, see [LOCAL_SETUP.md](LOCAL_SETUP.md).
+### 1. Collecting opportunities
 
-| Command | What it does |
-| --- | --- |
-| `npm run dev` | Start the dev server |
-| `npm run build` | Production build |
-| `npm test` | Unit tests |
-| `npm run lint` | Lint |
+A scheduled sync runs several times a day: fast sources every 6 hours and slower sources twice a day. It pulls from **20+ sources** in parallel:
+
+| Category | Sources | Method |
+|---|---|---|
+| Jobs, Internships, Research roles | Remotive, Arbeitnow, Himalayas, Jobicy, RemoteOK, We Work Remotely, Working Nomads | Official public APIs and feeds |
+| Hackathons | Devpost, MLH, Unstop | Public listing data, filtered for Pakistan or worldwide eligibility |
+| Events | Google Developer Groups (7 Pakistani cities + GDG on Campus), CNCF | Chapter sitemaps and public pages |
+| Coding contests | Codeforces, AtCoder, LeetCode, CodeChef (via CLIST), Kaggle | Official APIs |
+| Courses | Microsoft Learn | Official Catalog API (free learning paths) |
+| Scholarships, research, programs | HEC, Chevening, Commonwealth, PIAIC, NAVTTC, ICPC Asia Topi, SOFTEC and more | Hand-checked official pages (around 100 entries) |
+
+Every listing is cleaned before it's saved:
+- URLs are standardized so the same listing from two sources appears once.
+- Each listing is labelled free or paid, and gets a deadline state: dated, rolling, or check the source.
+- Listings get a "Open to Pakistan" flag.
+
+### 2. Matching engine
+
+Each user and listing pair goes through a layered engine (`src/lib/engine`):
+
+| Layer | Name | What it checks |
+|---|---|---|
+| 0 | Normalization | Cleans skills (for example, "ReactJS" becomes "React") and maps them onto a skills graph |
+| 1 | **Eligibility gate** | Hard rules such as education level, location and dates. The result is *eligible*, *conditional* or *ineligible* |
+| 2 | Skills and depth | How well your skills match. For courses it switches to "gap-closing" mode and rewards skills you *don't* have yet |
+| 3 | Domain and goals | Whether the role or field matches your interests and career goals |
+| 4 | Experience and level | Seniority, years of experience and education fit |
+| 5 | Geography and access | Remote or on-site, your city and country, and cost |
+
+Each category weights the layers differently. A hackathon cares about skills and domain; a scholarship cares about education and experience:
+
+| Category | Skills | Domain | Experience | Geography |
+|---|:-:|:-:|:-:|:-:|
+| Jobs | 45 | 15 | 25 | 15 |
+| Internships | 40 | 20 | 25 | 15 |
+| Research | 30 | 30 | 25 | 15 |
+| Hackathons | 40 | 35 | 10 | 15 |
+| Scholarships | 20 | 30 | 35 | 15 |
+| Competitions | 50 | 30 | 10 | 10 |
+| Courses | 55 | 23 | 14 | 8 |
+| Events | 15 | 40 | 10 | 35 |
+
+### 3. AI layer
+
+- **Resume parser.** Gemini turns resume text into a structured profile using a strict JSON schema. Results are cached by a hash of the resume text, so uploading the same resume again is instant.
+- **Fit insight.** On any listing you can ask "How well do I fit?" The answer is cached per user, listing and profile version, and is regenerated only when your profile changes. Free users get 5 new insights a day.
+- **Wayfind Assistant.** A LangGraph agent with 7 tools, all limited to the signed-in user's own data:
+  - `search_opportunities`
+  - `get_opportunity_details`
+  - `get_top_matches`
+  - `get_user_profile`
+  - `get_saved_opportunities`
+  - `save_opportunity`
+  - `get_recent_notifications`
+
+---
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Framework | **Next.js 16** (App Router, React Server Components, Route Handlers) |
+| Language | TypeScript |
+| Database and auth | **Supabase**: Postgres with Row Level Security, Auth (email, Google, GitHub), Storage |
+| AI | **Google Gemini**, with key rotation and model fallbacks; **LangChain + LangGraph** for the agent |
+| Styling | Tailwind CSS v4, Motion (animations), Phosphor icons |
+| Validation | Zod |
+| Hosting | **Vercel** (Sydney region, next to the database), Vercel Analytics and Speed Insights |
+| CI/CD | GitHub Actions: deploy, database migrations and scheduled sync |
+
+---
+
+## Security and privacy
+
+- **Row Level Security** on every table, so users can only read and write their own profile, matches, saved listings and notifications.
+- **Resumes are not stored.** Files are read in memory, turned into text and thrown away.
+- **SSRF protection.** The logo fetcher checks every redirect so it can never reach a private network address.
+- **Protected cron.** The sync endpoint needs a secret bearer token.
+- **Responsible crawling.** Our crawler (`WayfindBot`):
+  - reads `robots.txt` and honours `Crawl-delay`;
+  - waits at least 2 seconds between requests to a site;
+  - stops at any bot protection instead of trying to get around it;
+  - never touches sites whose terms forbid scraping, such as LinkedIn and LeetCode's website.
+
+  It has a [public info page](https://opportunity-hub-taupe.vercel.app/bot).
+
+---
 
 ## Project structure
 
 ```
-src/app/          Pages and API routes (landing, auth, onboarding, dashboard, api/*)
-src/lib/          Matching, sync, Gemini, sources/ (one fetcher per platform)
-src/components/   UI
-supabase/         SQL migrations
+opportunity-hub/
+├── src/
+│   ├── app/
+│   │   ├── page.tsx                 # Landing page
+│   │   ├── (auth)/                  # Login and sign-up (email, Google, GitHub)
+│   │   ├── onboarding/              # Resume upload or manual profile setup
+│   │   ├── dashboard/               # For you, categories, saved, notifications, profile
+│   │   └── api/
+│   │       ├── resume/analyze/      # Resume to Gemini to structured profile
+│   │       ├── profile/             # Save profile, recompute matches
+│   │       ├── opportunities/[id]/  # AI fit insight
+│   │       ├── chat/                # Wayfind Assistant (LangGraph, streaming)
+│   │       └── sync/                # Fetch all sources, upsert, rematch users
+│   ├── lib/
+│   │   ├── engine/                  # 5-layer matching engine + skills graph
+│   │   ├── agent/                   # LangGraph agent + tools
+│   │   ├── sources/                 # One fetcher per platform + polite crawler
+│   │   ├── gemini.ts                # Prompts + JSON schemas
+│   │   ├── sync.ts                  # Ingestion + per-user match refresh
+│   │   └── calendar.ts              # Google Calendar links + .ics files
+│   └── components/                  # UI (landing, dashboard, shared)
+├── supabase/migrations/             # SQL schema, RLS policies, storage buckets
+├── tests/                           # Unit tests (node:test)
+└── .github/workflows/               # Deploy, migrations, scheduled sync
 ```
 
-## Data sources
+---
 
-Wayfind only uses official APIs and pages that allow crawling. The crawler respects `robots.txt` and rate limits. It never fetches sites whose terms forbid scraping.
+## Getting started
 
-## Deploying
+### Requirements
+- Node.js 20 or newer
+- A [Supabase](https://supabase.com) project (free plan is fine)
+- A [Gemini API key](https://aistudio.google.com/apikey) (free)
 
-Every push to `main` deploys to production through GitHub Actions. Pull requests get a preview link. Database migrations in `supabase/migrations` are applied the same way.
+### Setup
 
-## Contributing
+```bash
+# 1. Clone and install
+git clone https://github.com/ArifAli8866/opportunity-hub.git
+cd opportunity-hub
+npm install
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+# 2. Add your keys
+cp .env.example .env.local
+#    Fill in NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+#    SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY and CRON_SECRET
+
+# 3. Create the database
+#    Run the files in supabase/migrations/ in order (Supabase → SQL editor),
+#    or: npx supabase db push
+
+# 4. Start the app
+npm run dev
+```
+
+Open **http://localhost:3000**, then load opportunities once:
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/sync?tier=all"
+```
+
+> To run without a Supabase account, see [LOCAL_SETUP.md](LOCAL_SETUP.md). It describes a local mock database.
+
+### Environment variables
+
+| Variable | Required | Purpose |
+|---|:-:|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | ✅ | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | Public anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Server-only key for sync and matching |
+| `GEMINI_API_KEY` | ✅ | Resume parsing, insights and the assistant |
+| `CRON_SECRET` | ✅ | Protects `/api/sync` |
+| `GEMINI_API_KEYS` | | Extra keys to rotate between, comma separated |
+| `CLIST_USERNAME`, `CLIST_API_KEY` | | LeetCode, CodeChef and AtCoder contests |
+| `KAGGLE_API_TOKEN` | | Kaggle competitions |
+| `NEXT_PUBLIC_SITE_URL` | | Your site URL, used for SEO and links |
+| `NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY` | | Landing page contact form |
+
+### Scripts
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Start the dev server |
+| `npm run build` | Production build |
+| `npm start` | Run the production build |
+| `npm test` | Unit tests |
+| `npm run test:e2e` | End-to-end tests |
+| `npm run lint` | ESLint |
+
+---
+
+## Deployment
+
+Deployment is fully automated with GitHub Actions:
+
+- **Push to `main`** deploys to production on Vercel.
+- **Open a pull request** creates a preview deployment, with the link posted as a comment.
+- **Change `supabase/migrations/`** applies the migrations to the production database.
+- **Scheduled sync** refreshes opportunities and rematches every user several times a day.
+
+---
+
+## Roadmap
+
+- [ ] Email alerts and deadline reminders (the schema is already in place)
+- [ ] Application tracker (applied, interview, offer)
+- [ ] Android app on Google Play (via PWABuilder / TWA)
+- [ ] Pro plan with unlimited AI insights
+- [ ] More Pakistani sources: university career pages and government programs
+
+---
+
+## Team
+
+<table>
+  <tr>
+    <td align="center"><img src="public/team/arif-ali.webp" width="90" style="border-radius:50%" alt="Arif Ali"/><br/><b>Arif Ali</b><br/><a href="https://github.com/ArifAli8866">@ArifAli8866</a></td>
+    <td align="center"><img src="public/team/arslan-tariq.webp" width="90" style="border-radius:50%" alt="Arslan Tariq"/><br/><b>Arslan Tariq</b><br/><a href="https://github.com/arslantariq364">@arslantariq364</a></td>
+    <td align="center"><img src="public/team/umair-nawaz.webp" width="90" style="border-radius:50%" alt="Umair Nawaz"/><br/><b>Umair Nawaz</b><br/><a href="https://github.com/Umair-Nawaz0">@Umair-Nawaz0</a></td>
+  </tr>
+</table>
+
+---
+
+<div align="center">
+
+Built for students who are tired of finding out about opportunities **after** the deadline.
+
+**[Try Wayfind →](https://opportunity-hub-taupe.vercel.app)**
+
+</div>
