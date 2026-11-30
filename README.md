@@ -1,76 +1,56 @@
-# Wayfind — opportunity aggregator
+# Wayfind
 
-One feed of internships, jobs, research programs, hackathons, scholarships, courses and coding contests,
-ranked against each user's resume.
+All the internships, jobs, hackathons, scholarships, research programs, courses and coding contests in one feed, ranked against your resume.
 
-**Stack:** Next.js 16 (App Router) · Supabase (Auth, Postgres, Storage) · Gemini (resume parsing + AI fit) ·
-Tailwind v4 · Motion · deployable on Vercel.
+**Live:** https://opportunity-hub-taupe.vercel.app
 
-## Architecture
+## Features
 
-```
-src/
-  proxy.ts                      Session refresh + route protection (/dashboard, /onboarding)
-  app/
-    page.tsx                    Landing page
-    (auth)/login, signup        Email/password + Google + GitHub
-    auth/callback               OAuth / email-confirm code exchange
-    onboarding/                 Resume upload (Gemini autofill) OR manual setup
-    dashboard/                  For you · 7 category tabs · Saved · Notifications · Profile
-    api/resume/analyze          In-memory .pdf/.doc/.docx text extraction -> Gemini -> structured profile (no file saved)
-    api/profile                 Save profile + recompute matches + notifications
-    api/opportunities/[id]/insight   Gemini "how well do I fit" (cached, 5/day on free plan)
-    api/sync                    Cron: fetch all sources -> upsert -> rematch every user
-  lib/
-    sources/                    One fetcher per platform (add new ones in sources/index.ts)
-    matching.ts                 0–100 score: skills, categories, location/remote, deadline, level
-    sync.ts                     Ingestion + per-user match/notification refresh
-    gemini.ts                   Resume + insight prompts with JSON schemas
-supabase/migrations/0001_init.sql   Tables, RLS, profile trigger, private "resumes" bucket
+- **Resume matching.** Upload a resume and every listing gets a 0–100 fit score.
+- **AI fit insight.** Gemini explains why a listing suits you and what's missing.
+- **One feed, 7 categories.** Listings come from official APIs and hand-checked pages, refreshed several times a day.
+- **Alerts.** In-app notifications for new strong matches.
+- **Quick actions.** Save a listing, add it to your calendar (Google or .ics), or share it.
+- **Installable.** Works as an app on phones (PWA).
+
+## Stack
+
+Next.js 16 · Supabase (Auth, Postgres, Storage) · Gemini · Tailwind v4 · Motion · Vercel
+
+## Getting started
+
+```bash
+npm install
+cp .env.example .env.local   # fill in Supabase + Gemini keys
+npm run dev
 ```
 
-### Data sources
+Then open http://localhost:3000. To run without a real Supabase project, see [LOCAL_SETUP.md](LOCAL_SETUP.md).
 
-Every scraper goes through `src/lib/sources/polite.ts`: it identifies itself as `WayfindBot`,
-reads robots.txt before crawling (and honours Crawl-delay), waits at least 2 s between requests
-to a host, and stops on bot protection instead of trying to get around it. Sites whose terms
-forbid scraping (LinkedIn, LeetCode, CodeChef, Coursera, Rozee.pk, …) are never fetched.
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the dev server |
+| `npm run build` | Production build |
+| `npm test` | Unit tests |
+| `npm run lint` | Lint |
 
-| Category | Source | How |
-| --- | --- | --- |
-| Jobs / Internships / Research roles | Remotive, Arbeitnow | Official public APIs (titles classified into intern/research/job) |
-| Hackathons | Devpost | Public listing JSON; global + Pakistan in-person (location verified, junk titles dropped) |
-| Hackathons | MLH | Season page (Inertia JSON); university hackathons |
-| Hackathons | Unstop | `/api/public/*` (allowed by robots); only listings in Pakistan or that state worldwide eligibility |
-| Events / Hackathons | Google Developer Groups | Chapter sitemap → 7 Pakistani city chapters + GDG on Campus at Pakistani universities (Crawl-delay 2) |
-| Coding contests | Codeforces | Official API |
-| Coding contests | LeetCode, CodeChef, AtCoder | Official CLIST API (needs `CLIST_USERNAME` / `CLIST_API_KEY`) |
-| Coding contests | Kaggle | Official API (needs `KAGGLE_API_TOKEN`, or legacy `KAGGLE_USERNAME` / `KAGGLE_KEY`) |
-| Courses | Microsoft Learn | Official Catalog API (free learning paths) |
-| Scholarships, research, courses, events | Curated list in `src/lib/sources/curated.ts` | Hand-checked official pages (HEC, Chevening, Commonwealth, PIAIC, NAVTTC, ICPC Asia Topi, SOFTEC, …); every link checked |
+## Project structure
 
-## Setup
+```
+src/app/          Pages and API routes (landing, auth, onboarding, dashboard, api/*)
+src/lib/          Matching, sync, Gemini, sources/ (one fetcher per platform)
+src/components/   UI
+supabase/         SQL migrations
+```
 
-1. **Supabase project** → SQL editor → run `supabase/migrations/0001_init.sql`.
-2. **Auth providers** (Supabase → Authentication → Providers):
-   - Google: create an OAuth client in Google Cloud Console, redirect URI `https://<project>.supabase.co/auth/v1/callback`.
-   - GitHub: GitHub → Settings → Developer settings → OAuth Apps, same callback URL.
-   - Authentication → URL Configuration: Site URL `http://localhost:3000`, add redirect
-     `http://localhost:3000/auth/callback` (and your Vercel URL later).
-3. `cp .env.example .env.local` and fill in the keys.
-4. `npm install && npm run dev`
-5. Load opportunities once:
-   ```bash
-   curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/sync
-   ```
-   On Vercel, `vercel.json` runs this daily at 06:00 UTC (set `CRON_SECRET` in project env vars).
+## Data sources
 
-## Later
+Wayfind only uses official APIs and pages that allow crawling. The crawler respects `robots.txt` and rate limits. It never fetches sites whose terms forbid scraping.
 
-- Email alerts: `notifications.emailed_at` and `profiles.email_notifications` are already in the schema; add a
-  cron that sends unsent notifications (e.g. Resend) and stamps `emailed_at`.
-- Pro billing: `profiles.plan` is read-only to users via RLS; flip it from a payment webhook.
+## Deploying
+
+Every push to `main` deploys to production through GitHub Actions. Pull requests get a preview link. Database migrations in `supabase/migrations` are applied the same way.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md): work on a branch, open a Pull Request, and the owner merges it with **Create a merge commit** so Vercel deploys it.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
