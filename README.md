@@ -43,6 +43,11 @@ Students hear about opportunities too late. Opportunities are spread across doze
 
 ## Features
 
+<p align="center"><img src="docs/readme/diagrams/features.svg" alt="Wayfind features: resume-based matching, AI fit insight, Wayfind Assistant, resume autofill, 8 categories, smart notifications, add to calendar, share, saved list, trust signals, installable app, light and dark mode" width="100%" /></p>
+
+<details>
+<summary>Show features as a text table</summary>
+
 | Feature | What it does |
 |---|---|
 | **Resume-based matching** | A 5-layer matching engine scores every listing for you, starting with an eligibility check |
@@ -57,6 +62,8 @@ Students hear about opportunities too late. Opportunities are spread across doze
 | **Trust signals** | Duplicates are removed, cost (free or paid) and deadline status are labelled, and Pakistan eligibility is shown |
 | **Installable app** | Installs on Android and iOS home screens as a PWA, with shortcuts |
 | **Light and dark mode** | Fully responsive, from phones to wide screens |
+
+</details>
 
 ---
 
@@ -156,14 +163,18 @@ Each category weights the layers differently. Skills count most for jobs, contes
 
 - **Resume parser.** Gemini turns resume text into a structured profile using a strict JSON schema. Results are cached by a hash of the resume text, so uploading the same resume again is instant.
 - **Fit insight.** On any listing you can ask "How well do I fit?" The answer is cached per user, listing and profile version, and is regenerated only when your profile changes. Free users get 5 new insights a day.
-- **Wayfind Assistant.** A LangGraph agent with 7 tools, all limited to the signed-in user's own data:
-  - `search_opportunities`
-  - `get_opportunity_details`
-  - `get_top_matches`
-  - `get_user_profile`
-  - `get_saved_opportunities`
-  - `save_opportunity`
-  - `get_recent_notifications`
+- **Wayfind Assistant.** A LangGraph agent (`src/lib/agent/graph.ts`). Gemini decides on each turn whether it can answer directly or needs to call a database tool. It can loop through tools up to 4 times before answering:
+
+<p align="center"><img src="docs/readme/diagrams/langgraph-agent.svg" alt="LangGraph flow: START, load_context, assistant_agent, a check for tool calls with fewer than 4 steps, tool_node looping back to the agent, then END and a streamed answer" width="100%" /></p>
+
+The agent's 7 tools are all limited to the signed-in user's own data:
+- `search_opportunities`
+- `get_opportunity_details`
+- `get_top_matches`
+- `get_user_profile`
+- `get_saved_opportunities`
+- `save_opportunity`
+- `get_recent_notifications`
 
 ---
 

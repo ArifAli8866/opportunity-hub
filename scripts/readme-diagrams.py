@@ -182,3 +182,135 @@ for i, (k, ws) in enumerate(W.items()):
 b += f'<text x="40" y="{Hd-30}" font-size="12.5" fill="{MUT}">Skills lead for jobs, contests and courses; scholarships weigh education and experience; events weigh location; online contests and courses ignore it.</text>'
 open(f"{O}/category-weights.svg", "w").write(wrap(Wd, Hd, b, "Matching weights per category"))
 print("ok")
+
+# ---------------- 5. LangGraph agent (src/lib/agent/graph.ts) ----------------
+BLUE, BLUE1, AMB, AMB1, AMB9 = "#2563eb", "#e8f0fe", "#d97706", "#fef3e2", "#92400e"
+Wl, Hl = 1200, 666
+b = heading(40, 56, "Wayfind Assistant: LangGraph flow", "A ReAct agent: Gemini decides when to call database tools, then answers")
+cy = 200
+# START
+b += f'<circle cx="78" cy="{cy}" r="30" fill="{INK}"/><text x="78" y="{cy+5}" text-anchor="middle" font-size="12" font-weight="750" fill="#fff">START</text>'
+b += arrow(108, cy, 146, cy)
+# load_context
+b += f'<g filter="url(#sh)"><rect x="150" y="{cy-56}" width="200" height="112" rx="16" fill="{BLUE1}" stroke="#bfd3fb"/></g>'
+b += f'<text x="170" y="{cy-26}" font-size="11" font-weight="700" letter-spacing="1.4" fill="{BLUE}">NODE</text>'
+b += f'<text x="170" y="{cy}" font-size="17" font-weight="700" fill="{INK}" font-family="ui-monospace,Menlo,Consolas,monospace">load_context</text>'
+b += f'<text x="170" y="{cy+22}" font-size="12.5" fill="{MUT}">profile, skills, goals +</text>'
+b += f'<text x="170" y="{cy+39}" font-size="12.5" fill="{MUT}">the attached listing</text>'
+b += arrow(350, cy, 396, cy)
+# assistant_agent
+b += f'<g filter="url(#sh)"><rect x="400" y="{cy-56}" width="230" height="112" rx="16" fill="{G7}"/></g>'
+b += f'<text x="420" y="{cy-26}" font-size="11" font-weight="700" letter-spacing="1.4" fill="{G3}">NODE · LLM</text>'
+b += f'<text x="420" y="{cy}" font-size="17" font-weight="700" fill="#fff" font-family="ui-monospace,Menlo,Consolas,monospace">assistant_agent</text>'
+b += f'<text x="420" y="{cy+22}" font-size="12.5" fill="#dcfce7">Gemini with 7 tools bound,</text>'
+b += f'<text x="420" y="{cy+39}" font-size="12.5" fill="#dcfce7">temperature 0.3, streaming</text>'
+b += arrow(630, cy, 686, cy)
+# decision diamond
+dx = 760
+b += f'<g filter="url(#sh)"><path d="M{dx} {cy-70} L{dx+70} {cy} L{dx} {cy+70} L{dx-70} {cy}z" fill="{CARD}" stroke="{INK}" stroke-width="1.5"/></g>'
+b += f'<text x="{dx}" y="{cy-6}" text-anchor="middle" font-size="12.5" font-weight="700" fill="{INK}">tool calls and</text>'
+b += f'<text x="{dx}" y="{cy+12}" text-anchor="middle" font-size="12.5" font-weight="700" fill="{INK}">steps &lt; 4 ?</text>'
+# no -> END
+b += arrow(dx+70, cy, 906, cy)
+b += f'<text x="{dx+86}" y="{cy-10}" font-size="12" font-weight="700" fill="{MUT}">no</text>'
+b += f'<circle cx="940" cy="{cy}" r="30" fill="{INK}"/><text x="940" y="{cy+5}" text-anchor="middle" font-size="12" font-weight="750" fill="#fff">END</text>'
+b += arrow(970, cy, 1006, cy)
+b += f'<g filter="url(#sh)"><rect x="1010" y="{cy-40}" width="150" height="80" rx="14" fill="{G1}" stroke="{G3}"/></g>'
+b += f'<text x="1085" y="{cy-6}" text-anchor="middle" font-size="14" font-weight="700" fill="{G9}">Answer streamed</text>'
+b += f'<text x="1085" y="{cy+14}" text-anchor="middle" font-size="12" fill="{G7}">token by token</text>'
+# yes -> tool_node
+ty = 340
+b += arrow(dx, cy+70, dx, ty-4)
+b += f'<text x="{dx+10}" y="{cy+100}" font-size="12" font-weight="700" fill="{MUT}">yes</text>'
+b += f'<g filter="url(#sh)"><rect x="560" y="{ty}" width="600" height="174" rx="16" fill="{AMB1}" stroke="#f6d39b"/></g>'
+b += f'<text x="580" y="{ty+30}" font-size="11" font-weight="700" letter-spacing="1.4" fill="{AMB}">NODE · TOOLS</text>'
+b += f'<text x="580" y="{ty+56}" font-size="17" font-weight="700" fill="{INK}" font-family="ui-monospace,Menlo,Consolas,monospace">tool_node</text>'
+b += f'<text x="690" y="{ty+56}" font-size="12.5" fill="{MUT}">runs the requested tools on Supabase, scoped to the signed-in user</text>'
+tools = ["search_opportunities", "get_opportunity_details", "get_top_matches", "get_user_profile", "get_saved_opportunities", "save_opportunity", "get_recent_notifications"]
+tx, tyy = 580, ty + 76
+for t in tools:
+    w = len(t) * 7.4 + 22
+    if tx + w > 1144:
+        tx, tyy = 580, tyy + 32
+    b += f'<rect x="{tx}" y="{tyy}" width="{w:.0f}" height="24" rx="12" fill="#fff" stroke="#f3c77f"/><text x="{tx + w/2:.0f}" y="{tyy+16}" text-anchor="middle" font-size="12" fill="{AMB9}" font-family="ui-monospace,Menlo,Consolas,monospace">{t}</text>'
+    tx += w + 8
+# loop back
+b += path(f"M560 {ty+75} H515 V{cy+60}")
+b += f'<text x="440" y="{ty+70}" font-size="12" fill="{MUT}">tool results</text>'
+b += f'<text x="440" y="{ty+86}" font-size="12" fill="{MUT}">go back to</text>'
+b += f'<text x="440" y="{ty+102}" font-size="12" fill="{MUT}">the model</text>'
+# State card
+b += f'<g filter="url(#sh)"><rect x="40" y="{ty}" width="340" height="174" rx="16" fill="{CARD}" stroke="{LINE}"/></g>'
+b += f'<text x="60" y="{ty+30}" font-size="11" font-weight="700" letter-spacing="1.4" fill="{G7}">GRAPH STATE</text>'
+for i, (k, v) in enumerate([("messages", "chat + tool calls/results"), ("contextSummary", "compact user context"), ("toolSteps", "loop counter, max 4")]):
+    yy = ty + 60 + i * 28
+    b += f'<text x="60" y="{yy}" font-size="13" font-weight="700" fill="{INK}" font-family="ui-monospace,Menlo,Consolas,monospace">{k}</text>'
+    b += f'<text x="200" y="{yy}" font-size="12.5" fill="{MUT}">{v}</text>'
+# Footer chips
+fx = 40
+for t in ["Memory: last 14 messages", "Fallback: every Gemini model × API key", "30 s limit per attempt", "Chat history saved in Supabase"]:
+    p_, w = pill(fx, 556, t)
+    b += p_
+    fx += w + 10
+b += f'<text x="40" y="616" font-size="12.5" fill="{MUT}">Only the final answer is streamed to the browser; tool-call chunks are skipped. If a model fails before any text is sent, the next model or key is tried.</text>'
+open(f"{O}/langgraph-agent.svg", "w").write(wrap(Wl, Hl - 20, b, "Wayfind Assistant LangGraph flow"))
+print("agent ok")
+
+# ---------------- 6. Features grid ----------------
+def icon(kind, x, y, c):
+    """24x24 line icons, drawn at (x, y)."""
+    st = f'stroke="{c}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"'
+    t = f'transform="translate({x} {y})"'
+    shapes = {
+        "target": f'<circle cx="12" cy="12" r="9" {st}/><circle cx="12" cy="12" r="5" {st}/><circle cx="12" cy="12" r="1.5" fill="{c}"/>',
+        "sparkle": f'<path d="M12 3 L13.8 10.2 L21 12 L13.8 13.8 L12 21 L10.2 13.8 L3 12 L10.2 10.2Z" {st}/>',
+        "chat": f'<path d="M4 5h16v11H9l-5 4z" {st}/><path d="M8 10h8M8 13h5" {st}/>',
+        "doc": f'<path d="M6 3h8l4 4v14H6z" {st}/><path d="M14 3v4h4M9 12h6M9 16h6" {st}/>',
+        "grid": f'<rect x="4" y="4" width="7" height="7" rx="1.5" {st}/><rect x="13" y="4" width="7" height="7" rx="1.5" {st}/><rect x="4" y="13" width="7" height="7" rx="1.5" {st}/><rect x="13" y="13" width="7" height="7" rx="1.5" {st}/>',
+        "bell": f'<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" {st}/><path d="M10 21h4" {st}/>',
+        "calendar": f'<rect x="4" y="5" width="16" height="15" rx="2" {st}/><path d="M4 10h16M8 3v4M16 3v4M12 13v4M10 15h4" {st}/>',
+        "share": f'<circle cx="6" cy="12" r="2.5" {st}/><circle cx="18" cy="6" r="2.5" {st}/><circle cx="18" cy="18" r="2.5" {st}/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6" {st}/>',
+        "bookmark": f'<path d="M7 3h10v18l-5-4-5 4z" {st}/>',
+        "shield": f'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" {st}/><path d="M8.5 12l2.5 2.5 4.5-5" {st}/>',
+        "phone": f'<rect x="7" y="2.5" width="10" height="19" rx="2.5" {st}/><path d="M11 18h2" {st}/>',
+        "moon": f'<path d="M19 14.5A8 8 0 0 1 9.5 5 8 8 0 1 0 19 14.5z" {st}/>',
+    }
+    return f'<g {t}>{shapes[kind]}</g>'
+
+FEATS = [
+    ("target", "Resume-based matching", "5-layer engine scores every listing|0–100, eligibility checked first", "hero"),
+    ("sparkle", "AI fit insight", "Gemini explains why it fits you|and what's missing", "blue"),
+    ("chat", "Wayfind Assistant", "LangGraph agent that searches,|explains and saves listings", "ink"),
+    ("doc", "Resume autofill", "PDF, DOC or DOCX fills your profile.|Read in memory, never stored", "green"),
+    ("grid", "8 categories, one feed", "Internships, jobs, research, hackathons,|scholarships, courses, contests, events", "green"),
+    ("bell", "Smart notifications", "New 70+ matches, grouped|by Today, This week, Earlier", "amber"),
+    ("calendar", "Add to calendar", "Google Calendar or .ics, with|a reminder the day before", "green"),
+    ("share", "Share anywhere", "Phone share sheet, WhatsApp|or copy link", "green"),
+    ("bookmark", "Saved list", "Bookmark listings and track|what you've applied to", "green"),
+    ("shield", "Trust signals", "Deduped, free or paid labelled,|deadline state, Pakistan eligibility", "blue"),
+    ("phone", "Installable app", "PWA for Android and iOS|with home-screen shortcuts", "amber"),
+    ("moon", "Light and dark mode", "Fully responsive, from|phones to wide screens", "ink"),
+]
+TONES = {  # card fill, card stroke, chip fill, icon color, title, text
+    "hero":  (G7, G7, "#ffffff22", "#ffffff", "#ffffff", "#dcfce7"),
+    "ink":   (INK, INK, "#ffffff18", G3, "#ffffff", "#b8c2bd"),
+    "green": (CARD, LINE, G1, G7, INK, MUT),
+    "blue":  (CARD, LINE, "#e8f0fe", "#2563eb", INK, MUT),
+    "amber": (CARD, LINE, "#fef3e2", "#d97706", INK, MUT),
+}
+cols, cw, ch, gx, gy, top = 3, 360, 124, 20, 20, 104
+Wf = 40 * 2 + cols * cw + (cols - 1) * gx
+Hf = top + 4 * ch + 3 * gy + 40
+b = heading(40, 56, "Features", "Everything a student needs to find, judge and never miss an opportunity")
+for i, (ic, t, d, tone) in enumerate(FEATS):
+    x = 40 + (i % cols) * (cw + gx)
+    y = top + (i // cols) * (ch + gy)
+    f, s_, chip, icol, tc, dc = TONES[tone]
+    b += f'<g filter="url(#sh)"><rect x="{x}" y="{y}" width="{cw}" height="{ch}" rx="18" fill="{f}" stroke="{s_}"/></g>'
+    b += f'<rect x="{x+20}" y="{y+22}" width="46" height="46" rx="13" fill="{chip}"/>'
+    b += icon(ic, x + 31, y + 33, icol)
+    b += f'<text x="{x+84}" y="{y+44}" font-size="16.5" font-weight="700" fill="{tc}">{t}</text>'
+    for j, line in enumerate(d.split("|")):
+        b += f'<text x="{x+84}" y="{y+68+j*19}" font-size="13" fill="{dc}">{line}</text>'
+open(f"{O}/features.svg", "w").write(wrap(Wf, Hf, b, "Wayfind features"))
+print("features ok")
