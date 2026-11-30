@@ -132,7 +132,7 @@ Each user and listing pair goes through a layered engine (`src/lib/engine`):
 | 4 | Experience and level | Seniority, years of experience and education fit |
 | 5 | Geography and access | Remote or on-site, your city and country, and cost |
 
-Each category weights the layers differently. A hackathon cares about skills and domain; a scholarship cares about education and experience:
+Each category weights the layers differently. Skills count most for jobs, contests and courses; a scholarship cares more about education and experience; and online contests and courses ignore location entirely:
 
 <p align="center"><img src="docs/readme/diagrams/category-weights.svg" alt="Layer weights per category" width="100%" /></p>
 
@@ -141,14 +141,14 @@ Each category weights the layers differently. A hackathon cares about skills and
 
 | Category | Skills | Domain | Experience | Geography |
 |---|:-:|:-:|:-:|:-:|
-| Jobs | 45 | 15 | 25 | 15 |
-| Internships | 40 | 20 | 25 | 15 |
-| Research | 30 | 30 | 25 | 15 |
-| Hackathons | 40 | 35 | 10 | 15 |
-| Scholarships | 20 | 30 | 35 | 15 |
-| Competitions | 50 | 30 | 10 | 10 |
-| Courses | 55 | 23 | 14 | 8 |
-| Events | 15 | 40 | 10 | 35 |
+| Jobs | 60 | 12 | 20 | 8 |
+| Internships | 55 | 15 | 22 | 8 |
+| Research | 45 | 25 | 22 | 8 |
+| Hackathons | 55 | 30 | 5 | 10 |
+| Scholarships | 20 | 30 | 40 | 10 |
+| Competitions | 65 | 25 | 10 | 0 |
+| Courses | 70 | 15 | 15 | 0 |
+| Events | 20 | 45 | 5 | 30 |
 
 </details>
 
