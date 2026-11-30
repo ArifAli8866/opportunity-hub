@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAllowedCategories, isCategoryAllowed } from "./categories";
-import { buildMatcher, type MatchEvaluation } from "./matching";
+import { buildMatcher, COURSE_MIN_MATCH_SCORE, type MatchEvaluation } from "./matching";
 import {
   getDbDeadlineCutoff,
   isOpportunityExpired,
@@ -132,7 +132,11 @@ export async function listCategory(
       const evaluation = evaluate(o);
       return { ...o, score: evaluation.score, reasons: evaluation.reasons, evaluation };
     })
-    .filter((o) => o.evaluation?.eligibility.status !== "ineligible");
+    .filter(
+      (o) =>
+        o.evaluation?.eligibility.status !== "ineligible" &&
+        (category !== "courses" || o.score >= COURSE_MIN_MATCH_SCORE),
+    );
 
   if (mode === "remote") {
     rows = rows.filter((o) => o.is_remote || /\b(remote|online|virtual|worldwide|global|anywhere)\b/i.test(o.location ?? ""));
@@ -243,6 +247,7 @@ export async function getTopMatches(supabase: SupabaseClient, userId: string, li
         !isOpportunityStale(o).stale &&
         (!o.url || validateApplicationUrl(o.url).valid) &&
         o.open_to_pakistan !== "no" &&
+        (o.category !== "courses" || o.score >= COURSE_MIN_MATCH_SCORE) &&
         (!o.evaluation || o.evaluation.eligibility.status !== "ineligible"),
     );
 

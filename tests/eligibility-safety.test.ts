@@ -25,6 +25,8 @@ function makeUser(overrides: Partial<NormalizedUser> = {}): NormalizedUser {
     domains: new Set(["web development"]),
     goalTokens: new Set(["internship"]),
     gapSkills: new Set(),
+    gapDomains: new Set(),
+    learningInterests: new Set(),
     preferredCategories: new Set(["internships", "jobs"]),
     ...overrides,
   };

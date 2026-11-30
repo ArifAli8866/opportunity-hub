@@ -31,6 +31,18 @@ export function scoreGeographyLayer(
     GLOBAL_LOC_RE.test(locLow) ||
     elig.eligible_countries.some((c) => canonicalizeCountry(c) === "worldwide");
 
+  // Online global courses: break ties in favor of free self-paced programmes.
+  if (opp.category === "courses" && isRemoteOrOnline && (isGlobal || !locLow || locLow === "online")) {
+    const ratio = opp.is_free === true ? 1.0 : opp.is_free === false ? 0.78 : 0.9;
+    const note = opp.is_free === true ? "Free · Online" : opp.is_free === false ? "Online course" : "Open online";
+    return {
+      earned: round1(ratio * maxWeight),
+      max: maxWeight,
+      ratio: round1(ratio * 100) / 100,
+      note,
+    };
+  }
+
   // 1. Location & country access (55%)
   let accessRatio = 0.45;
   let note: string | null = null;

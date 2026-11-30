@@ -424,7 +424,7 @@ function parseExpYears(expText: string | undefined): { min: number | null; max: 
 function inferEducationLevel(text: string): StructuredOpportunityDescription["requirements"]["education_level"] {
   if (/\bno (formal )?degree required|degree not required\b/i.test(text)) return "none";
   if (/\bph\.?d|doctoral|doctorate\b/i.test(text)) return "phd";
-  if (/\bmaster'?s?|m\.?sc|postgraduate|graduate degree\b/i.test(text)) return "masters";
+  if (/\bmaster'?s\b|\bmaster of\b|\bm\.?sc\b|\bm\.?s\.?\s+degree\b|\bpostgraduate\b|\bgraduate degree\b/i.test(text)) return "masters";
   if (/\bbachelor'?s?|b\.?sc|college degree|university degree\b/i.test(text)) return "bachelors";
   if (/\bundergraduate|currently enrolled|university student|werkstudent|working student\b/i.test(text)) return "undergraduate";
   if (/\bhigh school\b/i.test(text)) return "high_school";

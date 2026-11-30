@@ -3,7 +3,7 @@ import { tool } from "@langchain/core/tools";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { getAllowedCategories } from "@/lib/categories";
-import { buildMatcher } from "@/lib/matching";
+import { buildMatcher, COURSE_MIN_MATCH_SCORE } from "@/lib/matching";
 import {
   getDbDeadlineCutoff,
   isOpportunityExpired,
@@ -128,7 +128,12 @@ export function createWayfindTools({ supabase, profile, attachedOpportunity }: T
           }
           return { opp: o, score: m.score, reasons: m.reasons, keywordHits, eligibility: m.eligibility };
         })
-        .filter((item) => item.eligibility.status !== "ineligible" && (keywords.length > 0 ? item.keywordHits > 0 : true));
+        .filter(
+          (item) =>
+            item.eligibility.status !== "ineligible" &&
+            (item.opp.category !== "courses" || item.score >= COURSE_MIN_MATCH_SCORE) &&
+            (keywords.length > 0 ? item.keywordHits > 0 : true),
+        );
 
       scored.sort((a, b) => b.keywordHits - a.keywordHits || b.score - a.score);
       const top = scored.slice(0, maxRows).map((x) => compactOpportunity(x.opp, x.score, x.reasons));

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAllowedCategories } from "./categories";
-import { buildMatcher, type MatchableOpportunity } from "./matching";
+import { buildMatcher, COURSE_MIN_MATCH_SCORE, type MatchableOpportunity } from "./matching";
 import { DEFAULT_GEMINI_BATCH_SIZE, enrichOpportunityBatch } from "./opportunity-enrich";
 import {
   buildFallbackStructuredDescription,
@@ -935,7 +935,10 @@ export async function refreshMatchesForUser(
 
   const scored = opps
     .map((o) => ({ o, ...score(o) }))
-    .filter((m) => m.score >= MATCH_MIN && m.eligibility.status !== "ineligible")
+    .filter((m) => {
+      const minScore = m.o.category === "courses" ? COURSE_MIN_MATCH_SCORE : MATCH_MIN;
+      return m.score >= minScore && m.eligibility.status !== "ineligible";
+    })
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_MATCHES);
 

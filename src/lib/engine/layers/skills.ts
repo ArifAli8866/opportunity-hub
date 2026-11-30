@@ -1,9 +1,197 @@
 import { extractTags } from "@/lib/skills";
-import { canonicalizeSkill, scoreSkillMatch, tokenizeKeywords } from "../skills-graph";
+import { canonicalizeSkill, matchesSkillInText, scoreSkillMatch, tokenizeKeywords } from "../skills-graph";
 import type { NormalizedOpportunityContext, NormalizedUser, SkillsLayerScore } from "../types";
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const round1 = (v: number) => Math.round(v * 10) / 10;
+
+const NON_SKILL_COURSE_TAGS = new Set([
+  "beginner friendly",
+  "pakistan",
+  "punjab",
+  "lahore",
+  "karachi",
+  "islamabad",
+  "topi",
+  "university",
+  "online",
+  "remote",
+  "free",
+  "worldwide",
+  "global",
+]);
+
+function extractRawCourseContent(description: string | null | undefined): string {
+  if (!description) return "";
+  const trimmed = description.trim();
+  // Structured JSON descriptions are already unpacked into `structured.summary/highlights/deliverables`.
+  if (trimmed.startsWith("{")) return "";
+  // Drop the "Eligibility & Audience" section so prerequisite mentions aren't mistaken for taught skills.
+  return trimmed.replace(/(?:^|\n)##?\s*Eligibility[^\n]*\n[\s\S]*?(?=\n##?\s|$)/gi, "\n");
+}
+
+/**
+ * Gap-driven course scoring:
+ *   1. Direct matches against the user's missing skills (`user.gapSkills`) in title, taught metadata, or course body.
+ *   2. Broader parent domains of missing skills (`user.gapDomains`, e.g. "cloud" when missing "aws").
+ *   3. Unlearned learning interests (`user.learningInterests`, primary fallback when no CV gaps exist).
+ *   4. Deprioritizes redundant courses that only teach skills the user already knows, while rewarding prerequisite readiness.
+ */
+function scoreCourseSkillsLayer(
+  user: NormalizedUser,
+  ctx: NormalizedOpportunityContext,
+  maxWeight: number,
+): SkillsLayerScore {
+  const { opp, structured } = ctx;
+  const reqSkills = structured.requirements.required_skills;
+  const prefSkills = structured.requirements.preferred_skills;
+
+  const isSkillTag = (t: string) => Boolean(t) && !NON_SKILL_COURSE_TAGS.has(t);
+  const skillTags = opp.tags.map(canonicalizeSkill).filter(isSkillTag);
+  const domainTags = structured.classification.domains.map(canonicalizeSkill).filter(isSkillTag);
+  const prefTags = prefSkills.map(canonicalizeSkill).filter(isSkillTag);
+
+  const titleText = opp.title;
+  const primaryText = [
+    opp.title,
+    ...skillTags,
+    ...domainTags,
+    ...prefTags,
+    structured.summary,
+    ...structured.highlights,
+    ...structured.deliverables_or_tasks,
+  ]
+    .filter(Boolean)
+    .join(" \n ");
+  const rawBodyText = extractRawCourseContent(opp.description);
+
+  const titleCanonTopics = new Set(extractTags(opp.title).map(canonicalizeSkill).filter(isSkillTag));
+  const taughtTopics = new Set<string>(
+    [
+      ...skillTags,
+      ...domainTags,
+      ...prefTags,
+      ...extractTags(opp.title, structured.summary, ...structured.highlights).map(canonicalizeSkill),
+    ].filter(isSkillTag),
+  );
+
+  // 1. Exact missing skills (`user.gapSkills`) matched against course title -> primary -> body
+  const titleGapHits: string[] = [];
+  const primaryGapHits: string[] = [];
+  const secondaryGapHits: string[] = [];
+
+  for (const gap of user.gapSkills) {
+    if (matchesSkillInText(titleText, gap) || titleCanonTopics.has(gap)) {
+      titleGapHits.push(gap);
+    } else if (taughtTopics.has(gap) || matchesSkillInText(primaryText, gap)) {
+      primaryGapHits.push(gap);
+    } else if (rawBodyText && matchesSkillInText(rawBodyText, gap)) {
+      secondaryGapHits.push(gap);
+    }
+  }
+
+  const matchedGaps = [...titleGapHits, ...primaryGapHits, ...secondaryGapHits];
+  const matchedGapSet = new Set(matchedGaps);
+
+  // 2. Broader parent domains of missing skills (`user.gapDomains`)
+  const matchedGapDomains: string[] = [];
+  for (const gd of user.gapDomains) {
+    if (matchedGapSet.has(gd)) continue;
+    if (taughtTopics.has(gd) || matchesSkillInText(primaryText, gd)) {
+      matchedGapDomains.push(gd);
+    }
+  }
+  const matchedGapDomainSet = new Set(matchedGapDomains);
+
+  // 3. Unlearned interests (`user.learningInterests`)
+  const matchedNewInterests: string[] = [];
+  for (const interest of user.learningInterests) {
+    if (matchedGapSet.has(interest) || matchedGapDomainSet.has(interest)) continue;
+    if (taughtTopics.has(interest) || matchesSkillInText(primaryText, interest)) {
+      matchedNewInterests.push(interest);
+    }
+  }
+
+  // Count redundancy (how much of the taught topic set the user already explicitly knows)
+  let knownTaught = 0;
+  let novelTaught = 0;
+  for (const t of taughtTopics) {
+    if (user.exactSkills.has(t)) knownTaught++;
+    else novelTaught++;
+  }
+
+  const exactGapPoints =
+    titleGapHits.length * 1.2 +
+    primaryGapHits.length * 0.85 +
+    secondaryGapHits.length * 0.55;
+
+  let ratio: number;
+  if (exactGapPoints > 0) {
+    // Focused single-skill gap courses (e.g. AWS or Docker in title) earn ~0.85;
+    // multi-gap courses scale smoothly toward 1.0 without penalizing focused syllabi.
+    ratio = clamp01(0.42 + 0.58 * (1 - Math.exp(-exactGapPoints * 1.15)));
+    if (matchedGapDomains.length > 0) {
+      ratio = clamp01(ratio + Math.min(0.06, matchedGapDomains.length * 0.03));
+    }
+    if (titleGapHits.length === 0 && taughtTopics.size >= 3 && knownTaught / taughtTopics.size > 0.75) {
+      ratio *= 0.85;
+    }
+  } else if (matchedGapDomains.length > 0) {
+    ratio = Math.min(0.66, 0.48 + (matchedGapDomains.length - 1) * 0.09);
+    if (matchedNewInterests.length > 0) {
+      ratio = Math.min(0.72, ratio + 0.05);
+    }
+  } else if (matchedNewInterests.length > 0) {
+    ratio =
+      user.gapSkills.size === 0
+        ? Math.min(0.9, 0.68 + (matchedNewInterests.length - 1) * 0.11)
+        : Math.min(0.58, 0.44 + (matchedNewInterests.length - 1) * 0.07);
+  } else {
+    const hasProfileSignal = user.gapSkills.size > 0 || user.exactSkills.size > 0 || user.domains.size > 0;
+    if (!hasProfileSignal) {
+      ratio = 0.45;
+    } else if (knownTaught > 0 && novelTaught === 0) {
+      ratio = 0.12;
+    } else if (knownTaught > 0) {
+      ratio = 0.22;
+    } else {
+      ratio = 0.0;
+    }
+  }
+
+  // Gentle prerequisite readiness tiebreaker when a course closes a gap or matches an interest
+  if (matchedGaps.length > 0 || matchedGapDomains.length > 0 || matchedNewInterests.length > 0) {
+    const prereqs = reqSkills.map(canonicalizeSkill).filter((t) => isSkillTag(t) && !matchedGapSet.has(t));
+    if (prereqs.length > 0) {
+      const metCount = prereqs.filter((p) => scoreSkillMatch(p, user.exactSkills, user.expandedSkills) >= 0.65).length;
+      const metRatio = metCount / prereqs.length;
+      if (metRatio >= 0.5) ratio = clamp01(ratio + 0.04);
+      else if (metRatio === 0) ratio = clamp01(ratio - 0.04);
+    }
+  }
+
+  const matchedPreferred = [...matchedGapDomains, ...matchedNewInterests];
+  const note =
+    matchedGaps.length > 0
+      ? `Closes skill gap${matchedGaps.length > 1 ? "s" : ""}: ${matchedGaps.slice(0, 3).join(", ")}`
+      : matchedGapDomains.length > 0
+        ? `Builds missing ${matchedGapDomains.slice(0, 2).join(" & ")} foundations`
+        : matchedNewInterests.length > 0
+          ? `Matches learning interest${matchedNewInterests.length > 1 ? "s" : ""}: ${matchedNewInterests.slice(0, 3).join(", ")}`
+          : null;
+
+  return {
+    earned: round1(ratio * maxWeight),
+    max: maxWeight,
+    ratio: round1(ratio * 100) / 100,
+    note,
+    matchedRequired: [],
+    missingRequired: [],
+    matchedPreferred: matchedPreferred.slice(0, 6),
+    matchedGaps: matchedGaps.slice(0, 6),
+    requiredCoverage: null,
+  };
+}
 
 /**
  * LAYER 2 — SKILLS & TECHNICAL DEPTH
@@ -19,58 +207,8 @@ export function scoreSkillsLayer(
   const reqSkills = structured.requirements.required_skills;
   const prefSkills = structured.requirements.preferred_skills;
 
-  // Special Course Mode: reward courses that close the user's skill gaps or match learning interests.
   if (opp.category === "courses") {
-    const taught = [
-      ...new Set(
-        [
-          ...reqSkills,
-          ...prefSkills,
-          ...structured.classification.domains,
-          ...opp.tags,
-          ...extractTags(opp.title),
-        ]
-          .map(canonicalizeSkill)
-          .filter(Boolean),
-      ),
-    ];
-
-    const matchedGaps: string[] = [];
-    const matchedPreferred: string[] = [];
-    let credit = 0;
-
-    for (const s of taught) {
-      if (user.gapSkills.has(s)) {
-        matchedGaps.push(s);
-        credit += 1.0;
-      } else if (user.domains.has(s) || user.goalTokens.has(s)) {
-        matchedPreferred.push(s);
-        credit += 0.65;
-      } else if (scoreSkillMatch(s, user.exactSkills, user.expandedSkills) >= 0.55) {
-        matchedPreferred.push(s);
-        credit += 0.4;
-      }
-    }
-
-    const denom = Math.max(2, Math.min(4, taught.length || 3));
-    const ratio = taught.length === 0 ? 0.35 : clamp01(credit / denom);
-    const note = matchedGaps.length
-      ? `Builds target skill${matchedGaps.length > 1 ? "s" : ""}: ${matchedGaps.slice(0, 3).join(", ")}`
-      : matchedPreferred.length
-        ? `Matches learning topics: ${matchedPreferred.slice(0, 3).join(", ")}`
-        : null;
-
-    return {
-      earned: round1(ratio * maxWeight),
-      max: maxWeight,
-      ratio: round1(ratio * 100) / 100,
-      note,
-      matchedRequired: [],
-      missingRequired: [],
-      matchedPreferred: matchedPreferred.slice(0, 6),
-      matchedGaps: matchedGaps.slice(0, 6),
-      requiredCoverage: null,
-    };
+    return scoreCourseSkillsLayer(user, ctx, maxWeight);
   }
 
   // Standard Mode: Required skills (75%) + Preferred/Tags/Deliverables (25%)

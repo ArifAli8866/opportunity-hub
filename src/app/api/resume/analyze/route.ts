@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
   const sourceHash = createHash("sha256").update(extractedText.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 24);
   const { data: existing } = await supabase.from("profiles").select("ai_profile").eq("id", user.id).maybeSingle();
   const previous = existing?.ai_profile as ResumeAnalysis | null | undefined;
-  if (previous?.source_hash === sourceHash) {
+  if (previous?.source_hash === sourceHash && (previous.is_resume === false || Array.isArray(previous.gaps))) {
     return NextResponse.json({ analysis: previous, cached: true });
   }
 

@@ -421,39 +421,19 @@ const strArr = { type: "array", items: str };
 const RESUME_SCHEMA = {
   type: "object",
   properties: {
-    is_resume: { type: "boolean", description: "True only if this is a real CV/resume; false otherwise" },
-    headline: {
-      type: "string",
-      description: `If is_resume is false, set strictly to "${NOT_A_RESUME_HEADLINE}". If is_resume is true, MUST be an empty string "".`,
-    },
-    full_name: { type: "string", description: "Candidate full name verbatim from the CV, else empty string" },
+    is_resume: { type: "boolean" },
+    headline: str,
+    full_name: str,
     user_type: { type: "string", enum: ["student", "professional"] },
-    skills: {
-      ...strArr,
-      description:
-        "1) All concrete skills backed by clear evidence across the CV (summary, projects, experience, education), lowercase",
-    },
-    interests: {
-      ...strArr,
-      description: "2) Interest fields (areas) backed by clear evidence and projects in the CV (no assumptions), lowercase",
-    },
-    goal: {
-      type: "string",
-      description:
-        "3) One concise line predicting their goal based on their profile or summary (what the user wants to do or become)",
-    },
-    education: {
-      type: "string",
-      description:
-        '4) Degree/program with year calculation showing which year they are currently in relative to today (e.g. "BS Computer Science (4th Year)" or "BS Computer Science (Graduated 2025)")',
-    },
-    university: { type: "string", description: "5) University name verbatim from the CV, else empty string" },
-    location: { type: "string", description: "6) City from the CV, else empty string" },
-    country: { type: "string", description: "6) Country from the CV, else empty string" },
-    experience_years: {
-      type: "number",
-      description: "7) Total experience in years calculated from dates in the CV (0 if none; decimals like 0.5 or 1.5 allowed)",
-    },
+    skills: strArr,
+    interests: strArr,
+    goal: str,
+    education: str,
+    university: str,
+    location: str,
+    country: str,
+    experience_years: { type: "number" },
+    gaps: strArr,
   },
   required: [
     "is_resume",
@@ -468,29 +448,29 @@ const RESUME_SCHEMA = {
     "location",
     "country",
     "experience_years",
+    "gaps",
   ],
 };
 
 export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
   const today = new Date().toISOString().slice(0, 10);
-  const parts: Part[] = [
-    { text: `DOCUMENT TEXT:\n${text.slice(0, 60_000)}` },
-    { text: "Check if this is a real CV/resume and extract ONLY the exact requested JSON fields." },
-  ];
+  const parts: Part[] = [{ text: `DOCUMENT:\n${text.slice(0, 60_000)}` }];
 
   const systemInstruction = [
-    `You are an expert CV analyst for an opportunity-matching platform. Today's date is ${today}.`,
-    `First task: Detect whether this is a real CV/resume. If it is NOT a real CV/resume, do NOT analyze it—set "is_resume" to false, set "headline" to "${NOT_A_RESUME_HEADLINE}", and return empty strings, 0, and empty arrays for every other field.`,
-    'If it IS a real CV/resume, set "is_resume" to true, leave "headline" as an empty string "", and analyze the entire resume—including profile summaries, projects, experience, and education—to extract ONLY these exact fields:',
-    "1) skills: All concrete skills backed by clear evidence (lowercase).",
-    "2) interests: Interest fields (areas) using clear evidence and projects (lowercase).",
-    "3) goal: One concise line predicting their goal based on their profile or summary (like what the user wants to do or become).",
-    "4) education: Degree/program with year calculation showing which year the candidate is currently in relative to today's date (or graduation year if already graduated).",
-    "5) university: University name.",
-    "6) location & country: City and country from the CV.",
-    "7) experience_years: Total experience in years as a number calculated from dates (0 if none).",
-    'Also extract full_name and user_type ("student" or "professional") directly from the CV, and return ONLY the required JSON.',
-  ].join(" ");
+    `Expert CV analyst. Today: ${today}.`,
+    `If NOT a real CV/resume: set is_resume=false, headline="${NOT_A_RESUME_HEADLINE}", and all other fields to "", 0, or [].`,
+    'If real CV/resume: set is_resume=true, headline="", analyze the full CV (summary, projects, experience, education), and return JSON only:',
+    '- full_name: verbatim name or "".',
+    '- user_type: "student" or "professional".',
+    "1) skills: all evidenced concrete skills (lowercase).",
+    "2) interests: evidenced interest fields from CV/projects, no guesses (lowercase).",
+    "3) goal: 1 concise line predicting what they want to do/become.",
+    '4) education: degree/program + current year vs today (e.g. "BS CS (4th Year)" or "Graduated 2025").',
+    '5) university: verbatim name or "".',
+    '6) location, country: city and country or "".',
+    "7) experience_years: total years from dates (0 if none, decimals ok).",
+    "8) gaps: based on skills, level, interests, and goal, list all important missing skills/tools/topics NOT on the CV needed to reach their goal for course matching (specific tools + broader topics, e.g. aws, cloud; no filler). Short canonical lowercase names only, never repeating skills.",
+  ].join("\n");
 
   let result: ResumeAnalysis;
   try {
@@ -515,6 +495,7 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
       experience_years: 0,
       skills: [],
       interests: [],
+      gaps: [],
     };
   }
 
@@ -532,6 +513,10 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
     return out;
   };
 
+  const skills = cleanList(result.skills);
+  const skillSet = new Set(skills);
+  const gaps = cleanList(result.gaps).filter((g) => !skillSet.has(g));
+
   return {
     is_resume: true,
     headline: "",
@@ -547,8 +532,9 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
       typeof result.experience_years === "number" && Number.isFinite(result.experience_years)
         ? Math.max(0, Math.round(result.experience_years * 10) / 10)
         : 0,
-    skills: cleanList(result.skills),
+    skills,
     interests: cleanList(result.interests),
+    gaps,
   };
 }
 

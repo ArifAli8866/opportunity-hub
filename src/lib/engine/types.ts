@@ -68,6 +68,8 @@ export type NormalizedUser = {
   domains: Set<string>;
   goalTokens: Set<string>;
   gapSkills: Set<string>;
+  gapDomains: Set<string>;
+  learningInterests: Set<string>;
   preferredCategories: Set<Category>;
 };
 
@@ -143,6 +145,9 @@ export type CategoryWeights = {
   geography: number;
 };
 
+/** Minimum match score (%) required for a course to be shown or recommended to a user. */
+export const COURSE_MIN_MATCH_SCORE = 65;
+
 /** Category-aware weight matrix. Every row sums strictly to 100. */
 export const CATEGORY_WEIGHTS: Record<Category, CategoryWeights> = {
   jobs: { skills: 45, domain: 15, experience: 25, geography: 15 },
@@ -151,7 +156,7 @@ export const CATEGORY_WEIGHTS: Record<Category, CategoryWeights> = {
   research: { skills: 30, domain: 30, experience: 25, geography: 15 },
   hackathons: { skills: 40, domain: 35, experience: 10, geography: 15 },
   competitions: { skills: 50, domain: 30, experience: 10, geography: 10 },
-  courses: { skills: 45, domain: 30, experience: 15, geography: 10 },
+  courses: { skills: 55, domain: 23, experience: 14, geography: 8 },
   events: { skills: 15, domain: 40, experience: 10, geography: 35 },
 };
 

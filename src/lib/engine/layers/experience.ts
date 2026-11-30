@@ -57,7 +57,23 @@ export function scoreExperienceLayer(
   let expRatio = 0.75;
   let expNote: string | null = null;
 
-  if (req.min_experience_years !== null) {
+  if (opp.category === "courses" && req.min_experience_years === null) {
+    // Anyone learning a missing skill starts at beginner/intermediate in that topic.
+    const level = cls.experience_level;
+    const userRank = SENIORITY_RANK[user.seniority];
+    if (level === "beginner" || level === "entry" || level === "any") {
+      expRatio = 1.0;
+      if (level === "beginner" || opp.tags.includes("beginner friendly")) expNote = "Beginner friendly";
+    } else if (level === "intern") {
+      expRatio = 0.95;
+    } else if (level === "mid") {
+      expRatio = userRank === 0 ? 0.82 : 1.0;
+      expNote = "Intermediate level";
+    } else {
+      expRatio = userRank >= 2 ? 0.95 : 0.55;
+      expNote = "Advanced level";
+    }
+  } else if (req.min_experience_years !== null) {
     const min = req.min_experience_years;
     const max = req.max_experience_years ?? min + 4;
     if (user.experienceYears >= min && user.experienceYears <= max) {

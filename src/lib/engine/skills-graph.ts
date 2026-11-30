@@ -46,11 +46,21 @@ const SKILL_ALIASES: Record<string, string> = {
   ".net": "c#",
   "asp.net": "c#",
   k8s: "kubernetes",
-  "ci/cd": "devops",
+  containerization: "docker",
+  cicd: "ci/cd",
+  "ci cd": "ci/cd",
+  "continuous integration": "ci/cd",
+  "continuous deployment": "ci/cd",
+  "continuous delivery": "ci/cd",
   "google cloud": "gcp",
   "google cloud platform": "gcp",
+  "gcp cloud": "gcp",
   "amazon web services": "aws",
+  "aws cloud": "aws",
+  "amazon aws": "aws",
   "microsoft azure": "azure",
+  "azure cloud": "azure",
+  "cloud computing": "cloud",
   "front-end": "frontend",
   "front end": "frontend",
   "back-end": "backend",
@@ -63,11 +73,24 @@ const SKILL_ALIASES: Record<string, string> = {
   "ux design": "design",
   "ui design": "design",
   "product management": "product",
-  "rest api": "backend",
-  "restful apis": "backend",
-  graphql: "backend",
+  "rest api": "rest api",
+  "rest apis": "rest api",
+  "restful api": "rest api",
+  "restful apis": "rest api",
+  graphql: "graphql",
   "spring boot": "spring",
   "react native": "react native",
+  "system architecture": "system design",
+  "distributed systems": "system design",
+  "micro services": "microservices",
+  "unit testing": "testing",
+  "automated testing": "testing",
+  "software testing": "testing",
+  "sql databases": "sql",
+  "relational databases": "sql",
+  "linux administration": "linux",
+  "shell scripting": "linux",
+  powerbi: "power bi",
 };
 
 /** Parent skills & domains implied when a user knows a specific technology. */
@@ -94,6 +117,9 @@ const SKILL_PARENTS: Record<string, string[]> = {
   numpy: ["python", "data science"],
   langchain: ["python", "llm", "ai", "genai"],
   langgraph: ["python", "llm", "ai", "genai"],
+  rag: ["llm", "genai", "ai"],
+  huggingface: ["nlp", "llm", "machine learning", "ai", "python"],
+  mlops: ["machine learning", "devops", "cloud"],
   llm: ["ai", "genai", "machine learning", "nlp"],
   genai: ["ai", "llm", "machine learning"],
   nlp: ["ai", "machine learning"],
@@ -102,17 +128,35 @@ const SKILL_PARENTS: Record<string, string[]> = {
   "machine learning": ["ai", "data science"],
   "data science": ["analytics", "statistics", "python"],
   "data engineering": ["sql", "backend", "data science"],
+  spark: ["data engineering", "data science", "python"],
+  airflow: ["data engineering", "python"],
+  kafka: ["data engineering", "backend"],
+  tableau: ["data science"],
+  "power bi": ["data science"],
   postgresql: ["sql", "backend"],
   mysql: ["sql", "backend"],
   mongodb: ["backend"],
+  redis: ["backend"],
   supabase: ["postgresql", "sql", "backend"],
   firebase: ["backend", "cloud"],
+  graphql: ["backend"],
+  "rest api": ["backend"],
+  microservices: ["backend", "system design"],
+  "system design": ["backend", "cloud"],
   aws: ["cloud", "devops"],
   gcp: ["cloud", "devops"],
   azure: ["cloud", "devops"],
   docker: ["devops", "cloud"],
   kubernetes: ["devops", "cloud", "docker"],
   terraform: ["devops", "cloud"],
+  "ci/cd": ["devops", "cloud"],
+  "github actions": ["ci/cd", "devops"],
+  jenkins: ["ci/cd", "devops"],
+  linux: ["devops", "backend", "security"],
+  jest: ["testing", "javascript"],
+  pytest: ["testing", "python"],
+  cypress: ["testing", "frontend"],
+  playwright: ["testing", "frontend"],
   flutter: ["mobile", "frontend"],
   "react native": ["mobile", "react", "javascript"],
   android: ["mobile", "kotlin", "java"],
@@ -157,6 +201,67 @@ const DOMAIN_SET = new Set([
   "engineering",
   "business",
 ]);
+
+/** Reverse index: canonical skill -> all surface aliases (for word-boundary prose matching). */
+const REVERSE_ALIASES: Map<string, string[]> = (() => {
+  const map = new Map<string, Set<string>>();
+  for (const [alias, canon] of Object.entries(SKILL_ALIASES)) {
+    let set = map.get(canon);
+    if (!set) {
+      set = new Set([canon]);
+      map.set(canon, set);
+    }
+    set.add(alias);
+  }
+  const out = new Map<string, string[]>();
+  for (const [k, v] of map) out.set(k, [...v]);
+  return out;
+})();
+
+/** Ambiguous short skills that must not match plain English words in course descriptions. */
+const SAFE_PROSE_PATTERNS: Record<string, RegExp> = {
+  go: /(^|[^a-z0-9+#])(golang|go\s+programming|go\s+language|go\s+developer|go\s+engineer)($|[^a-z0-9+#])/i,
+  r: /(^|[^a-z0-9+#])(r\s+programming|r\s+language|rstudio|using\s+r|sql,\s*r)($|[^a-z0-9+#])/i,
+  c: /(^|[^a-z0-9+#])(c\s+programming|c\s+language|c,\s*python|c\/c\+\+)($|[^a-z0-9+#])/i,
+};
+
+const SKILL_REGEX_CACHE = new Map<string, RegExp>();
+
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getSkillRegex(canon: string): RegExp | null {
+  const existing = SKILL_REGEX_CACHE.get(canon);
+  if (existing) return existing;
+
+  if (SAFE_PROSE_PATTERNS[canon]) {
+    SKILL_REGEX_CACHE.set(canon, SAFE_PROSE_PATTERNS[canon]!);
+    return SAFE_PROSE_PATTERNS[canon]!;
+  }
+
+  const terms = (REVERSE_ALIASES.get(canon) ?? [canon]).filter((t) => t.length >= 2);
+  if (terms.length === 0) return null;
+
+  const pattern = terms.map((t) => escapeRegex(t).replace(/\s+/g, "\\s+")).join("|");
+  const re = new RegExp(`(^|[^a-z0-9+#])(?:${pattern})($|[^a-z0-9+#])`, "i");
+  SKILL_REGEX_CACHE.set(canon, re);
+  return re;
+}
+
+export function getSkillParents(skill: string): string[] {
+  const canon = canonicalizeSkill(skill);
+  return canon ? (SKILL_PARENTS[canon] ?? []) : [];
+}
+
+/** Word/symbol-boundary match for a canonical skill (and its aliases) inside free text. */
+export function matchesSkillInText(text: string | null | undefined, rawSkill: string): boolean {
+  if (!text) return false;
+  const canon = canonicalizeSkill(rawSkill);
+  if (!canon) return false;
+  const re = getSkillRegex(canon);
+  return re ? re.test(text) : false;
+}
 
 export function canonicalizeSkill(raw: string): string {
   const clean = raw

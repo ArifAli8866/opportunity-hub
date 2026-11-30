@@ -4,7 +4,7 @@ import {
   type StructuredOpportunityDescription,
 } from "@/lib/opportunity-schema";
 import { extractTags } from "@/lib/skills";
-import { canonicalizeCountry, canonicalizeSkill, expandSkillSet, tokenizeKeywords } from "./skills-graph";
+import { canonicalizeCountry, canonicalizeSkill, expandSkillSet, getSkillParents, tokenizeKeywords } from "./skills-graph";
 import {
   EDUCATION_RANK,
   type EducationLevel,
@@ -515,33 +515,63 @@ export function normalizeUser(profile: MatchProfile): NormalizedUser {
   const { exact: exactSkills, expanded: expandedSkills, derivedDomains } = expandSkillSet(rawSkills);
 
   const domains = new Set<string>(derivedDomains);
+  const learningInterests = new Set<string>();
   for (const interest of [...profile.interests, ...(profile.ai_profile?.interests ?? [])]) {
     const canon = canonicalizeSkill(interest);
-    if (canon) domains.add(canon);
-    for (const tag of extractTags(interest)) domains.add(canonicalizeSkill(tag));
+    if (canon) {
+      domains.add(canon);
+      if (!exactSkills.has(canon)) learningInterests.add(canon);
+    }
+    for (const tag of extractTags(interest)) {
+      const tagCanon = canonicalizeSkill(tag);
+      if (!tagCanon) continue;
+      domains.add(tagCanon);
+      if (!exactSkills.has(tagCanon)) learningInterests.add(tagCanon);
+    }
   }
-  for (const tag of extractTags(profile.headline, profile.goals)) {
-    domains.add(canonicalizeSkill(tag));
+  for (const tag of extractTags(profile.headline, profile.goals, profile.ai_profile?.goal)) {
+    const tagCanon = canonicalizeSkill(tag);
+    if (tagCanon) domains.add(tagCanon);
   }
 
   // 3. Goal & Career Keyword Tokens
   const expText = (profile.experience ?? []).map((e) => `${e.title} ${e.summary ?? ""}`).join(" ");
   const goalTokens = new Set<string>(
-    tokenizeKeywords([profile.goals, profile.headline, profile.current_level, expText, profile.resume_summary].filter(Boolean).join(" ")),
+    tokenizeKeywords(
+      [profile.goals, profile.ai_profile?.goal, profile.headline, profile.current_level, expText, profile.resume_summary]
+        .filter(Boolean)
+        .join(" "),
+    ),
   );
 
-  // 4. Skill Gaps for Course Recommendations (filtering out skills user already knows)
+  // 4. Exact Skill Gaps & Derived Parent Gap Domains for Course Recommendations
+  // Keeps exact missing skills (e.g. "aws", "docker") separate from broader parent domains ("cloud", "devops")
+  // so exact missing-skill courses rank strictly above generic domain courses, while filtering out known skills.
   const gapSkills = new Set<string>();
+  const gapDomains = new Set<string>();
   const rawGaps = profile.ai_profile?.gaps ?? [];
   for (const g of rawGaps) {
-    for (const tag of extractTags(g)) {
-      const canon = canonicalizeSkill(tag);
-      if (canon && !exactSkills.has(canon)) gapSkills.add(canon);
-    }
     const canonDirect = canonicalizeSkill(g);
-    if (canonDirect && canonDirect.length <= 35 && !exactSkills.has(canonDirect)) {
+    if (canonDirect && canonDirect.length <= 40 && !exactSkills.has(canonDirect)) {
       gapSkills.add(canonDirect);
     }
+    const directParents = canonDirect ? getSkillParents(canonDirect) : [];
+    if (directParents.length > 0) {
+      for (const parent of directParents) {
+        if (parent && !exactSkills.has(parent)) gapDomains.add(parent);
+      }
+    } else {
+      const isEngDesign = /\b(?:system|database|api|software|schema|network|architecture|algorithm)\s+design\b/i.test(g);
+      for (const tag of extractTags(g)) {
+        const tagCanon = canonicalizeSkill(tag);
+        if (!tagCanon || exactSkills.has(tagCanon)) continue;
+        if (isEngDesign && tagCanon === "design") continue;
+        gapDomains.add(tagCanon);
+      }
+    }
+  }
+  for (const gap of gapSkills) {
+    gapDomains.delete(gap);
   }
 
   return {
@@ -564,6 +594,8 @@ export function normalizeUser(profile: MatchProfile): NormalizedUser {
     domains,
     goalTokens,
     gapSkills,
+    gapDomains,
+    learningInterests,
     preferredCategories: new Set(profile.preferred_categories),
   };
 }

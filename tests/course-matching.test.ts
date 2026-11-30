@@ -1,0 +1,527 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  buildLayeredMatcher,
+  COURSE_MIN_MATCH_SCORE,
+  normalizeUser,
+  type MatchProfile,
+  type MatchableOpportunity,
+} from "../src/lib/engine";
+import { getTopMatches, listCategory } from "../src/lib/queries";
+import type { Opportunity, Profile } from "../src/lib/types";
+
+function makeCourse(overrides: Partial<MatchableOpportunity> & { id: string; title: string }): MatchableOpportunity {
+  return {
+    category: "courses",
+    organization: "Test Academy",
+    description: "",
+    tags: [],
+    location: "Online",
+    is_remote: true,
+    is_free: true,
+    reward: "Free",
+    deadline: null,
+    posted_at: "2026-11-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function makeStudentProfile(overrides: Partial<MatchProfile> = {}): MatchProfile {
+  return {
+    user_type: "student",
+    location: "Lahore",
+    country: "Pakistan",
+    open_to_remote: true,
+    education: "BS Computer Science (3rd Year)",
+    goals: "Become a full-stack cloud software engineer",
+    skills: ["python", "javascript", "react", "html", "css", "git"],
+    interests: ["web development", "cloud"],
+    preferred_categories: ["internships", "courses", "hackathons"],
+    ai_profile: {
+      is_resume: true,
+      headline: "",
+      full_name: "Ali Student",
+      user_type: "student",
+      current_level: "",
+      education: "BS Computer Science (3rd Year)",
+      university: "FAST-NUCES",
+      location: "Lahore",
+      country: "Pakistan",
+      goal: "Become a full-stack cloud software engineer",
+      experience_years: 0.5,
+      skills: ["python", "javascript", "react", "html", "css", "git"],
+      interests: ["web development", "cloud"],
+      gaps: ["aws", "docker", "kubernetes", "ci/cd", "sql", "system design", "python"],
+    },
+    ...overrides,
+  };
+}
+
+describe("Gap-driven course matching algorithm", () => {
+  it("strips already-known skills from gapSkills and separates exact gaps from broader gapDomains", () => {
+    const user = normalizeUser(makeStudentProfile());
+
+    // "python" was listed in gaps by mistake, but user already knows python -> filtered out
+    assert.equal(user.gapSkills.has("python"), false);
+    assert.equal(user.gapSkills.has("aws"), true);
+    assert.equal(user.gapSkills.has("docker"), true);
+    assert.equal(user.gapSkills.has("kubernetes"), true);
+    assert.equal(user.gapSkills.has("ci/cd"), true);
+    assert.equal(user.gapSkills.has("sql"), true);
+    assert.equal(user.gapSkills.has("system design"), true);
+
+    // Broader parent domains derived from gaps (not already exact skills)
+    assert.equal(user.gapDomains.has("cloud"), true);
+    assert.equal(user.gapDomains.has("devops"), true);
+    assert.equal(user.gapDomains.has("aws"), false);
+  });
+
+  it("ranks exact missing-skill courses far above broad domain, redundant, and unrelated courses", () => {
+    const evaluate = buildLayeredMatcher(makeStudentProfile());
+
+    const awsCourse = evaluate(
+      makeCourse({
+        id: "aws-cp",
+        title: "AWS Cloud Practitioner Essentials",
+        organization: "AWS Skill Builder",
+        description: "Foundational AWS cloud concepts, services, security and pricing.",
+        tags: ["cloud", "beginner friendly"],
+      }),
+    );
+
+    const dockerK8sCourse = evaluate(
+      makeCourse({
+        id: "mslearn-docker-k8s",
+        title: "Deploy containerized applications with Docker and Kubernetes",
+        organization: "Microsoft Learn",
+        description: "Hands-on modules covering Docker images, container orchestration with Kubernetes, and CI/CD pipelines.",
+        tags: ["devops", "cloud", "beginner friendly"],
+      }),
+    );
+
+    const genericCloudCourse = evaluate(
+      makeCourse({
+        id: "mslearn-azure-fund",
+        title: "Microsoft Azure Fundamentals: Describe cloud concepts",
+        organization: "Microsoft Learn",
+        description: "Learn general cloud computing concepts, cloud models, and Azure basics.",
+        tags: ["cloud", "beginner friendly"],
+      }),
+    );
+
+    const redundantFrontendCourse = evaluate(
+      makeCourse({
+        id: "fcc-rwd",
+        title: "freeCodeCamp Responsive Web Design",
+        organization: "freeCodeCamp",
+        description: "Learn HTML and CSS by building responsive web pages.",
+        tags: ["frontend", "beginner friendly"],
+      }),
+    );
+
+    const unrelatedTeamsCourse = evaluate(
+      makeCourse({
+        id: "mslearn-teams",
+        title: "Manage Microsoft Teams Phone and Voice Routing",
+        organization: "Microsoft Learn",
+        description: "Configure enterprise voice routing, auto attendants, and call queues in Microsoft Teams.",
+        tags: ["customer support", "beginner friendly"],
+      }),
+    );
+
+    // Exact gap courses are strong matches (80+) and explain which skill gaps they close
+    assert.ok(awsCourse.score >= 82, `expected AWS course >= 82, got ${awsCourse.score}`);
+    assert.ok(dockerK8sCourse.score >= 88, `expected Docker/K8s course >= 88, got ${dockerK8sCourse.score}`);
+    assert.ok(awsCourse.layers.skills.matchedGaps.includes("aws"));
+    assert.ok(dockerK8sCourse.layers.skills.matchedGaps.includes("docker"));
+    assert.ok(dockerK8sCourse.layers.skills.matchedGaps.includes("kubernetes"));
+    assert.match(awsCourse.reasons[0] ?? "", /Closes skill gap/i);
+
+    // Ordering: multi-gap exact >= single-gap exact > generic parent cloud > redundant frontend > unrelated Teams
+    assert.ok(
+      awsCourse.score > genericCloudCourse.score,
+      `AWS (${awsCourse.score}) should beat generic cloud (${genericCloudCourse.score})`,
+    );
+    assert.ok(
+      genericCloudCourse.score > redundantFrontendCourse.score + 15,
+      `Generic cloud (${genericCloudCourse.score}) should clearly beat redundant frontend (${redundantFrontendCourse.score})`,
+    );
+    assert.ok(
+      redundantFrontendCourse.score <= 42,
+      `Redundant HTML/CSS course should be capped <= 42, got ${redundantFrontendCourse.score}`,
+    );
+    assert.ok(
+      unrelatedTeamsCourse.score <= 34,
+      `Unrelated Teams Phone course should be capped <= 34, got ${unrelatedTeamsCourse.score}`,
+    );
+  });
+
+  it("rewards focused single-skill courses instead of diluting them with a multi-topic denominator", () => {
+    const evaluate = buildLayeredMatcher(makeStudentProfile());
+
+    const focusedSqlCourse = evaluate(
+      makeCourse({
+        id: "sql-bootcamp",
+        title: "Complete SQL Fundamentals",
+        description: "Master queries, joins, indexing, and relational database design with SQL.",
+        tags: ["sql", "beginner friendly"],
+      }),
+    );
+
+    assert.ok(focusedSqlCourse.score >= 80, `focused SQL course should score >= 80, got ${focusedSqlCourse.score}`);
+    assert.deepEqual(focusedSqlCourse.layers.skills.matchedGaps, ["sql"]);
+  });
+
+  it("does not falsely match ambiguous short skills like 'go' against plain English prose", () => {
+    const evaluate = buildLayeredMatcher(
+      makeStudentProfile({
+        ai_profile: {
+          ...makeStudentProfile().ai_profile!,
+          gaps: ["go"],
+        },
+      }),
+    );
+
+    const proseCourse = evaluate(
+      makeCourse({
+        id: "marketing-go",
+        title: "Go from beginner to confident presenter",
+        description: "Learn how to go on stage and deliver great talks.",
+        tags: ["business", "beginner friendly"],
+      }),
+    );
+
+    const golangCourse = evaluate(
+      makeCourse({
+        id: "golang-course",
+        title: "Learn Golang for Backend Services",
+        description: "Build concurrent APIs with Go programming.",
+        tags: ["go", "backend"],
+      }),
+    );
+
+    assert.equal(proseCourse.layers.skills.matchedGaps.length, 0);
+    assert.ok(proseCourse.score <= 34, `English 'go' prose course should be capped <= 34, got ${proseCourse.score}`);
+    assert.ok(golangCourse.layers.skills.matchedGaps.includes("go"));
+    assert.ok(golangCourse.score >= 80, `Real Golang course should score >= 80, got ${golangCourse.score}`);
+  });
+
+  it("recommends relevant courses for manual-onboarding users without CV gaps using unlearned interests", () => {
+    const evaluate = buildLayeredMatcher({
+      user_type: "student",
+      location: "Islamabad",
+      country: "Pakistan",
+      open_to_remote: true,
+      education: "BS Software Engineering",
+      goals: "Learn machine learning and AI engineering",
+      skills: ["python", "html"],
+      interests: ["machine learning", "ai"],
+      preferred_categories: ["courses", "internships"],
+      ai_profile: null,
+    });
+
+    const mlCourse = evaluate(
+      makeCourse({
+        id: "cs50ai",
+        title: "CS50's Introduction to AI with Python",
+        description: "Search, optimization, machine learning, and neural networks using Python.",
+        tags: ["ai", "machine learning", "python"],
+      }),
+    );
+
+    const unrelatedCourse = evaluate(
+      makeCourse({
+        id: "teams-admin",
+        title: "Configure Microsoft Teams Calling",
+        description: "Voice routing and call queues.",
+        tags: ["customer support"],
+      }),
+    );
+
+    assert.ok(mlCourse.score >= 78, `ML course for manual user should score >= 78, got ${mlCourse.score}`);
+    assert.ok(unrelatedCourse.score <= 34, `Unrelated course should be capped <= 34, got ${unrelatedCourse.score}`);
+  });
+
+  it("does not penalize senior professionals taking beginner courses for a brand-new missing skill", () => {
+    const evaluate = buildLayeredMatcher({
+      user_type: "professional",
+      location: "Karachi",
+      country: "Pakistan",
+      open_to_remote: true,
+      education: "BS Computer Science",
+      current_level: "Senior Backend Engineer",
+      goals: "Move into cloud architecture with AWS",
+      skills: ["java", "spring", "postgresql"],
+      interests: ["cloud"],
+      preferred_categories: ["courses", "jobs"],
+      ai_profile: {
+        is_resume: true,
+        headline: "",
+        full_name: "Senior Dev",
+        user_type: "professional",
+        current_level: "Senior",
+        education: "BS CS (Graduated 2019)",
+        location: "Karachi",
+        country: "Pakistan",
+        goal: "Transition to AWS cloud architect",
+        experience_years: 6,
+        skills: ["java", "spring", "postgresql"],
+        interests: ["cloud"],
+        gaps: ["aws", "terraform", "kubernetes"],
+      },
+    });
+
+    const awsBeginnerCourse = evaluate(
+      makeCourse({
+        id: "aws-cp",
+        title: "AWS Cloud Practitioner Essentials",
+        description: "Foundational AWS cloud concepts, services, security and pricing.",
+        tags: ["cloud", "beginner friendly"],
+      }),
+    );
+
+    assert.ok(
+      awsBeginnerCourse.layers.experience.ratio >= 0.85,
+      `expected experience ratio >= 0.85 for senior learning new skill, got ${awsBeginnerCourse.layers.experience.ratio}`,
+    );
+    assert.ok(awsBeginnerCourse.score >= 82, `expected AWS course >= 82 for senior missing AWS, got ${awsBeginnerCourse.score}`);
+  });
+
+  it("gives prerequisite readiness bonus when student knows the prerequisite and lacks the taught gap", () => {
+    const evaluate = buildLayeredMatcher(
+      makeStudentProfile({
+        skills: ["python"],
+        ai_profile: {
+          ...makeStudentProfile().ai_profile!,
+          skills: ["python"],
+          gaps: ["machine learning", "ai"],
+        },
+      }),
+    );
+
+    const courseWithMetPrereq = evaluate(
+      makeCourse({
+        id: "cs50ai",
+        title: "CS50's Introduction to AI with Python",
+        description: JSON.stringify({
+          schema_version: 1,
+          enrichment_source: "gemini",
+          enriched_at: "2026-11-28T00:00:00Z",
+          summary: "Hands-on machine learning, neural networks, and AI search algorithms.",
+          highlights: ["Free certificate", "Python AI projects"],
+          classification: {
+            audience: "all",
+            experience_level: "beginner",
+            employment_type: "course",
+            work_mode: "online",
+            domains: ["ai", "machine learning"],
+          },
+          eligibility: {
+            eligible_countries: ["worldwide"],
+            excluded_countries: [],
+            open_to_pakistan: "yes",
+            must_reside_in: [],
+            work_authorization: null,
+            visa_sponsorship: "not_applicable",
+            age_limit: null,
+            gpa_min: null,
+            team_size: null,
+            rules: ["Open worldwide"],
+          },
+          requirements: {
+            required_skills: ["python"],
+            preferred_skills: ["machine learning", "ai"],
+            min_experience_years: null,
+            max_experience_years: null,
+            education_level: "any",
+            education_fields: [],
+            enrollment_required: null,
+            languages_required: ["english"],
+            other_requirements: [],
+          },
+          compensation: {
+            is_free: true,
+            amount: "Free certificate",
+            currency: null,
+            period: "unknown",
+            funding_details: null,
+          },
+          deliverables_or_tasks: ["Complete AI projects in Python"],
+        }),
+        tags: ["ai", "machine learning", "python"],
+      }),
+    );
+
+    assert.ok(courseWithMetPrereq.score >= 90, `expected >= 90 when gaps match and prereq met, got ${courseWithMetPrereq.score}`);
+    assert.ok(courseWithMetPrereq.layers.skills.matchedGaps.includes("ai"));
+    assert.ok(courseWithMetPrereq.layers.skills.matchedGaps.includes("machine learning"));
+  });
+
+  it("limits listed courses to COURSE_MIN_MATCH_SCORE+ and hides redundant/unrelated courses for skilled students", async () => {
+    const fullProfile: Profile = {
+      id: "user-courses",
+      email: "student@example.pk",
+      full_name: "Ali Student",
+      avatar_url: null,
+      avatar_preset: null,
+      user_type: "student",
+      headline: "CS Undergrad",
+      current_level: "3rd Year",
+      education: "BS Computer Science (3rd Year)",
+      goals: "Become a full-stack cloud software engineer",
+      location: "Lahore",
+      country: "Pakistan",
+      open_to_remote: true,
+      skills: ["python", "javascript", "react", "html", "css", "git"],
+      interests: ["web development", "cloud"],
+      preferred_categories: ["internships", "courses"],
+      experience: [],
+      resume_path: null,
+      resume_summary: null,
+      ai_profile: makeStudentProfile().ai_profile!,
+      onboarded: true,
+      plan: "free",
+      email_notifications: false,
+      created_at: "2026-01-01T00:00:00Z",
+    };
+
+    const courseRows: Opportunity[] = [
+      {
+        id: "course-aws",
+        source: "curated",
+        external_id: "aws-cp",
+        category: "courses",
+        title: "AWS Cloud Practitioner Essentials",
+        organization: "AWS Skill Builder",
+        description: "Foundational AWS cloud concepts, services, security and pricing.",
+        url: "https://skillbuilder.aws/",
+        logo_url: null,
+        location: "Online",
+        is_remote: true,
+        is_free: true,
+        cost_kind: "free_programme",
+        deadline_state: "rolling",
+        open_to_pakistan: "yes",
+        reward: "Free",
+        tags: ["cloud", "beginner friendly"],
+        starts_at: null,
+        ends_at: null,
+        deadline: null,
+        posted_at: "2026-11-01T00:00:00Z",
+        created_at: "2026-11-01T00:00:00Z",
+      },
+      {
+        id: "course-redundant-html",
+        source: "curated",
+        external_id: "fcc-rwd",
+        category: "courses",
+        title: "freeCodeCamp Responsive Web Design",
+        organization: "freeCodeCamp",
+        description: "Learn HTML and CSS by building responsive web pages.",
+        url: "https://www.freecodecamp.org/learn/",
+        logo_url: null,
+        location: "Online",
+        is_remote: true,
+        is_free: true,
+        cost_kind: "free_programme",
+        deadline_state: "rolling",
+        open_to_pakistan: "yes",
+        reward: "Free",
+        tags: ["frontend", "beginner friendly"],
+        starts_at: null,
+        ends_at: null,
+        deadline: null,
+        posted_at: "2026-11-01T00:00:00Z",
+        created_at: "2026-11-01T00:00:00Z",
+      },
+      {
+        id: "course-unrelated-teams",
+        source: "mslearn",
+        external_id: "ms-teams",
+        category: "courses",
+        title: "Manage Microsoft Teams Phone and Voice Routing",
+        organization: "Microsoft Learn",
+        description: "Configure enterprise voice routing and call queues in Microsoft Teams.",
+        url: "https://learn.microsoft.com/en-us/training/paths/teams/",
+        logo_url: null,
+        location: "Online",
+        is_remote: true,
+        is_free: true,
+        cost_kind: "free_programme",
+        deadline_state: "rolling",
+        open_to_pakistan: "yes",
+        reward: "Badge",
+        tags: ["customer support", "beginner friendly"],
+        starts_at: null,
+        ends_at: null,
+        deadline: null,
+        posted_at: "2026-11-01T00:00:00Z",
+        created_at: "2026-11-01T00:00:00Z",
+      },
+    ];
+
+    const makeListMock = (rows: Opportunity[]) =>
+      ({
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              or: () => ({
+                or: () => ({
+                  order: () => ({
+                    order: () => ({
+                      range: (from: number, to: number) =>
+                        Promise.resolve({ data: rows.slice(from, to + 1), error: null }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        }),
+      }) as never;
+
+    // 1. Student with missing AWS skill sees ONLY AWS (>= 65%), not redundant HTML/CSS or unrelated Teams
+    const listed = await listCategory(makeListMock(courseRows), fullProfile, "courses", { sort: "match", page: 1 });
+    assert.equal(listed.total, 1);
+    assert.equal(listed.items[0]?.id, "course-aws");
+    assert.ok((listed.items[0]?.score ?? 0) >= COURSE_MIN_MATCH_SCORE);
+
+    // 2. Student who ALREADY knows AWS/cloud and has no matching gaps sees 0 unnecessary courses
+    const alreadySkilledProfile: Profile = {
+      ...fullProfile,
+      skills: [...fullProfile.skills, "aws", "cloud"],
+      ai_profile: {
+        ...fullProfile.ai_profile!,
+        skills: [...fullProfile.skills, "aws", "cloud"],
+        gaps: [],
+      },
+    };
+    const skilledListed = await listCategory(makeListMock(courseRows), alreadySkilledProfile, "courses", {
+      sort: "match",
+      page: 1,
+    });
+    assert.equal(skilledListed.total, 0, "Already-skilled student should not be shown low-scoring redundant courses");
+
+    // 3. getTopMatches also filters out courses below COURSE_MIN_MATCH_SCORE
+    const topMock = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            order: () => ({
+              limit: () =>
+                Promise.resolve({
+                  data: courseRows.map((o) => ({ score: 80, reasons: [], opportunity: o })),
+                  error: null,
+                }),
+            }),
+          }),
+        }),
+      }),
+    } as never;
+    const top = await getTopMatches(topMock, fullProfile.id, 60, fullProfile);
+    assert.deepEqual(
+      top.map((o) => o.id),
+      ["course-aws"],
+    );
+  });
+});

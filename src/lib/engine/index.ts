@@ -61,6 +61,17 @@ export function evaluateOpportunityForUser(
     adjusted = Math.min(adjusted, 42);
   }
 
+  // Course relevance guard: prevent unrelated or purely redundant courses from scoring
+  // high on generic online/beginner/category points when the user has clear profile signals.
+  if (
+    opp.category === "courses" &&
+    (user.gapSkills.size > 0 || user.exactSkills.size > 0 || user.domains.size > 0) &&
+    skills.matchedGaps.length === 0 &&
+    skills.matchedPreferred.length === 0
+  ) {
+    adjusted = Math.min(adjusted, skills.ratio === 0 ? 34 : 42);
+  }
+
   let score: number;
   if (eligibility.status === "ineligible") {
     score = Math.max(0, Math.min(eligibility.scoreCap, Math.round(adjusted * 0.25)));

@@ -5,6 +5,7 @@ export {
   getStructuredOpportunity,
   normalizeUser,
   CATEGORY_WEIGHTS,
+  COURSE_MIN_MATCH_SCORE,
   EDUCATION_RANK,
   type CategoryWeights,
   type DomainLayerScore,

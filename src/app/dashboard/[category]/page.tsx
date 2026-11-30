@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/dashboard/empty-state";
 import { Filters } from "@/components/dashboard/filters";
 import { buttonClass } from "@/components/ui/button";
 import { CATEGORY_META, isCategory, isCategoryAllowed } from "@/lib/categories";
+import { COURSE_MIN_MATCH_SCORE } from "@/lib/matching";
 import { getSavedMap, listCategory } from "@/lib/queries";
 import { requireProfile } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -95,7 +96,11 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
         </span>
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight text-fg md:text-3xl">{meta.label}</h1>
-          <p className="mt-1 text-sm text-fg-muted">{meta.blurb} Ranked by how well each one fits you.</p>
+          <p className="mt-1 text-sm text-fg-muted">
+            {category === "courses"
+              ? `${meta.blurb} Only showing courses at ${COURSE_MIN_MATCH_SCORE}%+ match for your missing skills and goals.`
+              : `${meta.blurb} Ranked by how well each one fits you.`}
+          </p>
         </div>
       </header>
 
@@ -105,11 +110,19 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
 
       {result.items.length === 0 ? (
         <EmptyState
-          title={hasFilters ? `No matching ${meta.label.toLowerCase()}` : `No open ${meta.label.toLowerCase()} right now`}
+          title={
+            hasFilters
+              ? `No matching ${meta.label.toLowerCase()}`
+              : category === "courses"
+                ? "Your skills already cover our current courses"
+                : `No open ${meta.label.toLowerCase()} right now`
+          }
           body={
             hasFilters
               ? "Your current search or filter combination narrowed out every listing. Try removing a filter chip, broadening your search, or viewing all open listings in this category."
-              : "There are no open listings in this category right now. New listings are synced once a day — meanwhile, check your For You feed or browse another category."
+              : category === "courses"
+                ? `We only show courses scoring ${COURSE_MIN_MATCH_SCORE}% or higher for your missing skills and learning goals — so we skip courses you don't need. Update your CV, skills, or goals anytime to refresh your course picks.`
+                : "There are no open listings in this category right now. New listings are synced once a day — meanwhile, check your For You feed or browse another category."
           }
           action={
             <div className="flex flex-wrap justify-center gap-2">
@@ -118,7 +131,12 @@ export default async function CategoryPage({ params, searchParams }: PageProps<"
                   Clear all filters
                 </Link>
               )}
-              <Link href="/dashboard" className={buttonClass(hasFilters ? "outline" : "primary")}>
+              {!hasFilters && category === "courses" && (
+                <Link href="/dashboard/profile" className={buttonClass("primary")}>
+                  Review profile &amp; CV
+                </Link>
+              )}
+              <Link href="/dashboard" className={buttonClass(hasFilters || category === "courses" ? "outline" : "primary")}>
                 Back to For You
               </Link>
             </div>

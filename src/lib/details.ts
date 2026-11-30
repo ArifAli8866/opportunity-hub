@@ -117,7 +117,7 @@ export function sectionBullets(input: string | null | undefined, heading: RegExp
 // "degree" alone counts only as a qualification ("a degree in X", "university degree"), never
 // as an amount ("a high degree of ownership", "a degree of ambiguity").
 const DEGREE =
-  /\b(ph\.?d\.?|doctorate|doctoral|master'?s?|m\.?sc\.?|msc|mba|diplom|bachelor'?s?|b\.?sc\.?|bsc|undergraduate degree|university degree|college degree|degree (in|or equivalent)|(a|your|completed|relevant|technical) degree\b(?! of)|studium|hochschulabschluss|studienabschluss)\b/i;
+  /\b(ph\.?d\.?|doctorate|doctoral|master'?s|master of (?:science|arts|engineering|business|computer|technology)|master degree|m\.?sc\.?|msc|mba|diplom|bachelor'?s?|b\.?sc\.?|bsc|undergraduate degree|university degree|college degree|degree (in|or equivalent)|(a|your|completed|relevant|technical) degree\b(?! of)|studium|hochschulabschluss|studienabschluss)\b/i;
 
 /**
  * The education a posting asks for, from the sentence that states it: the lowest level it
@@ -142,7 +142,7 @@ export function educationFrom(text: string): string | undefined {
   const prefersPhd = has(/\b(ph\.?d|doctorate)\b[^.,;]{0,15}\b(preferred|a plus|is a plus|desirable|bonus)|\(ph\.?d[^)]*preferred\)/i);
   const level = has(/\bbachelor'?s?\b|\bb\.?sc\b|\bbsc\b|undergraduate degree/i)
     ? "Bachelor's degree"
-    : has(/\bmaster'?s?\b|\bm\.?sc\b|\bmsc\b|\bdiplom\b/i)
+    : has(/\bmaster'?s\b|\bmaster of\b|\bmaster degree\b|\bm\.?sc\b|\bmsc\b|\bdiplom\b/i)
       ? "Master's degree"
       : has(/\bmba\b/i)
         ? "MBA"
@@ -464,7 +464,10 @@ export function proseDetails(text: string, extra: Partial<OpportunityDetails> = 
     .replace(/\b(?:requir(?:es?|ing)|hold(?:ing)?|completed|earning|with)\s+(?:a\s+|an\s+)?(?:completed\s+)?(?:undergraduate|bachelor'?s?|first)\s+degree\b/gi, " ")
     .replace(/\bin (?:their|your) final undergraduate year\b/gi, " ");
   const hasUndergrad = /\b(undergraduate|bachelor'?s?|b\.?sc\.?|\bbs\b)\b/i.test(positiveText);
-  const hasMasters = /\b(master'?s?|m\.?sc\.?|\bms\b|\bma\b|\bmba\b|graduate (?:study|degree|student|programme|program|applicant)s?|postgraduate)\b/i.test(positiveText);
+  const hasMasters =
+    /\b(master'?s|master of (?:science|arts|engineering|business)|master degree|m\.?sc\.?|\bms(?=\s*(?:\/|,|&|and\b|or\b|degree|students?|program(?:me)?s?|in\b|mphil|ph\.?d))|\bmba\b|graduate (?:study|degree|student|programme|program|applicant)s?|postgraduate)\b/i.test(
+      positiveText,
+    );
   const hasPhd = /\b(ph\.?d\.?|doctoral)\b/i.test(positiveText);
   const level =
     hasUndergrad && hasMasters && hasPhd
