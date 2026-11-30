@@ -55,9 +55,6 @@ export default async function ProfilePage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="break-words text-2xl font-semibold tracking-tight md:text-3xl">{name}</h1>
-              <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] max-lg:text-xs font-semibold uppercase tracking-wider text-accent-ink">
-                {profile.plan} plan
-              </span>
               <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-[11px] max-lg:text-xs font-medium capitalize text-fg-muted ring-1 ring-border">
                 {profile.user_type}
               </span>

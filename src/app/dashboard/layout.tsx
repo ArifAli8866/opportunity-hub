@@ -78,7 +78,6 @@ export default async function DashboardLayout({ children }: LayoutProps<"/dashbo
                   <UserAvatar seed={profile.id} name={name} avatarUrl={profile.avatar_url} preset={profile.avatar_preset} size={40} className="rounded-xl" />
                   <span className="hidden min-w-0 leading-tight xl:block">
                     <span className="block max-w-[140px] truncate text-sm font-medium">{name}</span>
-                    <span className="block text-[11px] uppercase tracking-[0.1em] text-fg-subtle">{profile.plan} plan</span>
                   </span>
                 </Link>
               </>

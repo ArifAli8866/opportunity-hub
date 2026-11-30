@@ -429,9 +429,6 @@ function ProfileCard({
               <span className={cn("block truncate text-fg", compact ? "text-sm font-medium" : "text-[15px] font-medium")}>
                 {user.name}
               </span>
-              <span className={cn("mt-0.5 inline-block uppercase tracking-[0.1em] font-semibold text-accent-ink", compact ? "text-xs" : "text-[11px]")}>
-                {user.plan} plan
-              </span>
             </span>
             <motion.span animate={{ rotate: open ? 180 : 0 }} transition={SPRING} className="text-fg-subtle" aria-hidden="true">
               <CaretDown size={compact ? 12 : 14} weight="bold" />
