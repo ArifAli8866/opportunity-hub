@@ -4,7 +4,9 @@ import {
   type NormalizedOpportunityContext,
   type NormalizedUser,
   type SeniorityTier,
+  type SkillsLayerScore,
 } from "../types";
+import { classifyCourseDifficulty } from "./skills";
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -48,32 +50,64 @@ export function scoreExperienceLayer(
   user: NormalizedUser,
   ctx: NormalizedOpportunityContext,
   maxWeight: number,
+  skillsScore?: SkillsLayerScore,
 ): LayerScore {
   const { opp, structured } = ctx;
   const req = structured.requirements;
   const cls = structured.classification;
 
+  // Courses: evaluate course difficulty against the user's actual skill maturity
+  // (do not reward basic/beginner courses for users who already have solid skills).
+  if (opp.category === "courses" && req.min_experience_years === null) {
+    const diff = classifyCourseDifficulty(user, ctx);
+    let courseLevelRatio: number;
+    let note: string | null = null;
+
+    if (diff.userIsSkilled) {
+      if (diff.isGeneralIntro) {
+        courseLevelRatio = 0.1;
+      } else if (diff.isIntermediateOrHigher) {
+        if (cls.experience_level === "senior" || cls.experience_level === "lead") {
+          courseLevelRatio = diff.userIsExperienced ? 1.0 : 0.72;
+          note = "Advanced level";
+        } else {
+          courseLevelRatio = 1.0;
+          note = "Intermediate level";
+        }
+      } else if (diff.isBasicBeginner) {
+        // Only give partial credit if the beginner course cleanly targets a brand-new missing skill
+        const isFocusedNewGap =
+          skillsScore !== undefined && skillsScore.matchedGaps.length > 0 && skillsScore.ratio >= 0.72;
+        courseLevelRatio = isFocusedNewGap ? (diff.userIsExperienced ? 0.55 : 0.72) : 0.15;
+      } else {
+        courseLevelRatio = 0.95;
+      }
+    } else {
+      if (diff.isBasicBeginner) {
+        courseLevelRatio = 1.0;
+        note = "Beginner friendly";
+      } else if (diff.isIntermediateOrHigher) {
+        const isAdvanced = cls.experience_level === "senior" || cls.experience_level === "lead";
+        courseLevelRatio = isAdvanced ? 0.35 : 0.72;
+        note = isAdvanced ? "Advanced level" : "Intermediate level";
+      } else {
+        courseLevelRatio = 0.9;
+      }
+    }
+
+    return {
+      earned: round1(courseLevelRatio * maxWeight),
+      max: maxWeight,
+      ratio: round1(courseLevelRatio * 100) / 100,
+      note,
+    };
+  }
+
   // 1. Experience years / seniority fit (60%)
-  let expRatio = 0.75;
+  let expRatio = 0.7;
   let expNote: string | null = null;
 
-  if (opp.category === "courses" && req.min_experience_years === null) {
-    // Anyone learning a missing skill starts at beginner/intermediate in that topic.
-    const level = cls.experience_level;
-    const userRank = SENIORITY_RANK[user.seniority];
-    if (level === "beginner" || level === "entry" || level === "any") {
-      expRatio = 1.0;
-      if (level === "beginner" || opp.tags.includes("beginner friendly")) expNote = "Beginner friendly";
-    } else if (level === "intern") {
-      expRatio = 0.95;
-    } else if (level === "mid") {
-      expRatio = userRank === 0 ? 0.82 : 1.0;
-      expNote = "Intermediate level";
-    } else {
-      expRatio = userRank >= 2 ? 0.95 : 0.55;
-      expNote = "Advanced level";
-    }
-  } else if (req.min_experience_years !== null) {
+  if (req.min_experience_years !== null) {
     const min = req.min_experience_years;
     const max = req.max_experience_years ?? min + 4;
     if (user.experienceYears >= min && user.experienceYears <= max) {

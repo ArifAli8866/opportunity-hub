@@ -249,6 +249,11 @@ function getSkillRegex(canon: string): RegExp | null {
   return re;
 }
 
+export function isDomainSkill(skill: string): boolean {
+  const canon = canonicalizeSkill(skill);
+  return Boolean(canon) && DOMAIN_SET.has(canon);
+}
+
 export function getSkillParents(skill: string): string[] {
   const canon = canonicalizeSkill(skill);
   return canon ? (SKILL_PARENTS[canon] ?? []) : [];

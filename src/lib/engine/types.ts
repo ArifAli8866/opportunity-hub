@@ -150,14 +150,14 @@ export const COURSE_MIN_MATCH_SCORE = 65;
 
 /** Category-aware weight matrix. Every row sums strictly to 100. */
 export const CATEGORY_WEIGHTS: Record<Category, CategoryWeights> = {
-  jobs: { skills: 45, domain: 15, experience: 25, geography: 15 },
-  internships: { skills: 40, domain: 20, experience: 25, geography: 15 },
-  scholarships: { skills: 20, domain: 30, experience: 35, geography: 15 },
-  research: { skills: 30, domain: 30, experience: 25, geography: 15 },
-  hackathons: { skills: 40, domain: 35, experience: 10, geography: 15 },
-  competitions: { skills: 50, domain: 30, experience: 10, geography: 10 },
-  courses: { skills: 55, domain: 23, experience: 14, geography: 8 },
-  events: { skills: 15, domain: 40, experience: 10, geography: 35 },
+  jobs: { skills: 60, domain: 12, experience: 20, geography: 8 },
+  internships: { skills: 55, domain: 15, experience: 22, geography: 8 },
+  scholarships: { skills: 20, domain: 30, experience: 40, geography: 10 },
+  research: { skills: 45, domain: 25, experience: 22, geography: 8 },
+  hackathons: { skills: 55, domain: 30, experience: 5, geography: 10 },
+  competitions: { skills: 65, domain: 25, experience: 10, geography: 0 },
+  courses: { skills: 70, domain: 15, experience: 15, geography: 0 },
+  events: { skills: 20, domain: 45, experience: 5, geography: 30 },
 };
 
 export type NormalizedOpportunityContext = {

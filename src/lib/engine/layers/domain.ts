@@ -85,7 +85,7 @@ export function scoreDomainLayer(
   } else {
     matchedDomains = oppDomains.filter((d) => user.domains.has(d) || user.expandedSkills.has(d));
     domainRatio =
-      oppDomains.length === 0 ? 0.5 : clamp01(matchedDomains.length / Math.max(1, Math.min(2, oppDomains.length)));
+      oppDomains.length === 0 ? 0.25 : clamp01(matchedDomains.length / Math.max(1, Math.min(2, oppDomains.length)));
   }
 
   // 3. Goals & employment intent alignment
@@ -96,7 +96,7 @@ export function scoreDomainLayer(
   for (const gt of user.goalTokens) {
     if (oppTokens.has(gt)) goalHits++;
   }
-  const goalOverlap = user.goalTokens.size > 0 ? clamp01(goalHits / 3) : 0.45;
+  const goalOverlap = user.goalTokens.size > 0 ? clamp01(goalHits / 3) : 0.35;
 
   let intentBonus = 0.5;
   if (user.userType === "student") {
@@ -108,12 +108,12 @@ export function scoreDomainLayer(
     else if (cls.audience === "professional" || cls.audience === "all") intentBonus = 0.8;
     else if (cls.employment_type === "internship") intentBonus = 0.25;
   }
-  const intentRatio = clamp01(goalOverlap * 0.55 + intentBonus * 0.45);
+  const intentRatio = clamp01(goalOverlap * 0.65 + intentBonus * 0.35);
 
   const ratio =
     opp.category === "courses"
-      ? clamp01(categoryRatio * 0.25 + domainRatio * 0.5 + intentRatio * 0.25)
-      : clamp01(categoryRatio * 0.45 + domainRatio * 0.35 + intentRatio * 0.2);
+      ? clamp01(domainRatio * 0.65 + goalOverlap * 0.2 + categoryRatio * 0.15)
+      : clamp01(domainRatio * 0.55 + intentRatio * 0.3 + categoryRatio * 0.15);
 
   let note: string | null = null;
   if (matchedDomains.length > 0 && categoryMatched) {

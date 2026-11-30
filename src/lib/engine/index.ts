@@ -2,7 +2,7 @@ import { evaluateEligibility } from "./eligibility";
 import { scoreDomainLayer } from "./layers/domain";
 import { scoreExperienceLayer } from "./layers/experience";
 import { scoreGeographyLayer } from "./layers/geography";
-import { scoreSkillsLayer } from "./layers/skills";
+import { classifyCourseDifficulty, scoreSkillsLayer } from "./layers/skills";
 import { getStructuredOpportunity, normalizeUser } from "./normalize";
 import {
   CATEGORY_WEIGHTS,
@@ -41,7 +41,7 @@ export function evaluateOpportunityForUser(
   const weights = CATEGORY_WEIGHTS[opp.category] ?? CATEGORY_WEIGHTS.jobs;
   const skills = scoreSkillsLayer(user, ctx, weights.skills);
   const domain = scoreDomainLayer(user, ctx, weights.domain);
-  const experience = scoreExperienceLayer(user, ctx, weights.experience);
+  const experience = scoreExperienceLayer(user, ctx, weights.experience, skills);
   const geography = scoreGeographyLayer(user, ctx, weights.geography);
 
   const rawScore = Math.max(
@@ -49,27 +49,37 @@ export function evaluateOpportunityForUser(
     Math.min(100, Math.round(skills.earned + domain.earned + experience.earned + geography.earned)),
   );
 
-  // Zero-skill guard for technical jobs/internships with explicit required skills:
-  // prevents unrelated roles (e.g. Marketing Manager) from scoring high purely on location + category.
+  // Relevance guards: prevent unrelated or overly basic listings from scoring high purely on
+  // generic location/remote/category points when skills don't match.
   let adjusted = rawScore;
   if (
     (opp.category === "jobs" || opp.category === "internships") &&
-    structured.requirements.required_skills.length >= 2 &&
+    (structured.requirements.required_skills.length >= 1 || opp.tags.length >= 2) &&
     skills.matchedRequired.length === 0 &&
     skills.matchedPreferred.length === 0
   ) {
-    adjusted = Math.min(adjusted, 42);
+    adjusted = Math.min(adjusted, 38);
   }
 
-  // Course relevance guard: prevent unrelated or purely redundant courses from scoring
-  // high on generic online/beginner/category points when the user has clear profile signals.
   if (
-    opp.category === "courses" &&
-    (user.gapSkills.size > 0 || user.exactSkills.size > 0 || user.domains.size > 0) &&
-    skills.matchedGaps.length === 0 &&
-    skills.matchedPreferred.length === 0
+    (opp.category === "competitions" || opp.category === "hackathons") &&
+    structured.requirements.required_skills.length + opp.tags.length >= 1 &&
+    skills.ratio === 0 &&
+    domain.matchedDomains.length === 0
   ) {
-    adjusted = Math.min(adjusted, skills.ratio === 0 ? 34 : 42);
+    adjusted = Math.min(adjusted, 40);
+  }
+
+  if (opp.category === "courses") {
+    const hasProfileSignal = user.gapSkills.size > 0 || user.exactSkills.size > 0 || user.domains.size > 0;
+    if (hasProfileSignal && skills.matchedGaps.length === 0 && skills.matchedPreferred.length === 0) {
+      adjusted = Math.min(adjusted, skills.ratio === 0 ? 30 : 38);
+    } else {
+      const diff = classifyCourseDifficulty(user, ctx);
+      if (diff.userIsSkilled && diff.isGeneralIntro) {
+        adjusted = Math.min(adjusted, 48);
+      }
+    }
   }
 
   let score: number;

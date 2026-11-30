@@ -4,7 +4,7 @@ import {
   type StructuredOpportunityDescription,
 } from "@/lib/opportunity-schema";
 import { extractTags } from "@/lib/skills";
-import { canonicalizeCountry, canonicalizeSkill, expandSkillSet, getSkillParents, tokenizeKeywords } from "./skills-graph";
+import { canonicalizeCountry, canonicalizeSkill, expandSkillSet, getSkillParents, isDomainSkill, tokenizeKeywords } from "./skills-graph";
 import {
   EDUCATION_RANK,
   type EducationLevel,
@@ -545,26 +545,29 @@ export function normalizeUser(profile: MatchProfile): NormalizedUser {
   );
 
   // 4. Exact Skill Gaps & Derived Parent Gap Domains for Course Recommendations
-  // Keeps exact missing skills (e.g. "aws", "docker") separate from broader parent domains ("cloud", "devops")
-  // so exact missing-skill courses rank strictly above generic domain courses, while filtering out known skills.
+  // Filters out both exact skills AND implied non-domain parent skills (e.g. nextjs -> react/js, postgresql -> sql)
+  // so students are never recommended courses for foundational skills already implied by their stack.
+  const isAlreadyKnown = (canon: string) =>
+    exactSkills.has(canon) || (!isDomainSkill(canon) && expandedSkills.has(canon));
+
   const gapSkills = new Set<string>();
   const gapDomains = new Set<string>();
   const rawGaps = profile.ai_profile?.gaps ?? [];
   for (const g of rawGaps) {
     const canonDirect = canonicalizeSkill(g);
-    if (canonDirect && canonDirect.length <= 40 && !exactSkills.has(canonDirect)) {
+    if (canonDirect && canonDirect.length <= 40 && !isAlreadyKnown(canonDirect)) {
       gapSkills.add(canonDirect);
     }
     const directParents = canonDirect ? getSkillParents(canonDirect) : [];
     if (directParents.length > 0) {
       for (const parent of directParents) {
-        if (parent && !exactSkills.has(parent)) gapDomains.add(parent);
+        if (parent && !isAlreadyKnown(parent)) gapDomains.add(parent);
       }
     } else {
       const isEngDesign = /\b(?:system|database|api|software|schema|network|architecture|algorithm)\s+design\b/i.test(g);
       for (const tag of extractTags(g)) {
         const tagCanon = canonicalizeSkill(tag);
-        if (!tagCanon || exactSkills.has(tagCanon)) continue;
+        if (!tagCanon || isAlreadyKnown(tagCanon)) continue;
         if (isEngDesign && tagCanon === "design") continue;
         gapDomains.add(tagCanon);
       }

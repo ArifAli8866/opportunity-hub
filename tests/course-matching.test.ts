@@ -129,30 +129,81 @@ describe("Gap-driven course matching algorithm", () => {
       }),
     );
 
-    // Exact gap courses are strong matches (80+) and explain which skill gaps they close
-    assert.ok(awsCourse.score >= 82, `expected AWS course >= 82, got ${awsCourse.score}`);
-    assert.ok(dockerK8sCourse.score >= 88, `expected Docker/K8s course >= 88, got ${dockerK8sCourse.score}`);
+    // Geography has 0 weight on online courses
+    assert.equal(awsCourse.layers.geography.max, 0);
+    assert.equal(awsCourse.layers.geography.earned, 0);
+
+    // Exact gap courses are strong matches and explain which skill gaps they close
+    assert.ok(awsCourse.score >= 78, `expected AWS course >= 78, got ${awsCourse.score}`);
+    assert.ok(dockerK8sCourse.score >= 85, `expected Docker/K8s course >= 85, got ${dockerK8sCourse.score}`);
     assert.ok(awsCourse.layers.skills.matchedGaps.includes("aws"));
     assert.ok(dockerK8sCourse.layers.skills.matchedGaps.includes("docker"));
     assert.ok(dockerK8sCourse.layers.skills.matchedGaps.includes("kubernetes"));
     assert.match(awsCourse.reasons[0] ?? "", /Closes skill gap/i);
 
-    // Ordering: multi-gap exact >= single-gap exact > generic parent cloud > redundant frontend > unrelated Teams
+    // Ordering: multi-gap exact >= single-gap exact > generic conceptual beginner cloud > redundant frontend > unrelated Teams
     assert.ok(
-      awsCourse.score > genericCloudCourse.score,
-      `AWS (${awsCourse.score}) should beat generic cloud (${genericCloudCourse.score})`,
+      awsCourse.score > genericCloudCourse.score + 15,
+      `AWS (${awsCourse.score}) should strongly beat generic beginner cloud (${genericCloudCourse.score})`,
     );
     assert.ok(
-      genericCloudCourse.score > redundantFrontendCourse.score + 15,
-      `Generic cloud (${genericCloudCourse.score}) should clearly beat redundant frontend (${redundantFrontendCourse.score})`,
+      genericCloudCourse.score < COURSE_MIN_MATCH_SCORE,
+      `Vague conceptual beginner cloud course (${genericCloudCourse.score}) should stay below ${COURSE_MIN_MATCH_SCORE}% cutoff for skilled user`,
     );
     assert.ok(
-      redundantFrontendCourse.score <= 42,
-      `Redundant HTML/CSS course should be capped <= 42, got ${redundantFrontendCourse.score}`,
+      redundantFrontendCourse.score <= 38,
+      `Redundant HTML/CSS course should be capped <= 38, got ${redundantFrontendCourse.score}`,
     );
     assert.ok(
-      unrelatedTeamsCourse.score <= 34,
-      `Unrelated Teams Phone course should be capped <= 34, got ${unrelatedTeamsCourse.score}`,
+      unrelatedTeamsCourse.score <= 30,
+      `Unrelated Teams Phone course should be capped <= 30, got ${unrelatedTeamsCourse.score}`,
+    );
+  });
+
+  it("suppresses general CS/coding-101 beginner intros for skilled users while ranking intermediate missing-skill courses highest", () => {
+    const evaluate = buildLayeredMatcher(makeStudentProfile());
+
+    const intermediateDocker = evaluate(
+      makeCourse({
+        id: "mslearn-docker-int",
+        title: "Deploy containerized applications with Docker and Kubernetes",
+        organization: "Microsoft Learn",
+        description: "Level: Intermediate (foundational knowledge recommended)\nDeploy Docker containers and Kubernetes clusters with CI/CD.",
+        tags: ["devops", "cloud"],
+      }),
+    );
+
+    const beginnerAws = evaluate(
+      makeCourse({
+        id: "aws-cp",
+        title: "AWS Cloud Practitioner Essentials",
+        organization: "AWS Skill Builder",
+        description: "Level: Beginner\nFoundational AWS cloud concepts, services, security and pricing.",
+        tags: ["cloud", "beginner friendly"],
+      }),
+    );
+
+    const cs50xIntro = evaluate(
+      makeCourse({
+        id: "cs50x",
+        title: "CS50x: Introduction to Computer Science",
+        organization: "Harvard University",
+        description: "Harvard's introduction to computer science and programming: C, Python, SQL, HTML, CSS and JavaScript.",
+        tags: ["beginner friendly", "python", "sql", "algorithms"],
+      }),
+    );
+
+    // Intermediate missing-skill course gets full level score (1.0) and beats beginner courses
+    assert.equal(intermediateDocker.layers.experience.ratio, 1);
+    assert.ok(
+      intermediateDocker.score > beginnerAws.score,
+      `Intermediate Docker/K8s (${intermediateDocker.score}) should outrank Beginner AWS (${beginnerAws.score})`,
+    );
+
+    // CS50x general intro must NOT be recommended to a student who already knows Python/JS/React/HTML/CSS
+    assert.ok(
+      cs50xIntro.score < COURSE_MIN_MATCH_SCORE && cs50xIntro.score <= 48,
+      `CS50x general intro should be capped <= 48 for skilled student, got ${cs50xIntro.score}`,
     );
   });
 
@@ -168,7 +219,7 @@ describe("Gap-driven course matching algorithm", () => {
       }),
     );
 
-    assert.ok(focusedSqlCourse.score >= 80, `focused SQL course should score >= 80, got ${focusedSqlCourse.score}`);
+    assert.ok(focusedSqlCourse.score >= 76, `focused SQL course should score >= 76, got ${focusedSqlCourse.score}`);
     assert.deepEqual(focusedSqlCourse.layers.skills.matchedGaps, ["sql"]);
   });
 
@@ -201,7 +252,7 @@ describe("Gap-driven course matching algorithm", () => {
     );
 
     assert.equal(proseCourse.layers.skills.matchedGaps.length, 0);
-    assert.ok(proseCourse.score <= 34, `English 'go' prose course should be capped <= 34, got ${proseCourse.score}`);
+    assert.ok(proseCourse.score <= 30, `English 'go' prose course should be capped <= 30, got ${proseCourse.score}`);
     assert.ok(golangCourse.layers.skills.matchedGaps.includes("go"));
     assert.ok(golangCourse.score >= 80, `Real Golang course should score >= 80, got ${golangCourse.score}`);
   });
@@ -238,11 +289,11 @@ describe("Gap-driven course matching algorithm", () => {
       }),
     );
 
-    assert.ok(mlCourse.score >= 78, `ML course for manual user should score >= 78, got ${mlCourse.score}`);
-    assert.ok(unrelatedCourse.score <= 34, `Unrelated course should be capped <= 34, got ${unrelatedCourse.score}`);
+    assert.ok(mlCourse.score >= 76, `ML course for manual user should score >= 76, got ${mlCourse.score}`);
+    assert.ok(unrelatedCourse.score <= 30, `Unrelated course should be capped <= 30, got ${unrelatedCourse.score}`);
   });
 
-  it("does not penalize senior professionals taking beginner courses for a brand-new missing skill", () => {
+  it("ranks intermediate missing-skill courses strictly above beginner courses for experienced professionals", () => {
     const evaluate = buildLayeredMatcher({
       user_type: "professional",
       location: "Karachi",
@@ -251,7 +302,7 @@ describe("Gap-driven course matching algorithm", () => {
       education: "BS Computer Science",
       current_level: "Senior Backend Engineer",
       goals: "Move into cloud architecture with AWS",
-      skills: ["java", "spring", "postgresql"],
+      skills: ["java", "spring", "postgresql", "docker", "linux", "git", "rest api", "microservices"],
       interests: ["cloud"],
       preferred_categories: ["courses", "jobs"],
       ai_profile: {
@@ -265,26 +316,78 @@ describe("Gap-driven course matching algorithm", () => {
         country: "Pakistan",
         goal: "Transition to AWS cloud architect",
         experience_years: 6,
-        skills: ["java", "spring", "postgresql"],
+        skills: ["java", "spring", "postgresql", "docker", "linux", "git", "rest api", "microservices"],
         interests: ["cloud"],
         gaps: ["aws", "terraform", "kubernetes"],
       },
     });
 
+    const awsIntermediateCourse = evaluate(
+      makeCourse({
+        id: "aws-arch-int",
+        title: "Architect Production Systems on AWS with Terraform and Kubernetes",
+        description: "Level: Intermediate\nDesign scalable AWS cloud infrastructure with Terraform and Kubernetes.",
+        tags: ["cloud", "devops"],
+      }),
+    );
+
     const awsBeginnerCourse = evaluate(
       makeCourse({
         id: "aws-cp",
         title: "AWS Cloud Practitioner Essentials",
-        description: "Foundational AWS cloud concepts, services, security and pricing.",
+        description: "Level: Beginner\nFoundational AWS cloud concepts, services, security and pricing.",
         tags: ["cloud", "beginner friendly"],
       }),
     );
 
+    assert.equal(awsIntermediateCourse.layers.experience.ratio, 1);
     assert.ok(
-      awsBeginnerCourse.layers.experience.ratio >= 0.85,
-      `expected experience ratio >= 0.85 for senior learning new skill, got ${awsBeginnerCourse.layers.experience.ratio}`,
+      awsIntermediateCourse.score > awsBeginnerCourse.score + 10,
+      `Intermediate AWS (${awsIntermediateCourse.score}) should clearly beat Beginner AWS (${awsBeginnerCourse.score}) for senior dev`,
     );
-    assert.ok(awsBeginnerCourse.score >= 82, `expected AWS course >= 82 for senior missing AWS, got ${awsBeginnerCourse.score}`);
+    assert.ok(awsBeginnerCourse.score >= 72, `Dedicated brand-new AWS gap course should still score >= 72, got ${awsBeginnerCourse.score}`);
+  });
+
+  it("gives 100% geography credit to eligible remote jobs/internships with low geography weight so skills dominate", () => {
+    const evaluate = buildLayeredMatcher(makeStudentProfile());
+
+    const strongRemoteIntern = evaluate({
+      id: "remote-react-intern",
+      category: "internships",
+      title: "Remote Frontend & Python Engineering Intern",
+      organization: "Global Tech",
+      description: "Build React and Python web apps remotely. Open worldwide.",
+      tags: ["react", "python", "javascript"],
+      location: "Worldwide / Remote",
+      is_remote: true,
+      is_free: true,
+      open_to_pakistan: "yes",
+      deadline: null,
+      posted_at: "2026-11-01T00:00:00Z",
+    });
+
+    const unrelatedRemoteIntern = evaluate({
+      id: "remote-ruby-intern",
+      category: "internships",
+      title: "Remote Ruby on Rails & PHP Intern",
+      organization: "Other Tech",
+      description: "Build Ruby on Rails and PHP services remotely. Open worldwide.",
+      tags: ["ruby", "php"],
+      location: "Worldwide / Remote",
+      is_remote: true,
+      is_free: true,
+      open_to_pakistan: "yes",
+      deadline: null,
+      posted_at: "2026-11-01T00:00:00Z",
+    });
+
+    assert.equal(strongRemoteIntern.layers.geography.ratio, 1, "Remote internship should earn 100% geography ratio");
+    assert.equal(strongRemoteIntern.layers.geography.max, 8, "Geography weight on internships should be compact (8)");
+    assert.ok(strongRemoteIntern.score >= 88, `Strong remote internship should score >= 88, got ${strongRemoteIntern.score}`);
+    assert.ok(
+      unrelatedRemoteIntern.score <= 38,
+      `Zero-skill remote internship must stay capped <= 38, got ${unrelatedRemoteIntern.score}`,
+    );
   });
 
   it("gives prerequisite readiness bonus when student knows the prerequisite and lacks the taught gap", () => {
@@ -352,7 +455,7 @@ describe("Gap-driven course matching algorithm", () => {
       }),
     );
 
-    assert.ok(courseWithMetPrereq.score >= 90, `expected >= 90 when gaps match and prereq met, got ${courseWithMetPrereq.score}`);
+    assert.ok(courseWithMetPrereq.score >= 86, `expected >= 86 when gaps match and prereq met, got ${courseWithMetPrereq.score}`);
     assert.ok(courseWithMetPrereq.layers.skills.matchedGaps.includes("ai"));
     assert.ok(courseWithMetPrereq.layers.skills.matchedGaps.includes("machine learning"));
   });
