@@ -61,6 +61,9 @@ Students hear about opportunities too late. Opportunities are spread across doze
 | **Deadline reminders** | Save a listing and get an email 3 days before it closes; track the ones you've applied to |
 | **Trust signals** | Duplicates are removed, cost (free or paid) and deadline status are labelled, and Pakistan eligibility is shown |
 | **Installable app** | Installs on Android and iOS home screens as a PWA, with shortcuts |
+| **Missing skills finder** | AI lists the skills your goal needs next (including basics if you're switching fields), and course picks target those gaps |
+| **Precise job scoring** | Reads the real tools from each listing's title and description; jobs matching 3+ of your skills rank above one-tag listings |
+| **Clean course picks** | Filters out vendor product tutorials and stacks you don't use, so courses close your actual gaps |
 | **Light and dark mode** | Fully responsive, from phones to wide screens |
 
 </details>
@@ -86,6 +89,21 @@ Every card shows its match score, eligibility, the skills you match and the key 
   <tr>
     <td width="50%"><img src="docs/readme/screenshots/profile.webp" alt="Profile page with resume upload" /><p align="center"><b>Profile</b><br/>Upload a resume or edit skills, goals and categories</p></td>
     <td width="50%"><img src="docs/readme/screenshots/dark.webp" alt="Dashboard in dark mode" /><p align="center"><b>Dark mode</b><br/>Every page works in light and dark</p></td>
+  </tr>
+</table>
+
+### Missing skills finder
+AI looks at your skills and goal, lists what to learn next, and the course recommendations follow those gaps.
+
+<p align="center"><img src="docs/readme/screenshots/gaps.webp" alt="AI missing skills card on the profile page listing recommended skills to learn" width="780" /></p>
+
+### Email alerts
+A daily digest of new 70+ matches, and a reminder 3 days before a saved listing closes. Every email has a one-click unsubscribe.
+
+<table>
+  <tr>
+    <td width="62%" align="center" valign="top"><img src="docs/readme/screenshots/email-digest.webp" alt="Daily digest email listing new matches with scores and deadlines" /><p align="center"><b>Daily digest</b><br/>Best matches first, with score, reason and deadline</p></td>
+    <td width="38%" align="center" valign="top"><img src="docs/readme/screenshots/email-reminder.webp" alt="Deadline reminder email on a phone" width="300" /><p align="center"><b>Deadline reminder</b><br/>Saved listings closing within 3 days</p></td>
   </tr>
 </table>
 
@@ -146,12 +164,19 @@ Each user and listing pair goes through a layered engine (`src/lib/engine`):
 |---|---|---|
 | 0 | Normalization | Cleans skills (for example, "ReactJS" becomes "React") and maps them onto a skills graph |
 | 1 | **Eligibility gate** | Hard rules such as education level, location and dates. The result is *eligible*, *conditional* or *ineligible* |
-| 2 | Skills and depth | How well your skills match. For courses it switches to "gap-closing" mode and rewards skills you *don't* have yet |
+| 2 | Skills and depth | How well your concrete skills match the listing's required tools. For courses it switches to "gap-closing" mode and rewards skills you *don't* have yet |
 | 3 | Domain and goals | Whether the role or field matches your interests and career goals |
 | 4 | Experience and level | Seniority, years of experience and education fit |
 | 5 | Geography and access | Remote or on-site, your city and country, and cost |
 
 </details>
+
+**How the skills layer stays accurate:**
+- **Concrete skills, not buzzwords.** Required tools are read from each listing's title and description (for example "Electron.js", "Docker"). When a specific tool is present, the vague parent label ("DevOps", "AI") is dropped.
+- **More matches mean more confidence.** A job that matches 3 or more of your skills always ranks above a listing that matched a single broad tag. A single broad tag is capped at a medium score.
+- **Title check.** If a job title names a framework you don't know, the score drops sharply.
+- **Contests are fair.** Language lists like "C++, Java, Python" count as alternatives, so knowing one is enough.
+- **Clean course picks.** Courses for proprietary admin tools (low-code platforms, deep Azure-only services) and for stacks you neither use nor want are filtered out or pushed down. Beginner courses you've already outgrown are skipped.
 
 Each category weights the layers differently. Skills count most for jobs, contests and courses; a scholarship cares more about education and experience; and online contests and courses ignore location entirely:
 
@@ -176,6 +201,7 @@ Each category weights the layers differently. Skills count most for jobs, contes
 ### 3. AI layer
 
 - **Resume parser.** Gemini turns resume text into a structured profile using a strict JSON schema. Results are cached by a hash of the resume text, so uploading the same resume again is instant.
+- **Missing skills finder.** From your skills, interests and goal, Gemini lists the skills you need next, including basics if your goal is in a new field. Course recommendations then target those gaps. If Gemini is unavailable, a built-in goal-based list is used instead. The result is cached by a hash of your profile, so it only runs again when your skills or goal change.
 - **Fit insight.** On any listing you can ask "How well do I fit?" The answer is cached per user, listing and profile version, and is regenerated only when your profile changes. Free users get 5 new insights a day.
 - **Wayfind Assistant.** A LangGraph agent (`src/lib/agent/graph.ts`). Gemini decides on each turn whether it can answer directly or needs to call a database tool. It can loop through tools up to 4 times before answering:
 
@@ -189,6 +215,14 @@ The agent's 7 tools are all limited to the signed-in user's own data:
 - `get_saved_opportunities`
 - `save_opportunity`
 - `get_recent_notifications`
+
+### 4. Email alerts
+
+After every scheduled sync, `/api/email` sends:
+- **A daily digest** of new matches scoring 70 or higher, at most one per user per day, best matches first.
+- **Deadline reminders** for saved listings (not yet applied) that close within 3 days, once per listing.
+
+Emails go through any SMTP provider (Gmail with an App Password today). Each one carries a signed one-click unsubscribe link, and users can switch emails off in their profile.
 
 ---
 

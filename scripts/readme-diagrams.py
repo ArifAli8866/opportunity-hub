@@ -273,6 +273,10 @@ def icon(kind, x, y, c):
         "bookmark": f'<path d="M7 3h10v18l-5-4-5 4z" {st}/>',
         "shield": f'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" {st}/><path d="M8.5 12l2.5 2.5 4.5-5" {st}/>',
         "phone": f'<rect x="7" y="2.5" width="10" height="19" rx="2.5" {st}/><path d="M11 18h2" {st}/>',
+        "trend": f'<path d="M4 18l5-6 4 3 7-8" {st}/><path d="M15 7h5v5" {st}/>',
+        "filter": f'<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z" {st}/>',
+        "list": f'<path d="M9 6h11M9 12h11M9 18h11" {st}/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" {st}/>',
+        "mail": f'<rect x="3" y="5" width="18" height="14" rx="2" {st}/><path d="M3.5 6.5L12 13l8.5-6.5" {st}/>',
         "moon": f'<path d="M19 14.5A8 8 0 0 1 9.5 5 8 8 0 1 0 19 14.5z" {st}/>',
     }
     return f'<g {t}>{shapes[kind]}</g>'
@@ -283,12 +287,15 @@ FEATS = [
     ("chat", "Wayfind Assistant", "LangGraph agent that searches,|explains and saves listings", "ink"),
     ("doc", "Resume autofill", "PDF, DOC or DOCX fills your profile.|Read in memory, never stored", "green"),
     ("grid", "8 categories, one feed", "Internships, jobs, research, hackathons,|scholarships, courses, contests, events", "green"),
-    ("bell", "Email + in-app alerts", "New 70+ matches in the app,|plus a daily email digest", "amber"),
+    ("mail", "Email + in-app alerts", "New 70+ matches in the app,|plus a daily email digest", "amber"),
     ("calendar", "Add to calendar", "Google Calendar or .ics, with|a reminder the day before", "green"),
     ("share", "Share anywhere", "Phone share sheet, WhatsApp|or copy link", "green"),
     ("bookmark", "Deadline reminders", "Save a listing and get an email|3 days before it closes", "green"),
     ("shield", "Trust signals", "Deduped, free or paid labelled,|deadline state, Pakistan eligibility", "blue"),
     ("phone", "Installable app", "PWA for Android and iOS|with home-screen shortcuts", "amber"),
+    ("trend", "Missing skills finder", "AI lists the skills your goal|needs next, then finds courses", "blue"),
+    ("list", "Precise job scoring", "Reads real skills from titles; 3+|matched skills beat 1-tag stubs", "green"),
+    ("filter", "Clean course picks", "Skips vendor ads and stacks you|don't use; rewards your gaps", "amber"),
     ("moon", "Light and dark mode", "Fully responsive, from|phones to wide screens", "ink"),
 ]
 TONES = {  # card fill, card stroke, chip fill, icon color, title, text
@@ -300,7 +307,8 @@ TONES = {  # card fill, card stroke, chip fill, icon color, title, text
 }
 cols, cw, ch, gx, gy, top = 3, 360, 124, 20, 20, 104
 Wf = 40 * 2 + cols * cw + (cols - 1) * gx
-Hf = top + 4 * ch + 3 * gy + 40
+rows_n = -(-len(FEATS) // cols)
+Hf = top + rows_n * ch + (rows_n - 1) * gy + 40
 b = heading(40, 56, "Features", "Everything a student needs to find, judge and never miss an opportunity")
 for i, (ic, t, d, tone) in enumerate(FEATS):
     x = 40 + (i % cols) * (cw + gx)
@@ -406,7 +414,7 @@ table_svg("table-layers", "Matching layers in detail", "What each layer of the e
     ["Layer", "Name", "What it checks"], [130, 250, 740], [
     ["Layer 0", "Normalization", "Cleans skills (“ReactJS” becomes “React”) and maps them onto a skills graph"],
     ["Layer 1", "Eligibility gate", "Hard rules such as education level, location and dates. Result: eligible, conditional or ineligible"],
-    ["Layer 2", "Skills and depth", "How well your skills match. For courses it switches to gap-closing mode and rewards skills you don't have yet"],
+    ["Layer 2", "Skills and depth", "Concrete tools read from the listing vs your skills; 3+ matches beat one-tag stubs. Courses use gap-closing mode"],
     ["Layer 3", "Domain and goals", "Whether the role or field matches your interests and career goals"],
     ["Layer 4", "Experience and level", "Seniority, years of experience and education fit"],
     ["Layer 5", "Geography and access", "Remote or on-site, your city and country, and cost"],
