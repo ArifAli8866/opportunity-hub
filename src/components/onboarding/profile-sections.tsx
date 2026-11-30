@@ -1,7 +1,10 @@
 "use client";
 
-import { Check, Checks, Compass, WarningCircle } from "@phosphor-icons/react";
+import { ArrowsClockwise, Check, Checks, Compass, Sparkle, WarningCircle, X } from "@phosphor-icons/react";
+import { useState } from "react";
+import { toast } from "sonner";
 import { CategoryIcon } from "@/components/category-icon";
+import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { TagInput } from "@/components/ui/tag-input";
 import { CATEGORY_META } from "@/lib/categories";
@@ -24,6 +27,7 @@ export type ProfileDraft = {
   preferred_categories: Category[];
   experience: ExperienceItem[];
   email_notifications: boolean;
+  gaps?: string[];
 };
 
 export const DEFAULT_CATS: Record<ProfileDraft["user_type"], Category[]> = {
@@ -48,6 +52,7 @@ export function draftFromProfile(p: Partial<Profile> | null): ProfileDraft {
     preferred_categories: p?.preferred_categories?.length ? p.preferred_categories : DEFAULT_CATS[type],
     experience: p?.experience ?? [],
     email_notifications: p?.email_notifications ?? true,
+    gaps: p?.ai_profile?.gaps?.length ? p.ai_profile.gaps : undefined,
   };
 }
 
@@ -72,6 +77,10 @@ export function mergeAnalysis(d: ProfileDraft, a: ResumeAnalysis): ProfileDraft 
       ? rawLoc.slice(0, -(rawCountry.length + 2)).trim()
       : rawLoc;
 
+  const mergedSkills = union(d.skills, a.skills ?? []);
+  const skillSet = new Set(mergedSkills.map((s) => s.toLowerCase()));
+  const mergedGaps = (a.gaps ?? d.gaps)?.filter((g) => !skillSet.has(g.toLowerCase()));
+
   return {
     ...d,
     full_name: pick(d.full_name, a.full_name),
@@ -81,9 +90,10 @@ export function mergeAnalysis(d: ProfileDraft, a: ResumeAnalysis): ProfileDraft 
     goals: pick(d.goals, a.goal),
     location: pick(d.location, cityOnly),
     country: pick(d.country, rawCountry),
-    skills: union(d.skills, a.skills ?? []),
+    skills: mergedSkills,
     interests: union(d.interests, a.interests ?? []),
     preferred_categories: d.preferred_categories.length ? d.preferred_categories : DEFAULT_CATS[nextType],
+    gaps: mergedGaps?.length ? mergedGaps : undefined,
   };
 }
 
@@ -201,15 +211,60 @@ export function AboutSection({
 }
 
 export function SkillsSection({ draft, set }: SectionProps) {
+  const [analyzingGaps, setAnalyzingGaps] = useState(false);
+  const canAnalyzeGaps = draft.skills.length > 0 || draft.interests.length > 0 || draft.goals.trim().length > 0;
+  const knownSet = new Set(draft.skills.map((s) => s.toLowerCase()));
+  const activeGaps = (draft.gaps ?? []).filter((g) => !knownSet.has(g.toLowerCase()));
+
+  const runGapAnalysis = async () => {
+    if (!canAnalyzeGaps) {
+      toast.error("Add your skills or goal first so AI can find your missing skills.");
+      return;
+    }
+    setAnalyzingGaps(true);
+    try {
+      const res = await fetch("/api/profile/gaps", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          skills: draft.skills,
+          interests: draft.interests,
+          goals: draft.goals,
+          user_type: draft.user_type,
+          current_level: draft.current_level,
+          education: draft.education,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? "Could not analyze missing skills");
+      const nextGaps = Array.isArray(json.gaps) ? (json.gaps as string[]) : [];
+      set({ gaps: nextGaps });
+      toast.success(
+        nextGaps.length
+          ? `Identified ${nextGaps.length} missing skills for your goal to tailor your course recommendations.`
+          : "Your current skills already cover your goal!",
+      );
+    } catch (e) {
+      toast.error((e as Error).message || "Could not analyze missing skills");
+    } finally {
+      setAnalyzingGaps(false);
+    }
+  };
+
   return (
     <div className="grid gap-6">
       <Field label="Skills" hint="Languages, frameworks, tools. Press Enter after each.">
-        <TagInput value={draft.skills} onChange={(v) => set({ skills: v })} suggestions={ALL_TAGS.slice(0, 26)} placeholder="python, react, figma…" />
+        <TagInput
+          value={draft.skills}
+          onChange={(v) => set({ skills: v, gaps: undefined })}
+          suggestions={ALL_TAGS.slice(0, 26)}
+          placeholder="python, react, figma…"
+        />
       </Field>
       <Field label="Interests" hint="Fields you want to work in or learn about.">
         <TagInput
           value={draft.interests}
-          onChange={(v) => set({ interests: v })}
+          onChange={(v) => set({ interests: v, gaps: undefined })}
           suggestions={["ai", "machine learning", "web development", "data science", "security", "fintech", "healthcare", "sustainability", "research", "open source", "startups", "design"]}
           placeholder="ai, fintech, climate…"
         />
@@ -220,13 +275,13 @@ export function SkillsSection({ draft, set }: SectionProps) {
             id="goals"
             value={draft.goals}
             placeholder="Land a summer ML internship and get into a funded master's program in Europe."
-            onChange={(e) => set({ goals: e.target.value })}
+            onChange={(e) => set({ goals: e.target.value, gaps: undefined })}
           />
           {draft.goals.trim().length > 0 && (
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => set({ goals: "" })}
+                onClick={() => set({ goals: "", gaps: undefined })}
                 className="rounded-lg px-2 py-0.5 text-xs font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg max-lg:min-h-10 max-lg:px-3"
               >
                 Clear goal
@@ -235,6 +290,73 @@ export function SkillsSection({ draft, set }: SectionProps) {
           )}
         </div>
       </Field>
+
+      {/* AI Missing Skills Option for Course Recommendations */}
+      <div className="rounded-2xl border border-accent/30 bg-gradient-to-br from-accent-soft/45 via-surface to-surface p-4 shadow-2xs sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent text-accent-fg">
+                <Sparkle size={14} weight="fill" aria-hidden="true" />
+              </span>
+              <p className="text-sm font-semibold tracking-tight text-fg">
+                AI Missing Skills for Course Matching
+              </p>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+              Send your skills and goal to AI to identify the missing skills you need next (including foundational skills if your goal is in a new field) so we can recommend matching courses.
+            </p>
+          </div>
+
+          <Button
+            type="button"
+            size="sm"
+            variant={activeGaps.length > 0 ? "outline" : "primary"}
+            loading={analyzingGaps}
+            disabled={!canAnalyzeGaps || analyzingGaps}
+            onClick={runGapAnalysis}
+            className="shrink-0"
+          >
+            {activeGaps.length > 0 ? (
+              <>
+                <ArrowsClockwise size={14} weight="bold" aria-hidden="true" />
+                Re-analyze missing skills
+              </>
+            ) : (
+              <>
+                <Sparkle size={14} weight="fill" aria-hidden="true" />
+                Find missing skills for my goal
+              </>
+            )}
+          </Button>
+        </div>
+
+        {activeGaps.length > 0 && (
+          <div className="mt-3.5 border-t border-border/80 pt-3.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-accent-ink">
+              Recommended skills to learn for your goal ({activeGaps.length})
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {activeGaps.map((gap) => (
+                <span
+                  key={gap}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-surface px-2.5 py-1 text-xs font-medium text-fg shadow-2xs"
+                >
+                  <span>{gap}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${gap} from missing skills`}
+                    onClick={() => set({ gaps: activeGaps.filter((g) => g !== gap) })}
+                    className="rounded text-fg-muted transition-colors hover:text-fg"
+                  >
+                    <X size={12} weight="bold" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -468,9 +590,10 @@ export async function saveProfile(draft: ProfileDraft) {
       goals: draft.goals || null,
       location: draft.location || null,
       country: draft.country || null,
+      ...(Array.isArray(draft.gaps) ? { gaps: draft.gaps } : {}),
     }),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error ?? "Could not save profile");
-  return json as { matches: number; notified: number };
+  return json as { matches: number; notified: number; gaps?: string[] };
 }

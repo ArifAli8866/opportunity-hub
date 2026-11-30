@@ -13,6 +13,7 @@ import {
   workAuthFrom,
   type OpportunityDetails,
 } from "./details";
+import { extractConcreteSkills } from "./engine/skills-graph";
 import { extractTags } from "./skills";
 import type { Category } from "./types";
 
@@ -421,13 +422,27 @@ function parseExpYears(expText: string | undefined): { min: number | null; max: 
   return { min: Number(m[1]), max: m[2] ? Number(m[2]) : null };
 }
 
-function inferEducationLevel(text: string): StructuredOpportunityDescription["requirements"]["education_level"] {
+function inferEducationLevel(
+  text: string,
+  category?: Category,
+): StructuredOpportunityDescription["requirements"]["education_level"] {
   if (/\bno (formal )?degree required|degree not required\b/i.test(text)) return "none";
-  if (/\bph\.?d|doctoral|doctorate\b/i.test(text)) return "phd";
-  if (/\bmaster'?s\b|\bmaster of\b|\bm\.?sc\b|\bm\.?s\.?\s+degree\b|\bpostgraduate\b|\bgraduate degree\b/i.test(text)) return "masters";
-  if (/\bbachelor'?s?|b\.?sc|college degree|university degree\b/i.test(text)) return "bachelors";
-  if (/\bundergraduate|currently enrolled|university student|werkstudent|working student\b/i.test(text)) return "undergraduate";
-  if (/\bhigh school\b/i.test(text)) return "high_school";
+  // Strip prerequisite degree phrases ("holding an undergraduate/bachelor's degree") before finding the target level
+  const cleaned = text.replace(
+    /\b(?:requir(?:es?|ing)|hold(?:ing)?|completed|earning|with)\s+(?:a\s+|an\s+)?(?:completed\s+)?(?:undergraduate|bachelor'?s?|first)\s+degree\b/gi,
+    " ",
+  );
+  if (/\bhigh school\b/i.test(cleaned)) return "high_school";
+  if (/\bundergraduates?\b|currently enrolled|university student|werkstudent|working student/i.test(cleaned)) return "undergraduate";
+  if (/\bbachelor'?s?|b\.?sc|college degree|university degree\b/i.test(cleaned)) return "bachelors";
+  if (/\bmaster'?s\b|\bmaster of\b|\bm\.?sc\b|\bm\.?s\.?\s+degree\b|\bpostgraduate\b|\bgraduate degree\b/i.test(cleaned)) {
+    // A scholarship to *study* a Master's degree requires holding a Bachelor's degree (or final-year undergrad) to apply.
+    return category === "scholarships" ? "bachelors" : "masters";
+  }
+  if (/\bph\.?d|doctoral|doctorate\b/i.test(cleaned)) {
+    // A scholarship to *study* a PhD requires holding a Master's degree to apply.
+    return category === "scholarships" ? "masters" : "phd";
+  }
   return "unknown";
 }
 
@@ -478,14 +493,18 @@ export function buildFallbackStructuredDescription(input: EnrichableInput): Stru
 
   const expStr = det?.experience ?? experienceFrom(fullText);
   const { min: minYears, max: maxYears } = parseExpYears(expStr);
-  const eduText = det?.education ?? educationFrom(fullText) ?? prose.level ?? "";
-  const eduLevel = inferEducationLevel(eduText);
+  const eduText = det?.education ?? det?.level ?? prose.level ?? educationFrom(fullText) ?? "";
+  const eduLevel = inferEducationLevel(eduText, input.category);
   const enrollmentRequired = /\b(currently enrolled|enrolled (?:as an? |in an? |at )?(?:accredited |an? )?(?:student|university|universities|college|undergraduate)|werkstudent|working student)\b/i.test(fullText)
     ? true
     : null;
 
+  const concreteSkills = extractConcreteSkills(input.title, plainText, (input.tags ?? []).join(" "));
   const extractedSkills = extractTags(input.title, plainText, (input.tags ?? []).join(" "));
-  const requiredSkills = dedupeLower([...(det?.skills ?? []), ...extractedSkills], 20);
+  const requiredSkills = dedupeLower(
+    [...(det?.skills ?? []), ...(concreteSkills.length > 0 ? concreteSkills : extractedSkills)],
+    20,
+  );
 
   const rawLangs = det?.languages ?? languagesFrom(fullText);
   const languages: StructuredOpportunityDescription["requirements"]["languages"] = rawLangs.map((l) => {

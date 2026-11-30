@@ -80,6 +80,15 @@ const SKILL_ALIASES: Record<string, string> = {
   graphql: "graphql",
   "spring boot": "spring",
   "react native": "react native",
+  "electron.js": "electron",
+  electronjs: "electron",
+  "svelte.js": "svelte",
+  sveltekit: "svelte",
+  "nuxt.js": "nuxt",
+  nextjs: "nextjs",
+  "asp.net core": "c#",
+  "aspnet core": "c#",
+  aspnet: "c#",
   "system architecture": "system design",
   "distributed systems": "system design",
   "micro services": "microservices",
@@ -95,21 +104,24 @@ const SKILL_ALIASES: Record<string, string> = {
 
 /** Parent skills & domains implied when a user knows a specific technology. */
 const SKILL_PARENTS: Record<string, string[]> = {
-  nextjs: ["react", "typescript", "javascript", "frontend", "fullstack"],
-  react: ["javascript", "frontend"],
-  vue: ["javascript", "frontend"],
-  angular: ["typescript", "javascript", "frontend"],
-  tailwind: ["css", "frontend"],
+  nextjs: ["react", "typescript", "javascript", "html", "css", "frontend", "fullstack"],
+  react: ["javascript", "html", "css", "frontend"],
+  vue: ["javascript", "html", "css", "frontend"],
+  nuxt: ["vue", "javascript", "html", "css", "frontend"],
+  angular: ["typescript", "javascript", "html", "css", "frontend"],
+  svelte: ["javascript", "html", "css", "frontend"],
+  electron: ["javascript", "frontend"],
+  tailwind: ["css", "html", "frontend"],
   typescript: ["javascript"],
-  node: ["javascript", "backend"],
-  express: ["node", "javascript", "backend"],
-  nestjs: ["node", "typescript", "backend"],
-  django: ["python", "backend"],
-  flask: ["python", "backend"],
-  fastapi: ["python", "backend"],
-  spring: ["java", "backend"],
-  laravel: ["php", "backend"],
-  rails: ["ruby", "backend"],
+  node: ["javascript", "rest api", "backend"],
+  express: ["node", "javascript", "rest api", "backend"],
+  nestjs: ["node", "typescript", "rest api", "backend"],
+  django: ["python", "rest api", "backend"],
+  flask: ["python", "rest api", "backend"],
+  fastapi: ["python", "rest api", "backend"],
+  spring: ["java", "rest api", "backend"],
+  laravel: ["php", "rest api", "backend"],
+  rails: ["ruby", "rest api", "backend"],
   pytorch: ["python", "machine learning", "deep learning", "ai"],
   tensorflow: ["python", "machine learning", "deep learning", "ai"],
   scikit: ["python", "machine learning", "data science"],
@@ -249,6 +261,279 @@ function getSkillRegex(canon: string): RegExp | null {
   return re;
 }
 
+const STACK_PROGRESSION_GAPS: Array<{
+  triggers: string[];
+  basicSkills: string[];
+  nextSkills: string[];
+}> = [
+  {
+    triggers: ["react", "nextjs", "vue", "angular", "frontend", "html", "css", "javascript", "web development"],
+    basicSkills: ["html", "css", "javascript", "react", "git", "typescript"],
+    nextSkills: ["typescript", "node", "sql", "docker", "aws", "cloud", "ci/cd", "testing", "system design"],
+  },
+  {
+    triggers: ["node", "express", "nestjs", "django", "flask", "fastapi", "spring", "laravel", "backend", "fullstack"],
+    basicSkills: ["python", "javascript", "sql", "git", "rest api", "node"],
+    nextSkills: ["sql", "postgresql", "docker", "kubernetes", "aws", "cloud", "ci/cd", "system design", "testing"],
+  },
+  {
+    triggers: ["python", "machine learning", "deep learning", "ai", "genai", "llm", "nlp", "computer vision", "data science"],
+    basicSkills: ["python", "machine learning", "ai", "data science", "pandas", "sql"],
+    nextSkills: ["machine learning", "deep learning", "pytorch", "llm", "ai", "sql", "docker", "aws", "cloud"],
+  },
+  {
+    triggers: ["sql", "pandas", "numpy", "data science", "data engineering", "tableau", "power bi"],
+    basicSkills: ["python", "sql", "data science", "pandas", "machine learning"],
+    nextSkills: ["sql", "python", "machine learning", "data science", "data engineering", "cloud", "aws"],
+  },
+  {
+    triggers: ["flutter", "react native", "android", "ios", "kotlin", "swift", "mobile"],
+    basicSkills: ["flutter", "react native", "mobile", "javascript", "typescript", "git"],
+    nextSkills: ["typescript", "rest api", "firebase", "ci/cd", "testing", "cloud", "aws"],
+  },
+  {
+    triggers: ["security", "linux"],
+    basicSkills: ["security", "linux", "python", "cloud", "aws"],
+    nextSkills: ["security", "linux", "python", "cloud", "aws", "docker", "devops"],
+  },
+  {
+    triggers: ["c++", "java", "c#", "go", "rust", "algorithms"],
+    basicSkills: ["python", "c++", "java", "algorithms", "sql", "git"],
+    nextSkills: ["algorithms", "sql", "docker", "linux", "system design", "cloud", "aws"],
+  },
+  {
+    triggers: ["cloud", "aws", "azure", "gcp", "devops", "docker", "kubernetes", "terraform", "ci/cd"],
+    basicSkills: ["cloud", "aws", "linux", "docker", "devops", "ci/cd"],
+    nextSkills: ["aws", "docker", "kubernetes", "terraform", "ci/cd", "cloud", "devops", "system design"],
+  },
+];
+
+/**
+ * Infers missing skills from a user's goal, learning interests, and current stack
+ * when `ai_profile.gaps` has not been populated yet (e.g. legacy profiles or manual onboarding).
+ * If the user's goal/interests target a field where they have < 2 existing skills (new or unrelated
+ * to their goal), prioritizes foundational/basic skills for that goal field first.
+ */
+export function inferSkillGapsFromProfile(params: {
+  exactSkills: Set<string>;
+  expandedSkills: Set<string>;
+  domains: Set<string>;
+  learningInterests: Set<string>;
+  goalSignals?: Set<string>;
+}): string[] {
+  const { exactSkills, expandedSkills, domains, learningInterests, goalSignals } = params;
+  const isKnown = (s: string) => exactSkills.has(s) || (!DOMAIN_SET.has(s) && expandedSkills.has(s));
+  const targetSignals = new Set<string>([...learningInterests, ...(goalSignals ?? [])]);
+  const activeSignals = new Set<string>([...exactSkills, ...expandedSkills, ...domains, ...targetSignals]);
+
+  const out: string[] = [];
+  const add = (raw: string) => {
+    const c = canonicalizeSkill(raw);
+    if (!c || isKnown(c) || out.includes(c)) return;
+    out.push(c);
+  };
+
+  for (const interest of learningInterests) {
+    add(interest);
+  }
+  for (const gs of goalSignals ?? []) {
+    if (!BROAD_COURSE_UMBRELLA_SET.has(gs)) add(gs);
+  }
+
+  // 1. Goal-first: if the user's goal or learning interests match specific field(s),
+  // check whether their existing skills are related or unrelated to that goal field.
+  const goalMatchedRules =
+    targetSignals.size > 0
+      ? STACK_PROGRESSION_GAPS.filter((r) => r.triggers.some((t) => targetSignals.has(t)))
+      : [];
+
+  if (goalMatchedRules.length > 0) {
+    let anyGoalFieldRelatedToCurrentSkills = false;
+    for (const rule of goalMatchedRules) {
+      const knownInField = rule.triggers.filter((t) => exactSkills.has(t) || (!DOMAIN_SET.has(t) && expandedSkills.has(t))).length;
+      if (knownInField > 0) anyGoalFieldRelatedToCurrentSkills = true;
+      const candidates = knownInField < 2 ? rule.basicSkills : rule.nextSkills;
+      for (const skill of candidates) {
+        add(skill);
+      }
+    }
+    // If the user's existing skills are completely unrelated to their goal field (e.g. knows HTML/CSS
+    // but goal is Machine Learning or Cybersecurity), keep gaps focused on foundational goal skills
+    // rather than polluting with their old unrelated stack.
+    if (!anyGoalFieldRelatedToCurrentSkills) {
+      return out.slice(0, 14);
+    }
+  }
+
+  // 2. Take up to 4 missing skills per matching domain rule so multi-disciplinary users
+  // (e.g. Full-Stack + AI) get balanced gaps across all their active tracks.
+  for (const rule of STACK_PROGRESSION_GAPS) {
+    if (rule.triggers.some((t) => activeSignals.has(t))) {
+      const knownInField = rule.triggers.filter((t) => exactSkills.has(t) || (!DOMAIN_SET.has(t) && expandedSkills.has(t))).length;
+      const candidates = knownInField < 2 ? rule.basicSkills : rule.nextSkills;
+      let addedForRule = 0;
+      for (const next of candidates) {
+        const before = out.length;
+        add(next);
+        if (out.length > before) {
+          addedForRule++;
+          if (addedForRule >= 4) break;
+        }
+      }
+    }
+  }
+
+  for (const rule of STACK_PROGRESSION_GAPS) {
+    if (rule.triggers.some((t) => activeSignals.has(t))) {
+      const knownInField = rule.triggers.filter((t) => exactSkills.has(t) || (!DOMAIN_SET.has(t) && expandedSkills.has(t))).length;
+      const candidates = knownInField < 2 ? rule.basicSkills : rule.nextSkills;
+      for (const next of candidates) {
+        add(next);
+        if (out.length >= 16) return out;
+      }
+    }
+  }
+
+  return out;
+}
+
+/** Broad role/umbrella words that must never be used as standalone course learning interests or course skill gaps. */
+export const BROAD_COURSE_UMBRELLA_SET = new Set([
+  "engineering",
+  "backend",
+  "frontend",
+  "fullstack",
+  "research",
+  "business",
+  "product",
+  "marketing",
+  "sales",
+  "finance",
+  "customer support",
+  "writing",
+  "hardware",
+  "healthcare",
+  "education",
+  "sustainability",
+  "design",
+  "gaming",
+  "software",
+  "web development",
+  "software engineering",
+  "computer science",
+]);
+
+/** Concrete tools, languages, frameworks, and technical specialties extracted from job/course text. */
+const CONCRETE_TECH_SKILLS = [
+  "python",
+  "javascript",
+  "typescript",
+  "java",
+  "c++",
+  "c#",
+  "go",
+  "rust",
+  "kotlin",
+  "swift",
+  "php",
+  "ruby",
+  "react",
+  "nextjs",
+  "vue",
+  "nuxt",
+  "angular",
+  "svelte",
+  "electron",
+  "tailwind",
+  "html",
+  "css",
+  "node",
+  "express",
+  "nestjs",
+  "django",
+  "flask",
+  "fastapi",
+  "spring",
+  "laravel",
+  "rails",
+  "graphql",
+  "rest api",
+  "microservices",
+  "sql",
+  "postgresql",
+  "mysql",
+  "mongodb",
+  "redis",
+  "supabase",
+  "firebase",
+  "aws",
+  "azure",
+  "gcp",
+  "docker",
+  "kubernetes",
+  "terraform",
+  "ci/cd",
+  "github actions",
+  "jenkins",
+  "linux",
+  "git",
+  "pytorch",
+  "tensorflow",
+  "scikit",
+  "pandas",
+  "numpy",
+  "langchain",
+  "langgraph",
+  "llm",
+  "genai",
+  "rag",
+  "nlp",
+  "computer vision",
+  "deep learning",
+  "machine learning",
+  "mlops",
+  "data science",
+  "data engineering",
+  "spark",
+  "airflow",
+  "kafka",
+  "tableau",
+  "power bi",
+  "flutter",
+  "react native",
+  "android",
+  "ios",
+  "solidity",
+  "web3",
+  "figma",
+  "unity",
+  "unreal",
+  "testing",
+  "jest",
+  "pytest",
+  "cypress",
+  "playwright",
+  "system design",
+  "security",
+  "algorithms",
+] as const;
+
+/**
+ * Extracts specific canonical technical skills (preserving concrete tools like "docker", "aws", "pytorch",
+ * "electron", "nextjs", "fastapi" instead of collapsing them into coarse buckets like "devops" or "python").
+ */
+export function extractConcreteSkills(...texts: Array<string | null | undefined>): string[] {
+  const hay = texts.filter(Boolean).join(" \n ");
+  if (!hay.trim()) return [];
+  const out: string[] = [];
+  for (const skill of CONCRETE_TECH_SKILLS) {
+    if (matchesSkillInText(hay, skill)) {
+      out.push(skill);
+    }
+  }
+  return out;
+}
+
 export function isDomainSkill(skill: string): boolean {
   const canon = canonicalizeSkill(skill);
   return Boolean(canon) && DOMAIN_SET.has(canon);
@@ -330,9 +615,11 @@ export function expandSkillSet(rawSkills: string[]): {
 
 /**
  * Returns a credit in [0, 1] for how well the user satisfies a single skill requirement:
- *   1.0 -> exact or canonical alias match
- *   0.65 -> implied via parent/child skill graph (e.g. knows Next.js & listing asks for React/Frontend)
- *   0.0 -> not matched
+ *   1.00 -> exact or canonical alias match
+ *   0.80 -> implied concrete parent technology (e.g. knows Next.js & listing asks for React, or PostgreSQL -> SQL)
+ *   0.45 -> implied broad domain only (e.g. knows Docker -> implies broad 'devops' domain, not full DevOps stack)
+ *   0.25 -> knows parent language only when listing asks for a specific child framework (e.g. knows JS, listing asks for Electron/Angular)
+ *   0.00 -> not matched
  */
 export function scoreSkillMatch(rawReq: string, userExact: Set<string>, userExpanded: Set<string>): number {
   const canon = canonicalizeSkill(rawReq);
@@ -340,24 +627,25 @@ export function scoreSkillMatch(rawReq: string, userExact: Set<string>, userExpa
 
   if (userExact.has(canon)) return 1.0;
 
-  // Check if any canonical tag inside a multi-word requirement matches directly.
-  const extracted = extractTags(rawReq).map(canonicalizeSkill);
-  for (const tag of extracted) {
-    if (userExact.has(tag)) return 0.9;
+  // Check if any concrete skill inside a multi-word requirement matches directly in userExact.
+  const concrete = extractConcreteSkills(rawReq);
+  for (const s of concrete) {
+    if (userExact.has(s)) return 0.95;
   }
 
-  if (userExpanded.has(canon)) return 0.65;
+  if (userExpanded.has(canon)) {
+    // Concrete parent skill (e.g. Next.js -> React/JS, PostgreSQL -> SQL) gets strong credit;
+    // broad domain label (e.g. Docker -> "devops") gets partial credit below the 0.55 required threshold.
+    return DOMAIN_SET.has(canon) ? 0.45 : 0.8;
+  }
 
-  // Check if the required skill's parents overlap user's exact stack (sibling/parent credit).
+  // Knowing a parent language (e.g. JavaScript or Python) when a job requires a specific child framework
+  // (e.g. Electron.js, Angular, PyTorch, Django) gives only partial familiarity credit (0.25 < 0.55).
   const reqParents = SKILL_PARENTS[canon];
   if (reqParents) {
     for (const parent of reqParents) {
-      if (userExact.has(parent)) return 0.55;
+      if (userExact.has(parent) && !DOMAIN_SET.has(parent)) return 0.25;
     }
-  }
-
-  for (const tag of extracted) {
-    if (userExpanded.has(tag)) return 0.55;
   }
 
   return 0;

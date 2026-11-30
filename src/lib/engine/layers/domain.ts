@@ -1,6 +1,6 @@
 import { CATEGORY_META } from "@/lib/categories";
 import { extractTags } from "@/lib/skills";
-import { canonicalizeSkill, matchesSkillInText, tokenizeKeywords } from "../skills-graph";
+import { BROAD_COURSE_UMBRELLA_SET, canonicalizeSkill, matchesSkillInText, tokenizeKeywords } from "../skills-graph";
 import type { DomainLayerScore, NormalizedOpportunityContext, NormalizedUser } from "../types";
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -13,6 +13,12 @@ const COURSE_META_TAGS = new Set([
   "lahore",
   "karachi",
   "islamabad",
+  "peshawar",
+  "hyderabad",
+  "faisalabad",
+  "multan",
+  "rawalpindi",
+  "quetta",
   "topi",
   "university",
   "online",
@@ -20,6 +26,14 @@ const COURSE_META_TAGS = new Set([
   "free",
   "worldwide",
   "global",
+  "startups",
+  "founder",
+  "open source",
+  "software",
+  "internship",
+  "hackathon",
+  "ctf",
+  "phd",
 ]);
 
 /**
@@ -41,51 +55,73 @@ export function scoreDomainLayer(
   const catAudience = CATEGORY_META[opp.category].audience;
   const categoryRatio = categoryMatched ? 1.0 : catAudience === "both" || catAudience === user.userType ? 0.5 : 0.15;
 
-  // 2. Domain overlap
+  // 2. Domain overlap (strip location & metadata tags across all categories)
   const oppDomains = [
     ...new Set(
       [
         ...cls.domains,
-        ...(opp.category === "courses" ? opp.tags : []),
+        ...opp.tags,
         ...extractTags(opp.title, structured.summary, ...(opp.category === "courses" ? structured.highlights : [])),
       ]
         .map(canonicalizeSkill)
-        .filter((d) => Boolean(d) && (opp.category !== "courses" || !COURSE_META_TAGS.has(d))),
+        .filter((d) => Boolean(d) && !COURSE_META_TAGS.has(d)),
     ),
   ];
 
   let matchedDomains: string[];
   let domainRatio: number;
+  const isTechUser = user.hasTechEducation || user.exactSkills.size >= 2;
 
   if (opp.category === "courses") {
-    const courseTargets = new Set<string>([...user.gapSkills, ...user.gapDomains, ...user.learningInterests]);
+    const courseTargets = new Set<string>(
+      [...user.gapSkills, ...user.gapDomains, ...user.learningInterests].filter(
+        (d) => !BROAD_COURSE_UMBRELLA_SET.has(d),
+      ),
+    );
+    const courseOppDomains = oppDomains.filter((d) => !BROAD_COURSE_UMBRELLA_SET.has(d));
     if (courseTargets.size > 0) {
       const courseText = [opp.title, structured.summary, ...structured.highlights].filter(Boolean).join(" \n ");
       const hitSet = new Set<string>();
-      for (const d of oppDomains) {
+      for (const d of courseOppDomains) {
         if (courseTargets.has(d)) hitSet.add(d);
       }
       for (const gap of user.gapSkills) {
-        if (matchesSkillInText(courseText, gap)) hitSet.add(gap);
+        if (!BROAD_COURSE_UMBRELLA_SET.has(gap) && matchesSkillInText(courseText, gap)) hitSet.add(gap);
       }
       matchedDomains = [...hitSet];
       if (matchedDomains.length > 0) {
         domainRatio = matchedDomains.length >= 2 ? 1.0 : 0.85;
-      } else if (oppDomains.some((d) => user.domains.has(d))) {
+      } else if (courseOppDomains.some((d) => user.domains.has(d))) {
         // Already-known domain with zero missing-skill / learning-interest hit: keep low so gap courses win.
         domainRatio = 0.25;
       } else {
-        domainRatio = oppDomains.length === 0 ? 0.15 : 0.0;
+        domainRatio = courseOppDomains.length === 0 ? 0.15 : 0.0;
       }
     } else {
-      matchedDomains = oppDomains.filter((d) => user.domains.has(d) || user.expandedSkills.has(d));
+      matchedDomains = courseOppDomains.filter((d) => user.domains.has(d) || user.expandedSkills.has(d));
       domainRatio =
-        oppDomains.length === 0 ? 0.35 : clamp01(matchedDomains.length / Math.max(1, Math.min(2, oppDomains.length)));
+        courseOppDomains.length === 0 ? 0.35 : clamp01(matchedDomains.length / Math.max(1, Math.min(2, courseOppDomains.length)));
     }
   } else {
-    matchedDomains = oppDomains.filter((d) => user.domains.has(d) || user.expandedSkills.has(d));
-    domainRatio =
-      oppDomains.length === 0 ? 0.25 : clamp01(matchedDomains.length / Math.max(1, Math.min(2, oppDomains.length)));
+    matchedDomains = oppDomains.filter((d) => {
+      if (user.domains.has(d) || user.expandedSkills.has(d) || user.learningInterests.has(d)) return true;
+      if (isTechUser && (d === "engineering" || d === "algorithms")) return true;
+      if (isTechUser && (opp.category === "research" || opp.category === "scholarships") && d === "research") return true;
+      if (isTechUser && opp.category === "events" && d === "business") return true;
+      return false;
+    });
+
+    if (matchedDomains.length > 0) {
+      domainRatio = clamp01(matchedDomains.length / Math.max(1, Math.min(2, oppDomains.length)));
+    } else if (
+      oppDomains.length === 0 &&
+      isTechUser &&
+      (opp.category === "scholarships" || opp.category === "events" || opp.category === "internships" || opp.category === "research")
+    ) {
+      domainRatio = 0.82;
+    } else {
+      domainRatio = oppDomains.length === 0 ? 0.25 : 0.0;
+    }
   }
 
   // 3. Goals & employment intent alignment

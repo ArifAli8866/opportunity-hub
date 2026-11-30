@@ -101,18 +101,27 @@ export function scoreGeographyLayer(
     };
   }
 
-  // Events: prioritize local city/country in-person meetups slightly above online events.
+  // Events: prioritize the user's own city first, then nationwide/online events, then other cities in the same country.
+  const OTHER_PK_CITIES = ["lahore", "karachi", "islamabad", "rawalpindi", "peshawar", "faisalabad", "multan", "quetta", "hyderabad", "topi"];
+  const mentionsDifferentCity =
+    !cityHit &&
+    Boolean(user.city) &&
+    OTHER_PK_CITIES.some((c) => c !== user.city && locLow.includes(c));
+
   let ratio = 0.45;
   let note: string | null = null;
   if (cityHit) {
     ratio = 1.0;
     note = opp.location ? `In ${opp.location}` : `Near ${user.city}`;
-  } else if (countryHit) {
+  } else if (countryHit && !mentionsDifferentCity) {
     ratio = 0.88;
-    note = user.country ? `In ${user.country}` : "In your country";
+    note = user.country ? `Open across ${user.country}` : "In your country";
   } else if (isRemoteOrOnline && user.openToRemote) {
     ratio = 0.82;
     note = "Online event";
+  } else if (countryHit && mentionsDifferentCity) {
+    ratio = 0.64;
+    note = opp.location ? `In ${opp.location}` : "In another city";
   } else if (isGlobal) {
     ratio = 0.78;
     note = "Open worldwide";

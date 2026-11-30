@@ -4,7 +4,16 @@ import {
   type StructuredOpportunityDescription,
 } from "@/lib/opportunity-schema";
 import { extractTags } from "@/lib/skills";
-import { canonicalizeCountry, canonicalizeSkill, expandSkillSet, getSkillParents, isDomainSkill, tokenizeKeywords } from "./skills-graph";
+import {
+  BROAD_COURSE_UMBRELLA_SET,
+  canonicalizeCountry,
+  canonicalizeSkill,
+  expandSkillSet,
+  getSkillParents,
+  inferSkillGapsFromProfile,
+  isDomainSkill,
+  tokenizeKeywords,
+} from "./skills-graph";
 import {
   EDUCATION_RANK,
   type EducationLevel,
@@ -516,20 +525,35 @@ export function normalizeUser(profile: MatchProfile): NormalizedUser {
 
   const domains = new Set<string>(derivedDomains);
   const learningInterests = new Set<string>();
+  const isSpecificLearningTopic = (c: string) =>
+    Boolean(c) && !exactSkills.has(c) && !expandedSkills.has(c) && !BROAD_COURSE_UMBRELLA_SET.has(c);
+
   for (const interest of [...profile.interests, ...(profile.ai_profile?.interests ?? [])]) {
     const canon = canonicalizeSkill(interest);
     if (canon) {
       domains.add(canon);
-      if (!exactSkills.has(canon)) learningInterests.add(canon);
+      if (isSpecificLearningTopic(canon)) learningInterests.add(canon);
     }
     for (const tag of extractTags(interest)) {
       const tagCanon = canonicalizeSkill(tag);
       if (!tagCanon) continue;
       domains.add(tagCanon);
-      if (!exactSkills.has(tagCanon)) learningInterests.add(tagCanon);
+      if (isSpecificLearningTopic(tagCanon)) learningInterests.add(tagCanon);
     }
   }
-  for (const tag of extractTags(profile.headline, profile.goals, profile.ai_profile?.goal)) {
+  const goalSignals = new Set<string>();
+  for (const tag of extractTags(profile.goals, profile.ai_profile?.goal)) {
+    const tagCanon = canonicalizeSkill(tag);
+    if (!tagCanon) continue;
+    domains.add(tagCanon);
+    if (!BROAD_COURSE_UMBRELLA_SET.has(tagCanon)) {
+      goalSignals.add(tagCanon);
+    }
+    if (isSpecificLearningTopic(tagCanon)) {
+      learningInterests.add(tagCanon);
+    }
+  }
+  for (const tag of extractTags(profile.headline)) {
     const tagCanon = canonicalizeSkill(tag);
     if (tagCanon) domains.add(tagCanon);
   }
@@ -545,14 +569,19 @@ export function normalizeUser(profile: MatchProfile): NormalizedUser {
   );
 
   // 4. Exact Skill Gaps & Derived Parent Gap Domains for Course Recommendations
-  // Filters out both exact skills AND implied non-domain parent skills (e.g. nextjs -> react/js, postgresql -> sql)
-  // so students are never recommended courses for foundational skills already implied by their stack.
+  // Filters out exact skills, implied non-domain parent skills, and broad umbrella words ("backend", "engineering")
+  // so courses only match on concrete learnable skills and disciplines.
   const isAlreadyKnown = (canon: string) =>
-    exactSkills.has(canon) || (!isDomainSkill(canon) && expandedSkills.has(canon));
+    exactSkills.has(canon) ||
+    (!isDomainSkill(canon) && expandedSkills.has(canon)) ||
+    BROAD_COURSE_UMBRELLA_SET.has(canon);
 
   const gapSkills = new Set<string>();
   const gapDomains = new Set<string>();
-  const rawGaps = profile.ai_profile?.gaps ?? [];
+  const hasExplicitGaps = Array.isArray(profile.ai_profile?.gaps);
+  const rawGaps = hasExplicitGaps
+    ? profile.ai_profile!.gaps!
+    : inferSkillGapsFromProfile({ exactSkills, expandedSkills, domains, learningInterests, goalSignals });
   for (const g of rawGaps) {
     const canonDirect = canonicalizeSkill(g);
     if (canonDirect && canonDirect.length <= 40 && !isAlreadyKnown(canonDirect)) {

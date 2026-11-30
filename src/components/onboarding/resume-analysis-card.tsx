@@ -71,6 +71,7 @@ export function ResumeAnalysisSummary({
 
   const skills = analysis.skills ?? [];
   const interests = analysis.interests ?? [];
+  const gaps = analysis.gaps ?? [];
   const goal = analysis.goal?.trim() || "";
   const education = analysis.education?.trim() || "";
   const university = analysis.university?.trim() || "";
@@ -273,6 +274,25 @@ export function ResumeAnalysisSummary({
                   className="rounded-full border border-accent/25 bg-accent-soft/55 px-2.5 py-1 text-xs font-medium text-accent-ink"
                 >
                   {interest}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Missing Skills Identified for Goal & Course Matching */}
+        {gaps.length > 0 && (
+          <div className="border-t border-border/80 pt-4">
+            <p className="text-xs font-semibold uppercase tracking-wider text-fg-subtle">
+              Missing skills for your goal ({gaps.length})
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {gaps.map((gap) => (
+                <span
+                  key={gap}
+                  className="rounded-lg border border-accent/30 bg-surface px-2.5 py-1 text-xs font-medium text-fg"
+                >
+                  {gap}
                 </span>
               ))}
             </div>

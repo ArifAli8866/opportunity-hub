@@ -40,7 +40,11 @@ const SECTIONS: { id: string; label: string; short: string; icon: Icon }[] = [
 function computeStrength(draft: ProfileDraft, resumePath: string | null, analysis: ResumeAnalysis | null) {
   const checks = [
     { label: "Add your name", section: "about", done: !!draft.full_name.trim() },
-    { label: "Upload a resume", section: "resume", done: !!resumePath || (!!analysis && !isNotResumeAnalysis(analysis)) },
+    {
+      label: "Upload a resume",
+      section: "resume",
+      done: !!resumePath || (!!analysis && analysis.is_resume === true && !isNotResumeAnalysis(analysis)),
+    },
     { label: "Set your current level", section: "about", done: !!draft.current_level.trim() },
     { label: "Add your education", section: "about", done: !!draft.education.trim() },
     { label: "Add your city", section: "about", done: !!draft.location.trim() },
@@ -134,6 +138,9 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
     setFeedback(null);
     try {
       const r = await saveProfile(draft);
+      if (Array.isArray(r.gaps)) {
+        setDraft((d) => ({ ...d, gaps: r.gaps }));
+      }
       const msg = `Saved. ${r.matches} matches recalculated.`;
       toast.success(msg);
       setDirty(false);

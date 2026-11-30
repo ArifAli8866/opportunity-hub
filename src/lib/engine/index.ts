@@ -54,18 +54,20 @@ export function evaluateOpportunityForUser(
   let adjusted = rawScore;
   if (
     (opp.category === "jobs" || opp.category === "internships") &&
-    (structured.requirements.required_skills.length >= 1 || opp.tags.length >= 2) &&
+    skills.missingRequired.length >= 1 &&
     skills.matchedRequired.length === 0 &&
-    skills.matchedPreferred.length === 0
+    skills.matchedPreferred.length === 0 &&
+    skills.ratio < 0.35
   ) {
     adjusted = Math.min(adjusted, 38);
   }
 
   if (
     (opp.category === "competitions" || opp.category === "hackathons") &&
-    structured.requirements.required_skills.length + opp.tags.length >= 1 &&
-    skills.ratio === 0 &&
-    domain.matchedDomains.length === 0
+    skills.missingRequired.length >= 1 &&
+    skills.matchedRequired.length === 0 &&
+    skills.matchedPreferred.length === 0 &&
+    skills.ratio < 0.35
   ) {
     adjusted = Math.min(adjusted, 40);
   }

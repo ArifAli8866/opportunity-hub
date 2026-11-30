@@ -7,6 +7,7 @@ import {
   type MatchProfile,
   type MatchableOpportunity,
 } from "../src/lib/engine";
+import { analyzeSkillGapsFallback } from "../src/lib/gemini";
 import { getTopMatches, listCategory } from "../src/lib/queries";
 import type { Opportunity, Profile } from "../src/lib/types";
 
@@ -626,5 +627,216 @@ describe("Gap-driven course matching algorithm", () => {
       top.map((o) => o.id),
       ["course-aws"],
     );
+  });
+
+  it("never matches courses on broad umbrella words ('backend', 'engineering') or vendor-spam MS Learn courses, and ranks 3-skill jobs above 1-skill stub jobs", () => {
+    const evaluate = buildLayeredMatcher({
+      user_type: "student",
+      location: "Lahore",
+      country: "Pakistan",
+      open_to_remote: true,
+      education: "BS Computer Science (3rd Year)",
+      goals: "Full Stack and AI Software Engineer",
+      skills: ["python", "javascript", "react", "node", "html", "css", "git", "machine learning"],
+      interests: ["backend", "engineering", "ai", "web development"],
+      preferred_categories: ["jobs", "courses", "internships"],
+      ai_profile: null,
+    });
+
+    // Screenshot 1 regression tests: ASP.NET, Copilot Studio, Dataverse, Databricks, Cosmos DB, GitHub lifecycle
+    const copilotCourse = evaluate(
+      makeCourse({
+        id: "ms-copilot",
+        title: "Integrate agents with enterprise systems in Microsoft Copilot Studio",
+        description: "Level: Intermediate\nCovers: microsoft copilot studio",
+        tags: ["ai", "backend"],
+      }),
+    );
+    const aspnetCourse = evaluate(
+      makeCourse({
+        id: "ms-aspnet",
+        title: "Understand ASP.NET Core fundamentals",
+        description: "Level: Intermediate\nCovers: dotnet, aspnet core, vs",
+        tags: ["backend", "c#"],
+      }),
+    );
+    const databricksCourse = evaluate(
+      makeCourse({
+        id: "ms-databricks",
+        title: "Set up and configure an Azure Databricks environment",
+        description: "Level: Intermediate\nCovers: azure databricks",
+        tags: ["engineering", "data science"],
+      }),
+    );
+    const dockerK8sCourse = evaluate(
+      makeCourse({
+        id: "ms-docker-k8s",
+        title: "Deploy containerized applications with Docker and Kubernetes",
+        description: "Level: Intermediate\nBuild Docker images and deploy with Kubernetes and CI/CD.",
+        tags: ["devops", "cloud"],
+      }),
+    );
+
+    assert.ok(copilotCourse.score < COURSE_MIN_MATCH_SCORE, `Copilot Studio should stay < 65%, got ${copilotCourse.score}`);
+    assert.ok(aspnetCourse.score < COURSE_MIN_MATCH_SCORE, `ASP.NET Core should stay < 65%, got ${aspnetCourse.score}`);
+    assert.ok(databricksCourse.score < COURSE_MIN_MATCH_SCORE, `Azure Databricks should stay < 65%, got ${databricksCourse.score}`);
+    assert.ok(dockerK8sCourse.score >= 90, `Docker & K8s should score >= 90%, got ${dockerK8sCourse.score}`);
+
+    // Screenshot 2 regression tests: 3-skill Full Stack Node job must beat 1-tag ML stub, Electron.js, and DevOps jobs
+    const fullStackNodeJob = evaluate({
+      id: "job-fs-node",
+      category: "jobs",
+      title: "Full Stack Developer (node.js)",
+      organization: "Delta Capita",
+      description: "Remote Full Stack Developer role using JavaScript, Node.js, React, and REST API.",
+      tags: ["javascript", "node", "fullstack"],
+      location: "Remote",
+      is_remote: true,
+      is_free: true,
+      open_to_pakistan: "yes",
+      deadline: null,
+      posted_at: null,
+    });
+    const oneTagMlJob = evaluate({
+      id: "job-1tag-ml",
+      category: "jobs",
+      title: "Junior Machine Learning Engineer",
+      organization: "micro1",
+      description: "Remote Junior Machine Learning Engineer role at micro1. Open worldwide.",
+      tags: ["machine learning"],
+      location: "Worldwide",
+      is_remote: true,
+      is_free: true,
+      open_to_pakistan: "yes",
+      deadline: null,
+      posted_at: null,
+    });
+    const electronJob = evaluate({
+      id: "job-electron",
+      category: "jobs",
+      title: "Software Engineer (Electron.js)",
+      organization: "micro1",
+      description: "Remote Tech Job. For applicants worldwide.",
+      tags: ["javascript"],
+      location: "Worldwide",
+      is_remote: true,
+      is_free: true,
+      open_to_pakistan: "yes",
+      deadline: null,
+      posted_at: null,
+    });
+    const devopsJob = evaluate({
+      id: "job-devops",
+      category: "jobs",
+      title: "DevOps Engineer (Vac DST)",
+      organization: "Logos",
+      description: "Remote Tech Job. Open worldwide.",
+      tags: ["devops"],
+      location: "Remote - Anywhere",
+      is_remote: true,
+      is_free: true,
+      open_to_pakistan: "yes",
+      deadline: null,
+      posted_at: null,
+    });
+
+    assert.equal(fullStackNodeJob.layers.skills.ratio, 1, "Full Stack Node job should earn 100% skills ratio");
+    assert.ok(fullStackNodeJob.score >= 82, `Full Stack Node job should score >= 82%, got ${fullStackNodeJob.score}`);
+    assert.ok(
+      fullStackNodeJob.score > oneTagMlJob.score + 15,
+      `Multi-skill Full Stack job (${fullStackNodeJob.score}) must clearly beat 1-tag ML stub (${oneTagMlJob.score})`,
+    );
+    assert.ok(electronJob.score <= 60, `Electron.js job (missing Electron) should be <= 60%, got ${electronJob.score}`);
+    assert.ok(devopsJob.score <= 45, `1-tag DevOps job for non-DevOps user should be <= 45%, got ${devopsJob.score}`);
+  });
+
+  it("gives basic/foundational missing skills and courses when manual skills are new or unrelated to the user's goal", () => {
+    // 1. Manual user whose current skills (frontend) are UNRELATED to their goal (Machine Learning & AI)
+    const unrelatedGoalGaps = analyzeSkillGapsFallback({
+      skills: ["html", "css", "javascript", "react"],
+      interests: [],
+      goal: "Become a machine learning and AI engineer",
+      user_type: "student",
+    });
+
+    assert.ok(unrelatedGoalGaps.includes("python"), "Unrelated ML goal should include foundational python");
+    assert.ok(unrelatedGoalGaps.includes("machine learning"), "Unrelated ML goal should include machine learning");
+    assert.ok(unrelatedGoalGaps.includes("data science"), "Unrelated ML goal should include data science");
+    assert.equal(unrelatedGoalGaps.includes("react"), false, "Must never repeat existing skills");
+    assert.equal(unrelatedGoalGaps.includes("typescript"), false, "Should not judge gaps from unrelated frontend skills");
+
+    const switcherMatcher = buildLayeredMatcher({
+      user_type: "student",
+      location: "Lahore",
+      country: "Pakistan",
+      open_to_remote: true,
+      education: "BS Computer Science",
+      goals: "Become a machine learning and AI engineer",
+      skills: ["html", "css", "javascript", "react"],
+      interests: [],
+      preferred_categories: ["courses"],
+      ai_profile: {
+        full_name: "Switcher Student",
+        headline: "",
+        user_type: "student",
+        current_level: "",
+        education: "BS Computer Science",
+        location: "Lahore",
+        country: "Pakistan",
+        goal: "Become a machine learning and AI engineer",
+        skills: ["html", "css", "javascript", "react"],
+        interests: [],
+        gaps: unrelatedGoalGaps,
+      },
+    });
+
+    const foundationalMlCourse = switcherMatcher(
+      makeCourse({
+        id: "intro-ml-py",
+        title: "CS50's Introduction to AI with Python",
+        description: "Foundational machine learning, search, and AI using Python.",
+        tags: ["ai", "machine learning", "python", "beginner friendly"],
+      }),
+    );
+
+    const redundantFrontendCourse = switcherMatcher(
+      makeCourse({
+        id: "fcc-rwd",
+        title: "freeCodeCamp Responsive Web Design",
+        description: "Learn HTML and CSS by building responsive web pages.",
+        tags: ["frontend", "beginner friendly"],
+      }),
+    );
+
+    assert.ok(
+      foundationalMlCourse.score >= 80,
+      `Foundational AI/Python course for unrelated-skills user should score >= 80, got ${foundationalMlCourse.score}`,
+    );
+    assert.ok(
+      redundantFrontendCourse.score <= 38,
+      `Redundant HTML/CSS course should stay <= 38, got ${redundantFrontendCourse.score}`,
+    );
+
+    // 2. Completely new user with 0 skills targeting web development gets basic web skills & beginner course
+    const newWebGaps = analyzeSkillGapsFallback({
+      skills: [],
+      interests: [],
+      goal: "Learn frontend web development from scratch",
+      user_type: "student",
+    });
+    assert.ok(newWebGaps.includes("html"));
+    assert.ok(newWebGaps.includes("css"));
+    assert.ok(newWebGaps.includes("javascript"));
+
+    // 3. User whose skills ARE already related to their ML goal gets next-level ML gaps (not python/pandas)
+    const relatedMlGaps = analyzeSkillGapsFallback({
+      skills: ["python", "pandas", "scikit-learn"],
+      interests: ["machine learning"],
+      goal: "Become a production AI and machine learning engineer",
+      user_type: "student",
+    });
+    assert.equal(relatedMlGaps.includes("python"), false);
+    assert.equal(relatedMlGaps.includes("pandas"), false);
+    assert.ok(relatedMlGaps.includes("deep learning") || relatedMlGaps.includes("pytorch"));
   });
 });

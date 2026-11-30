@@ -268,11 +268,145 @@ async function generateJSON<T>(parts: Part[], schema: object, system: string): P
   throw lastErr ?? new Error("Gemini did not respond in time");
 }
 
+export type SkillGapAnalysisInput = {
+  skills: string[];
+  interests?: string[];
+  goal?: string | null;
+  user_type?: "student" | "professional";
+  current_level?: string | null;
+  education?: string | null;
+};
+
+const GOAL_FIELD_RULES: Array<{
+  pattern: RegExp;
+  relatedSkills: string[];
+  basicGaps: string[];
+  nextGaps: string[];
+}> = [
+  {
+    pattern: /\b(ai|artificial intelligence|machine learning|ml\b|deep learning|llm|genai|generative ai|nlp|computer vision|neural)\b/i,
+    relatedSkills: [
+      "python", "machine learning", "deep learning", "pytorch", "tensorflow", "scikit", "scikit-learn",
+      "pandas", "numpy", "llm", "llms", "langchain", "langgraph", "rag", "nlp", "computer vision", "ai", "genai", "data science",
+    ],
+    basicGaps: ["python", "machine learning", "ai", "data science", "pandas", "sql"],
+    nextGaps: ["machine learning", "deep learning", "pytorch", "llm", "ai", "docker", "aws", "cloud", "sql"],
+  },
+  {
+    pattern: /\b(data scien\w*|data analy\w*|data engineer\w*|big data|analytics|business intelligence|etl|tableau|power bi)\b/i,
+    relatedSkills: [
+      "python", "sql", "pandas", "numpy", "data science", "data engineering", "tableau", "power bi", "scikit", "scikit-learn", "spark",
+    ],
+    basicGaps: ["python", "sql", "data science", "pandas", "machine learning"],
+    nextGaps: ["sql", "machine learning", "data engineering", "python", "aws", "cloud", "docker"],
+  },
+  {
+    pattern: /\b(cloud|aws|azure|gcp|devops|kubernetes|k8s|docker|sre|site reliability|infrastructure|terraform|ci\/cd)\b/i,
+    relatedSkills: ["aws", "gcp", "azure", "cloud", "docker", "kubernetes", "devops", "terraform", "ci/cd", "linux"],
+    basicGaps: ["cloud", "aws", "linux", "docker", "devops", "ci/cd"],
+    nextGaps: ["aws", "docker", "kubernetes", "terraform", "ci/cd", "cloud", "devops", "system design"],
+  },
+  {
+    pattern: /\b(cyber\s*security|security|infosec|penetration|pentest\w*|ethical hack\w*|ctf|soc\b|network security|cyber)\b/i,
+    relatedSkills: ["security", "cybersecurity", "linux", "network security", "owasp"],
+    basicGaps: ["security", "linux", "python", "cloud", "aws"],
+    nextGaps: ["security", "linux", "cloud", "aws", "docker", "devops", "python"],
+  },
+  {
+    pattern: /\b(mobile|flutter|react native|android|ios|kotlin|swift|app develop\w*)\b/i,
+    relatedSkills: ["flutter", "react native", "android", "ios", "kotlin", "swift", "mobile"],
+    basicGaps: ["flutter", "react native", "mobile", "javascript", "typescript", "git"],
+    nextGaps: ["typescript", "rest api", "firebase", "ci/cd", "testing", "cloud", "aws"],
+  },
+  {
+    pattern: /\b(front[\s-]?end|web develop\w*|react|next\.?js|ui\/ux|web app|ui engineer)\b/i,
+    relatedSkills: ["html", "css", "javascript", "typescript", "react", "nextjs", "next.js", "vue", "angular", "tailwind", "tailwind css", "frontend"],
+    basicGaps: ["html", "css", "javascript", "react", "frontend", "git"],
+    nextGaps: ["typescript", "react", "nextjs", "node", "sql", "testing", "docker", "aws", "cloud"],
+  },
+  {
+    pattern: /\b(full[\s-]?stack|back[\s-]?end|software engineer\w*|software develop\w*|api|microservices|system design|distributed systems)\b/i,
+    relatedSkills: [
+      "javascript", "typescript", "python", "java", "go", "c++", "c#", "node", "node.js", "react", "nextjs", "next.js",
+      "django", "flask", "fastapi", "spring", "sql", "postgresql", "mongodb", "docker", "git", "backend", "fullstack", "html", "css",
+    ],
+    basicGaps: ["python", "javascript", "sql", "git", "html", "css", "backend"],
+    nextGaps: ["sql", "docker", "aws", "cloud", "kubernetes", "ci/cd", "system design", "typescript", "testing"],
+  },
+];
+
+/**
+ * Deterministic goal-first fallback for missing skills (`gaps`).
+ * If the user is new to their goal or their existing skills are unrelated to their goal,
+ * returns basic/foundational skills for that goal; if their skills are already related,
+ * returns the next missing skills for that goal.
+ */
+export function analyzeSkillGapsFallback(input: SkillGapAnalysisInput): string[] {
+  const known = new Set(
+    (input.skills ?? [])
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const out: string[] = [];
+  const add = (raw: string) => {
+    const s = raw.trim().toLowerCase();
+    if (!s || known.has(s) || out.includes(s)) return;
+    out.push(s);
+  };
+
+  const goalText = [input.goal ?? "", ...(input.interests ?? [])].join(" ").trim();
+  const matchedGoalRules = goalText
+    ? GOAL_FIELD_RULES.filter((r) => r.pattern.test(goalText))
+    : [];
+
+  if (matchedGoalRules.length > 0) {
+    for (const rule of matchedGoalRules) {
+      const relatedCount = rule.relatedSkills.filter((s) => known.has(s)).length;
+      // If user is new or their existing skills are unrelated to this goal field (< 2 related skills),
+      // give basic/foundational skills for that goal; otherwise give the next missing skills.
+      const candidates = relatedCount < 2 ? rule.basicGaps : rule.nextGaps;
+      for (const item of candidates) {
+        add(item);
+      }
+    }
+    for (const interest of input.interests ?? []) {
+      add(interest);
+    }
+    return out.slice(0, 10);
+  }
+
+  // No specific goal pattern matched: include unlearned interests first
+  for (const interest of input.interests ?? []) {
+    add(interest);
+  }
+
+  // If user has almost no skills at all, give foundational coding skills
+  if (known.size === 0) {
+    for (const basic of ["python", "javascript", "sql", "git", "html", "css"]) {
+      add(basic);
+    }
+    return out.slice(0, 10);
+  }
+
+  // Otherwise check which field their existing skills belong to and suggest next skills
+  for (const rule of GOAL_FIELD_RULES) {
+    const relatedCount = rule.relatedSkills.filter((s) => known.has(s)).length;
+    if (relatedCount > 0) {
+      const candidates = relatedCount < 2 ? rule.basicGaps : rule.nextGaps;
+      for (const item of candidates) {
+        add(item);
+      }
+    }
+  }
+
+  return out.slice(0, 10);
+}
+
 /**
  * Deterministic fallback CV parser used only if every Gemini model is temporarily
  * unreachable or rate-limited (429/503), so CV uploads never fail with a 500/502 error.
  */
-function analyzeResumeFallback(text: string): ResumeAnalysis {
+function analyzeResumeFallback(text: string, userGoal?: string): ResumeAnalysis {
   const clean = text.replace(/\r\n/g, "\n").trim();
   const low = clean.toLowerCase();
 
@@ -395,9 +529,19 @@ function analyzeResumeFallback(text: string): ResumeAnalysis {
   // Goal
   const topDomains = interests.slice(0, 2).join(" and ") || "software engineering";
   const topSkills = skills.slice(0, 3).join(", ");
-  const goal = topSkills
-    ? `Seeking ${isStudent ? "an internship or research opportunity" : "a role"} in ${topDomains} leveraging ${topSkills}.`
-    : `Seeking ${isStudent ? "an internship or growth opportunity" : "a professional role"} in ${topDomains}.`;
+  const goal =
+    userGoal?.trim() ||
+    (topSkills
+      ? `Seeking ${isStudent ? "an internship or research opportunity" : "a role"} in ${topDomains} leveraging ${topSkills}.`
+      : `Seeking ${isStudent ? "an internship or growth opportunity" : "a professional role"} in ${topDomains}.`);
+
+  const gaps = analyzeSkillGapsFallback({
+    skills,
+    interests,
+    goal,
+    user_type: isStudent ? "student" : "professional",
+    education,
+  });
 
   return {
     is_resume: true,
@@ -413,6 +557,7 @@ function analyzeResumeFallback(text: string): ResumeAnalysis {
     experience_years: expYears,
     skills,
     interests,
+    gaps,
   };
 }
 const str = { type: "string" };
@@ -452,9 +597,24 @@ const RESUME_SCHEMA = {
   ],
 };
 
-export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
+function cleanLowerList(arr: unknown): string[] {
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of arr) {
+    if (typeof item !== "string") continue;
+    const v = item.trim().toLowerCase();
+    if (!v || seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+  }
+  return out;
+}
+
+export async function analyzeResume(text: string, userGoal?: string): Promise<ResumeAnalysis> {
   const today = new Date().toISOString().slice(0, 10);
-  const parts: Part[] = [{ text: `DOCUMENT:\n${text.slice(0, 60_000)}` }];
+  const goalBlock = userGoal?.trim() ? `\nUSER GOAL:\n${userGoal.trim().slice(0, 1000)}` : "";
+  const parts: Part[] = [{ text: `DOCUMENT:\n${text.slice(0, 60_000)}${goalBlock}` }];
 
   const systemInstruction = [
     `Expert CV analyst. Today: ${today}.`,
@@ -469,7 +629,7 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
     '5) university: verbatim name or "".',
     '6) location, country: city and country or "".',
     "7) experience_years: total years from dates (0 if none, decimals ok).",
-    "8) gaps: based on skills, level, interests, and goal, list all important missing skills/tools/topics NOT on the CV needed to reach their goal for course matching (specific tools + broader topics, e.g. aws, cloud; no filler). Short canonical lowercase names only, never repeating skills.",
+    "8) gaps: missing skills/tools/topics NOT on the CV needed for their goal (for course matching). If user is new or their current skills are unrelated to their goal, give basic/foundational skills for that goal; if related, give the next missing skills for that goal. Short canonical lowercase names (specific tools + broader topics, e.g. aws, cloud; no filler), never repeating skills.",
   ].join("\n");
 
   let result: ResumeAnalysis;
@@ -477,7 +637,7 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
     result = await generateJSON<ResumeAnalysis>(parts, RESUME_SCHEMA, systemInstruction);
   } catch (err) {
     console.warn("All Gemini models rate-limited or unavailable for CV analysis; using deterministic CV parser fallback:", String(err).slice(0, 180));
-    return analyzeResumeFallback(text);
+    return analyzeResumeFallback(text, userGoal);
   }
 
   if (result.is_resume === false || /^not a resume/i.test(result.headline?.trim() ?? "")) {
@@ -499,23 +659,21 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
     };
   }
 
-  const cleanList = (arr: unknown): string[] => {
-    if (!Array.isArray(arr)) return [];
-    const seen = new Set<string>();
-    const out: string[] = [];
-    for (const item of arr) {
-      if (typeof item !== "string") continue;
-      const v = item.trim().toLowerCase();
-      if (!v || seen.has(v)) continue;
-      seen.add(v);
-      out.push(v);
-    }
-    return out;
-  };
-
-  const skills = cleanList(result.skills);
+  const skills = cleanLowerList(result.skills);
   const skillSet = new Set(skills);
-  const gaps = cleanList(result.gaps).filter((g) => !skillSet.has(g));
+  const rawGaps = cleanLowerList(result.gaps).filter((g) => !skillSet.has(g));
+  const finalGoal = result.goal?.trim() || userGoal?.trim() || "";
+  const interests = cleanLowerList(result.interests);
+  const gaps =
+    rawGaps.length > 0
+      ? rawGaps
+      : analyzeSkillGapsFallback({
+          skills,
+          interests,
+          goal: finalGoal,
+          user_type: result.user_type === "professional" ? "professional" : "student",
+          education: result.education?.trim() ?? "",
+        });
 
   return {
     is_resume: true,
@@ -527,15 +685,73 @@ export async function analyzeResume(text: string): Promise<ResumeAnalysis> {
     university: result.university?.trim() ?? "",
     location: result.location?.trim() ?? "",
     country: result.country?.trim() ?? "",
-    goal: result.goal?.trim() ?? "",
+    goal: finalGoal,
     experience_years:
       typeof result.experience_years === "number" && Number.isFinite(result.experience_years)
         ? Math.max(0, Math.round(result.experience_years * 10) / 10)
         : 0,
     skills,
-    interests: cleanList(result.interests),
+    interests,
     gaps,
   };
+}
+
+const SKILL_GAPS_SCHEMA = {
+  type: "object",
+  properties: {
+    gaps: strArr,
+  },
+  required: ["gaps"],
+};
+
+/**
+ * Analyzes a user's manual skills, interests, and goal with Gemini to produce
+ * missing skills (`gaps`) for course recommendations. Falls back deterministically
+ * if Gemini is unconfigured or unreachable.
+ */
+export async function analyzeSkillGaps(input: SkillGapAnalysisInput): Promise<string[]> {
+  const skills = cleanLowerList(input.skills ?? []);
+  const interests = cleanLowerList(input.interests ?? []);
+  const goal = input.goal?.trim() ?? "";
+  const skillSet = new Set(skills);
+
+  if (skills.length === 0 && interests.length === 0 && !goal) {
+    return [];
+  }
+
+  if (!hasGeminiConfigured()) {
+    return analyzeSkillGapsFallback({ ...input, skills, interests, goal });
+  }
+
+  const parts: Part[] = [
+    {
+      text: JSON.stringify({
+        user_type: input.user_type ?? "student",
+        current_level: input.current_level ?? "",
+        education: input.education ?? "",
+        skills,
+        interests,
+        goal,
+      }),
+    },
+  ];
+
+  const systemInstruction = [
+    "Given the user's skills, interests, level, and goal, return JSON with `gaps`: missing skills/tools/topics needed for their goal (for course matching).",
+    "If the user is new to their goal or their current skills are unrelated to their goal, give basic/foundational skills for that goal.",
+    "If their current skills are already related to their goal, give the next missing skills they need to reach their goal.",
+    "Use short canonical lowercase names (specific tools + broader topics, e.g. python, machine learning, aws, cloud; no filler). Never repeat existing skills.",
+  ].join("\n");
+
+  try {
+    const res = await generateJSON<{ gaps: string[] }>(parts, SKILL_GAPS_SCHEMA, systemInstruction);
+    const gaps = cleanLowerList(res.gaps).filter((g) => !skillSet.has(g));
+    if (gaps.length > 0) return gaps;
+  } catch (err) {
+    console.warn("Gemini skill-gap analysis unavailable; using deterministic goal-first fallback:", String(err).slice(0, 180));
+  }
+
+  return analyzeSkillGapsFallback({ ...input, skills, interests, goal });
 }
 
 function cleanStringList(arr: unknown): string[] {

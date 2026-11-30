@@ -164,6 +164,8 @@ export type ResumeAnalysis = {
   gaps?: string[];
   /** Hash of the resume text this analysis came from (lets a re-upload skip Gemini). */
   source_hash?: string;
+  /** Hash of manual skills + interests + goal used to compute `gaps`. */
+  gaps_hash?: string;
 };
 
 export type Match = { opportunity_id: string; score: number; reasons: string[] };

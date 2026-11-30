@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { computeProfileGapsHash } from "@/app/api/profile/gaps/route";
 import { deleteUserAccount } from "@/lib/account-deletion";
 import { getAllowedCategories } from "@/lib/categories";
+import { analyzeSkillGaps } from "@/lib/gemini";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { refreshMatchesForUser } from "@/lib/sync";
-import { CATEGORIES, type Profile } from "@/lib/types";
+import { CATEGORIES, isNotResumeAnalysis, type Profile, type ResumeAnalysis } from "@/lib/types";
 
 const tagList = z
   .array(z.string())
@@ -41,11 +43,20 @@ export const ProfileBodySchema = z.object({
     .max(50)
     .default([]),
   email_notifications: z.boolean().optional(),
+  gaps: tagList.optional(),
 });
 
 const Body = ProfileBodySchema;
 
-/** Save profile (onboarding + settings) and recompute matches. */
+function sameTagSet(a: string[] | undefined, b: string[] | undefined): boolean {
+  const sa = new Set((a ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const sb = new Set((b ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean));
+  if (sa.size !== sb.size) return false;
+  for (const item of sa) if (!sb.has(item)) return false;
+  return true;
+}
+
+/** Save profile (onboarding + settings), compute missing skills via LLM when skills/goals change, and recompute matches. */
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
   const {
@@ -62,17 +73,85 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+  const { gaps: providedGaps, ...restData } = parsed.data;
   const update = {
-    ...parsed.data,
-    preferred_categories: getAllowedCategories(parsed.data.preferred_categories),
+    ...restData,
+    preferred_categories: getAllowedCategories(restData.preferred_categories),
     onboarded: true,
   };
 
   const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
+
+  // Load existing ai_profile so we preserve CV analysis fields and only re-run LLM gap analysis
+  // when manual skills, interests, or goals have been added or updated.
+  let existingAi: ResumeAnalysis | null = null;
+  try {
+    const { data: existingRow } = await admin.from("profiles").select("ai_profile").eq("id", user.id).maybeSingle();
+    const rawAi = (existingRow as { ai_profile?: ResumeAnalysis | null } | null)?.ai_profile ?? null;
+    if (rawAi && !isNotResumeAnalysis(rawAi)) {
+      existingAi = rawAi;
+    }
+  } catch {
+    // Ignore in minimal unit mocks
+  }
+
+  const gapsHash = computeProfileGapsHash({
+    skills: update.skills,
+    interests: update.interests,
+    goals: update.goals,
+    user_type: update.user_type,
+    current_level: update.current_level,
+    education: update.education,
+  });
+
+  const knownSet = new Set(update.skills.map((s) => s.toLowerCase()));
+  const cvMatchesDraft =
+    existingAi !== null &&
+    Array.isArray(existingAi.gaps) &&
+    existingAi.gaps.length > 0 &&
+    (existingAi.gaps_hash === gapsHash ||
+      (sameTagSet(existingAi.skills, update.skills) &&
+        sameTagSet(existingAi.interests, update.interests) &&
+        (existingAi.goal ?? "").trim().toLowerCase() === (update.goals ?? "").trim().toLowerCase()));
+
+  let resolvedGaps: string[];
+  if (Array.isArray(providedGaps) && providedGaps.length > 0) {
+    resolvedGaps = providedGaps.filter((g) => !knownSet.has(g));
+  } else if (cvMatchesDraft && existingAi?.gaps) {
+    resolvedGaps = existingAi.gaps.filter((g) => !knownSet.has(g.toLowerCase()));
+  } else {
+    resolvedGaps = await analyzeSkillGaps({
+      skills: update.skills,
+      interests: update.interests,
+      goal: update.goals ?? "",
+      user_type: update.user_type,
+      current_level: update.current_level ?? "",
+      education: update.education ?? "",
+    });
+  }
+
+  const nextAiProfile: ResumeAnalysis = {
+    ...(existingAi ?? {}),
+    ...(existingAi?.is_resume !== undefined ? { is_resume: existingAi.is_resume } : {}),
+    full_name: existingAi?.full_name || update.full_name,
+    headline: existingAi?.headline ?? update.headline ?? "",
+    user_type: update.user_type,
+    current_level: update.current_level ?? existingAi?.current_level ?? "",
+    education: update.education ?? existingAi?.education ?? "",
+    location: update.location ?? existingAi?.location ?? "",
+    country: update.country ?? existingAi?.country ?? "",
+    goal: update.goals ?? existingAi?.goal ?? "",
+    skills: update.skills,
+    interests: update.interests,
+    gaps: resolvedGaps,
+    gaps_hash: gapsHash,
+  };
+
   const profilePayload = {
     id: user.id,
     email: user.email ?? null,
     ...update,
+    ai_profile: nextAiProfile,
   };
 
   const { data: savedRows, error } = await admin
@@ -92,7 +171,7 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.error("match refresh failed", err);
   }
-  const res = NextResponse.json({ ok: true, ...stats });
+  const res = NextResponse.json({ ok: true, ...stats, gaps: resolvedGaps });
   res.cookies.set("wayfind_onboarded", "1", {
     path: "/",
     maxAge: 60 * 60 * 24 * 365,

@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
 
   let buf: Buffer | null = null;
   let fileName = "resume.pdf";
+  let userGoal = "";
 
   const contentType = request.headers.get("content-type") || "";
   if (contentType.includes("multipart/form-data")) {
@@ -34,6 +35,9 @@ export async function POST(request: NextRequest) {
     if (!formData) {
       return NextResponse.json({ error: "Invalid request. Upload a resume file as multipart/form-data." }, { status: 400 });
     }
+
+    const rawGoals = formData.get("goals");
+    if (typeof rawGoals === "string") userGoal = rawGoals.trim();
 
     const file = formData.get("file");
     if (!(file instanceof File)) {
@@ -59,6 +63,7 @@ export async function POST(request: NextRequest) {
     fileName = file.name;
   } else if (contentType.includes("application/json")) {
     const json = await request.json().catch(() => null);
+    if (typeof json?.goals === "string") userGoal = json.goals.trim();
     if (json?.path) {
       const { data: fileData, error: dlErr } = await supabase.storage.from("resumes").download(json.path);
       if (dlErr || !fileData) {
@@ -99,7 +104,10 @@ export async function POST(request: NextRequest) {
 
   // Same resume text as last time (re-upload, or the same CV saved as PDF instead of DOCX):
   // reuse the stored analysis instead of spending another Gemini call.
-  const sourceHash = createHash("sha256").update(extractedText.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 24);
+  const sourceHash = createHash("sha256")
+    .update(`${extractedText.replace(/\s+/g, " ").trim()}\n::goal::${userGoal.toLowerCase()}`)
+    .digest("hex")
+    .slice(0, 24);
   const { data: existing } = await supabase.from("profiles").select("ai_profile").eq("id", user.id).maybeSingle();
   const previous = existing?.ai_profile as ResumeAnalysis | null | undefined;
   if (previous?.source_hash === sourceHash && (previous.is_resume === false || Array.isArray(previous.gaps))) {
@@ -107,7 +115,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const analysis: ResumeAnalysis = { ...(await analyzeResume(extractedText)), source_hash: sourceHash };
+    const analysis: ResumeAnalysis = { ...(await analyzeResume(extractedText, userGoal)), source_hash: sourceHash };
 
     const admin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : supabase;
     await admin
