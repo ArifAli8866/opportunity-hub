@@ -37,20 +37,20 @@ Students hear about opportunities too late. Opportunities are spread across doze
 
 ## Features
 
-| | Feature | What it does |
-|---|---|---|
-| 🎯 | **Resume-based matching** | A 5-layer matching engine scores every listing for you, starting with an eligibility check |
-| 🤖 | **AI fit insight** | Gemini explains *why* a listing fits you, what's missing and how to improve your chances |
-| 💬 | **Wayfind Assistant** | A chat agent built with LangGraph that can search live listings, read details, show your top matches and save listings for you |
-| 📄 | **Resume autofill** | Upload a PDF, DOC or DOCX and your profile is filled in automatically. The file is processed in memory and never stored |
-| 🗂️ | **8 categories** | Internships · Jobs · Research · Hackathons · Scholarships · Courses · Competitions · Events |
-| 🔔 | **Smart notifications** | Alerts for new high-scoring matches, grouped by Today, Yesterday, This week and Earlier |
-| 📅 | **Add to calendar** | One click adds the event or deadline to Google Calendar, or downloads an `.ics` file for Apple Calendar and Outlook, with a reminder the day before |
-| 🔗 | **Share** | Uses your phone's share sheet, with WhatsApp or copy link as fallbacks |
-| ⭐ | **Saved list** | Bookmark listings and track the ones you've applied to |
-| 🛡️ | **Trust signals** | Duplicates are removed, cost (free or paid) and deadline status are labelled, and Pakistan eligibility is shown |
-| 📱 | **Installable app** | Installs on Android and iOS home screens as a PWA, with shortcuts |
-| 🌗 | **Light and dark mode** | Fully responsive, from phones to wide screens |
+| Feature | What it does |
+|---|---|
+| **Resume-based matching** | A 5-layer matching engine scores every listing for you, starting with an eligibility check |
+| **AI fit insight** | Gemini explains *why* a listing fits you, what's missing and how to improve your chances |
+| **Wayfind Assistant** | A chat agent built with LangGraph that can search live listings, read details, show your top matches and save listings for you |
+| **Resume autofill** | Upload a PDF, DOC or DOCX and your profile is filled in automatically. The file is processed in memory and never stored |
+| **8 categories** | Internships · Jobs · Research · Hackathons · Scholarships · Courses · Competitions · Events |
+| **Smart notifications** | Alerts for new high-scoring matches, grouped by Today, Yesterday, This week and Earlier |
+| **Add to calendar** | One click adds the event or deadline to Google Calendar, or downloads an `.ics` file for Apple Calendar and Outlook, with a reminder the day before |
+| **Share** | Uses your phone's share sheet, with WhatsApp or copy link as fallbacks |
+| **Saved list** | Bookmark listings and track the ones you've applied to |
+| **Trust signals** | Duplicates are removed, cost (free or paid) and deadline status are labelled, and Pakistan eligibility is shown |
+| **Installable app** | Installs on Android and iOS home screens as a PWA, with shortcuts |
+| **Light and dark mode** | Fully responsive, from phones to wide screens |
 
 ---
 
@@ -99,7 +99,7 @@ Each user and listing pair goes through a layered engine (`src/lib/engine`):
 | Layer | Name | What it checks |
 |---|---|---|
 | 0 | Normalization | Cleans skills (for example, "ReactJS" becomes "React") and maps them onto a skills graph |
-| 1 | **Eligibility gate** | Hard rules such as education level, location and dates. The result is *eligible*, *conditional* or *ineligible* |
+| **Eligibility gate** | Hard rules such as education level, location and dates. The result is *eligible*, *conditional* or *ineligible* |
 | 2 | Skills and depth | How well your skills match. For courses it switches to "gap-closing" mode and rewards skills you *don't* have yet |
 | 3 | Domain and goals | Whether the role or field matches your interests and career goals |
 | 4 | Experience and level | Seniority, years of experience and education fit |
@@ -137,13 +137,13 @@ Each category weights the layers differently. A hackathon cares about skills and
 
 | Layer | Technology |
 |---|---|
-| Framework | **Next.js 16** (App Router, React Server Components, Route Handlers) |
+| **Next.js 16** (App Router, React Server Components, Route Handlers) |
 | Language | TypeScript |
 | Database and auth | **Supabase**: Postgres with Row Level Security, Auth (email, Google, GitHub), Storage |
-| AI | **Google Gemini**, with key rotation and model fallbacks; **LangChain + LangGraph** for the agent |
+| **Google Gemini**, with key rotation and model fallbacks; **LangChain + LangGraph** for the agent |
 | Styling | Tailwind CSS v4, Motion (animations), Phosphor icons |
 | Validation | Zod |
-| Hosting | **Vercel** (Sydney region, next to the database), Vercel Analytics and Speed Insights |
+| **Vercel** (Sydney region, next to the database), Vercel Analytics and Speed Insights |
 | CI/CD | GitHub Actions: deploy, database migrations and scheduled sync |
 
 ---
@@ -216,7 +216,7 @@ cp .env.example .env.local
 #    SUPABASE_SERVICE_ROLE_KEY, GEMINI_API_KEY and CRON_SECRET
 
 # 3. Create the database
-#    Run the files in supabase/migrations/ in order (Supabase → SQL editor),
+#    Run the files in supabase/migrations/ in order (Supabase > SQL editor),
 #    or: npx supabase db push
 
 # 4. Start the app
@@ -235,11 +235,11 @@ curl -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/sync?tie
 
 | Variable | Required | Purpose |
 |---|:-:|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | ✅ | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | Public anon key |
-| `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Server-only key for sync and matching |
-| `GEMINI_API_KEY` | ✅ | Resume parsing, insights and the assistant |
-| `CRON_SECRET` | ✅ | Protects `/api/sync` |
+| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Public anon key |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Server-only key for sync and matching |
+| `GEMINI_API_KEY` | Yes | Resume parsing, insights and the assistant |
+| `CRON_SECRET` | Yes | Protects `/api/sync` |
 | `GEMINI_API_KEYS` | | Extra keys to rotate between, comma separated |
 | `CLIST_USERNAME`, `CLIST_API_KEY` | | LeetCode, CodeChef and AtCoder contests |
 | `KAGGLE_API_TOKEN` | | Kaggle competitions |
@@ -296,6 +296,6 @@ Deployment is fully automated with GitHub Actions:
 
 Built for students who are tired of finding out about opportunities **after** the deadline.
 
-**[Try Wayfind →](https://opportunity-hub-taupe.vercel.app)**
+**[Try Wayfind](https://opportunity-hub-taupe.vercel.app)**
 
 </div>
